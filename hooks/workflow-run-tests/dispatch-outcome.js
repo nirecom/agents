@@ -128,7 +128,10 @@ function buildIngest(stem, trusted, late) {
     failingTests,
     failingExits: filterFailingExits(o.worker_result.failing_exits, failingTests, o.cwd),
     // The selection comes from the payload the dispatcher ran, never from the outcome's words.
-    part: { args: args === undefined ? [] : args, root: o.cwd, cwd: o.cwd, results: null, late: late === true },
+    part: {
+      args: args === undefined ? [] : args, root: o.cwd, cwd: o.cwd, results: null, late: late === true,
+      skippedTests: o.worker_result.skipped_tests, unrunnableTests: o.worker_result.unrunnable_tests,
+    },
     hitSummary: boundHits(o.worker_result.hits || [], o.cwd),
     unrunnableRuntimes: summaryRuntimes(o.worker_result.summary),
     unrunnableMissingFiles: readSummaryToken(o.worker_result.summary),

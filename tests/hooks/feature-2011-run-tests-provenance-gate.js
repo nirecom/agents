@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/workflow-run-tests/provenance-gate.js, hooks/workflow-run-tests/record-run.js, hooks/workflow-run-tests.js
-// Tags: TL2, hooks, run-tests, provenance, provenance-gate, complete-kept, risk-signal, dispatch-outcome, regression-2011, scope:issue-specific
+// Tags: TL2, hooks, run-tests, provenance, provenance-gate, complete-kept, risk-signal, dispatch-outcome, regression-2011, scope:issue-specific, run-outcome, run-contract, unrunnable, legacy-shape, exit-77, tombstone
 // #2011: a test command without provenance (not tests/run-all.sh, not the test-runner worker)
 // is no run_tests evidence, so it leaves a recorded complete run_tests unchanged on every exit.
 // A failed exit still stamps the test-failure risk and prints the "complete kept" notice.
@@ -259,4 +259,19 @@ test("stdout-outside-repo-hit-id-unchanged", () => noNewFailures(fails, () => {
       eq(rt.hit_summary, lines, "hit_summary"));
   }
 }));
+caseEnd();
+
+// #2501: the RUN_CONTRACT line itself; the cases live in the fragment.
+const CONTRACT = require("./feature-2011-run-tests-provenance-gate/run-contract");
+
+caseBegin("contract-fields-decide-completion", "hooks/workflow-run-tests.js");
+CONTRACT.register("k");
+caseEnd();
+
+caseBegin("legacy-contract-and-exit-77", "hooks/workflow-run-tests.js");
+CONTRACT.register("l");
+caseEnd();
+
+caseBegin("unrunnable-annotations-of-one-run", "hooks/workflow-run-tests.js");
+CONTRACT.register("m");
 caseEnd();

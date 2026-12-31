@@ -25,6 +25,7 @@ const RESULTS_LINE_RE = /^Results:[ \t]*(.+?)[ \t]*$/;
 // the two would silently disagree if they recognised different strings.
 const { CONTRACT_PREFIX_RE, findSingleContract } = require("../../../hooks/lib/run-contract");
 const { countMissingFileLines, withSummaryToken } = require("../../../hooks/lib/missing-test-files");
+const { parseResultLists } = require("../../../hooks/lib/test-result-lists");
 // run-all's whole-run exit for "nothing executed" (all SKIP, nothing selected, nothing launched).
 const EXIT_NOTHING_EXECUTED = 77;
 // Passing case lines would push the failing unit's context out of the tail window.
@@ -215,6 +216,7 @@ function run(payload, ctx) {
     stripContractLines(nonEmpty).filter((l) => !PASSING_CASE_LINE_RE.test(l)), TAIL_LINES, TAIL_PRIORITY_LINES);
   const failingTests = parseFailingTests(nonEmpty);
   const hits = parseHits(nonEmpty);
+  const { skipped: skippedTests, unrunnable: unrunnableTests } = parseResultLists(nonEmpty.join("\n"));
   const results = parseResults(nonEmpty);
 
   if (res.timedOut) {
@@ -227,6 +229,8 @@ function run(payload, ctx) {
       logTail,
       runContract: null,
       hits,
+      skippedTests,
+      unrunnableTests,
     };
   }
   if (res.spawnError !== null) {
@@ -271,6 +275,8 @@ function run(payload, ctx) {
     logTail,
     runContract,
     hits,
+    skippedTests,
+    unrunnableTests,
   };
 }
 

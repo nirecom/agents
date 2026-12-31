@@ -4,6 +4,7 @@
 # Tags: workflow, run-tests, run-outcome, classifier, parser, hook, worker-dispatch, tombstone, unrunnable, legacy-shape, exit-77, escape-hatch, TL1, TL2, scope:issue-specific
 # WHY: pins the run_outcome axis (#1665) and its contract/exit-code rules; per-group WHY lives
 # in the sibling feature-1665-run-outcome/a-…n- files, shared helpers in common.sh (file-split A).
+# Groups k, l, m run in feature-2011-run-tests-provenance-gate.js (time limit).
 # TL3 gap: real PostToolUse stdin shape and real run-all stdout are synthesised here; checked at
 # WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh category: hook-registration.
 
@@ -43,12 +44,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/feature-1665-run-outco
 . "$SCRIPT_DIR/i-identity-throw.sh"
 # shellcheck source=./feature-1665-run-outcome/j-worker-verdict-ssot.sh
 . "$SCRIPT_DIR/j-worker-verdict-ssot.sh"
-# shellcheck source=./feature-1665-run-outcome/k-unrunnable-contract.sh
-. "$SCRIPT_DIR/k-unrunnable-contract.sh"
-# shellcheck source=./feature-1665-run-outcome/l-legacy-and-exit77.sh
-. "$SCRIPT_DIR/l-legacy-and-exit77.sh"
-# shellcheck source=./feature-1665-run-outcome/m-unrunnable-accept-annotations.sh
-. "$SCRIPT_DIR/m-unrunnable-accept-annotations.sh"
 # shellcheck source=./feature-1665-run-outcome/n-accept-annotation-keys.sh
 . "$SCRIPT_DIR/n-accept-annotation-keys.sh"
 
@@ -62,9 +57,6 @@ run_g_outcome_tombstone_cases
 run_h_dispatcher_basename_parity_cases
 run_i_identity_throw_cases
 run_j_worker_verdict_ssot_cases
-run_k_unrunnable_contract_cases
-run_l_legacy_and_exit77_cases
-run_m_unrunnable_accept_annotations_cases
 run_n_accept_annotation_keys_cases
 
 echo ""

@@ -25,12 +25,12 @@ run_contract_trust_tests() {
         fail "C-KEEP-NOPROV. run_tests=complete + no-provenance + no-contract → expected complete kept (#2011), got: $STATUS"
     fi
 
-    # C-VALID: bash tests/run-all.sh tests/foo.sh, exit=0, valid contract (PASS=2 FAIL=0 SKIP=1 EXECUTED=3),
+    # C-VALID: bash tests/run-all.sh, exit=0, valid contract (PASS=2 FAIL=0 SKIP=1 EXECUTED=3),
     # write_tests=complete → run_tests=complete.
     SID="cvalid-$$-$RANDOM"
     seed_write_tests "$SID" "complete"
     run_run_tests_hook_with_stdout \
-        "bash tests/run-all.sh tests/foo.sh" \
+        "bash tests/run-all.sh" \
         0 \
         "$SID" \
         "Results: PASS=2  FAIL=0  SKIP=1
@@ -300,13 +300,13 @@ RUN_CONTRACT: PASS=1 SKIP=0 FAIL=0 EXECUTED=1"
     SID="cvalididemp-$$-$RANDOM"
     seed_write_tests "$SID" "complete"
     run_run_tests_hook_with_stdout \
-        "bash tests/run-all.sh tests/foo.sh" \
+        "bash tests/run-all.sh" \
         0 \
         "$SID" \
         "Results: PASS=2  FAIL=0  SKIP=1
 RUN_CONTRACT: PASS=2 FAIL=0 SKIP=1 EXECUTED=3 UNRUNNABLE=0 TIMEOUT=0"
     run_run_tests_hook_with_stdout \
-        "bash tests/run-all.sh tests/foo.sh" \
+        "bash tests/run-all.sh" \
         0 \
         "$SID" \
         "Results: PASS=2  FAIL=0  SKIP=1

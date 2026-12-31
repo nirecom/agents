@@ -1,14 +1,15 @@
 "use strict";
 // run-tests-baseline-evidence.js — the state side of bin/run-tests-baseline (#2431).
 // `failing` hands the hook-recorded failing list to the CLI; `record` completes
-// run_tests when the classification passes the #2688 allow-list (disposition.js); a run left with
-// block rows only takes the user's accept (approval.js, #3093). Each check and its write share ONE appendEvents builder so no other run or reset
-// can slip in between (observed evidence, Class O; not markStep).
+// run_tests when the classification passes the #2688 allow-list (disposition.js) and nothing else is left open;
+// a run left with block rows only takes the user's accept (approval.js, #3093). Each check and its write share
+// ONE appendEvents builder so no other run or reset can slip in between (observed evidence, Class O; not markStep).
 
 const fs = require("fs");
 const path = require("path");
 const disposition = require(path.join(__dirname, "run-tests-baseline-evidence", "disposition"));
 const prior = require(path.join(__dirname, "run-tests-baseline-evidence", "prior"));
+const carry = require(path.join(__dirname, "run-tests-baseline-evidence", "accept-carry"));
 const {
   NO_LIST, HITS_WHY, BASE_OBSERVATIONS, hitCount, failingPrecondition, dispatchPrecondition, unrunnablePrecondition, coverStatus,
 } = require(path.join(__dirname, "run-tests-baseline-evidence", "preconditions"));
@@ -149,7 +150,9 @@ function record(sessionId, seq, entries, base, note, head) {
       verdict.reason = `classification does not cover failing_tests (missing=${cover.missing.length}, foreign=${cover.foreign.length})`;
       return classification;
     }
-    const agg = disposition.aggregate(entries);
+    const keptAccepts = carry.keptAccepts(entry, entries);
+    if (keptAccepts !== null) classification.push(annotation("failure_accepts", keptAccepts));
+    const agg = disposition.aggregate(carry.unsettledRows(entry, entries));
     if (agg.verdict === "pending") {
       verdict.code = EXIT.UNMET;
       verdict.reason = `${agg.count} failing test(s) are neither pre-existing at the merge base nor an auto-accepted cause`;
@@ -168,18 +171,19 @@ function record(sessionId, seq, entries, base, note, head) {
       verdict.reason = unrunnable;
       return classification;
     }
-    verdict.code = EXIT.OK;
-    verdict.reason = null;
-    verdict.basis = agg.basis;
     const clean = disposition.sanitizeNote(note);
-    // run_outcome "pass": a failing value would make write-code-resume reopen
-    // write_code; the real nature of this completion lives in completion_basis.
-    return classification.concat([
-      annotation("run_outcome", "pass"),
-      annotation("completion_basis", agg.basis),
-    ].concat(clean === null ? [] : [annotation("baseline_note", clean)], [
-      { kind: "step_status", step: "run_tests", status: "complete", provenance: "observed", origin: ORIGIN },
-    ]));
+    const settled = carry.settlement(entry, carry.acceptRows(entry, entries, { note: clean }));
+    verdict.code = settled.open ? EXIT.UNMET : EXIT.OK;
+    verdict.reason = settled.open
+      ? ["every failing test is accepted and recorded; run_tests still waits for:"]
+        .concat(settled.remaining.map((l) => `${carry.REMAINING_PREFIX} ${l}`)).join("\n")
+      : null;
+    verdict.basis = settled.basis;
+    return classification.concat(
+      Object.entries(settled.annotations).map(([key, value]) => annotation(key, value)),
+      clean === null ? [] : [annotation("baseline_note", clean)],
+      settled.open ? [] : [{ kind: "step_status", step: "run_tests", status: "complete", provenance: "observed", origin: ORIGIN }],
+    );
   });
   return verdict;
 }

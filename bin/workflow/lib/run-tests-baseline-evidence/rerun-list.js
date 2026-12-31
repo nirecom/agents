@@ -1,19 +1,27 @@
 "use strict";
-// bin/workflow/lib/run-tests-baseline-evidence/rerun-list.js — the paths a partial rerun must
-// cover (#2803): the latest run's failing tests plus the test id of each worktree-change HIT.
-// A HIT with no test id cannot be narrowed, so only a full rerun is safe (exit 9). Read-only.
+// bin/workflow/lib/run-tests-baseline-evidence/rerun-list.js — the paths a partial rerun must cover (#2803):
+// the failing, UNRUNNABLE and worktree-change HIT tests run_parts leaves open and whose file exists. A factor
+// no partial run can close needs a full rerun (exit 9); with no such path left, any existing test does
+// (exit 11, #3115): an empty list with exit 0 would run the whole suite. Read-only.
 
 const path = require("path");
 
 const HOOKS = path.join(__dirname, "..", "..", "..", "..", "hooks");
-const EXIT = { OK: 0, STATE: 3, FULL: 9 };
+const { isTestFileGone } = require(path.join(HOOKS, "lib", "test-file-gone"));
+const { currentAccepts } = require(path.join(HOOKS, "workflow-run-tests", "accept-record"));
+const { residualOf, partsOf } = require(path.join(HOOKS, "workflow-run-tests", "apply-parts"));
+const { RESET_EXIT, ANY_TEST_EXIT, needsFullRun, factorText } = require(path.join(HOOKS, "workflow-run-tests", "open-factors"));
+const EXIT = { OK: 0, STATE: 3, FULL: 9, ANY_TEST: 11 };
 
 function stateIo() {
   return require(path.join(HOOKS, "workflow-state", "state-io"));
 }
 
-function hitTestId(line) {
-  return require(path.join(HOOKS, "workflow-run-tests", "hit-summary")).hitTestId(line);
+const result = (code, stdout, stderr) => ({ code, stdout, stderr });
+
+function pathsOf(factor) {
+  if (typeof factor.path === "string") return [factor.path];
+  return Array.isArray(factor.selection) ? factor.selection : [];
 }
 
 // -> { code, stdout, stderr }.
@@ -23,21 +31,19 @@ function rerunList(sessionId) {
     const state = stateIo().readState(sessionId);
     entry = state && state.steps ? state.steps.run_tests || null : null;
   } catch (e) {
-    return { code: EXIT.STATE, stdout: null, stderr: `state read failed: ${e.message}` };
+    return result(EXIT.STATE, null, `state read failed: ${e.message}`);
   }
-  if (!entry) return { code: EXIT.STATE, stdout: null, stderr: "run_tests has no state entry" };
-  const failing = Array.isArray(entry.failing_tests) ? entry.failing_tests : [];
-  const hits = Array.isArray(entry.hit_summary) ? entry.hit_summary : [];
-  const ids = [];
-  for (const line of hits) {
-    const id = typeof line === "string" ? hitTestId(line) : null;
-    if (id === null) {
-      return { code: EXIT.FULL, stdout: null, stderr: `a HIT names no test; rerun the full suite: ${String(line)}` };
-    }
-    ids.push(id);
-  }
-  const paths = [...new Set([...failing, ...ids].filter((p) => typeof p === "string" && p !== ""))];
-  return { code: EXIT.OK, stdout: paths.map((p) => `${p}\n`).join(""), stderr: null };
+  if (!entry) return result(EXIT.STATE, null, "run_tests has no state entry");
+  const { factors } = residualOf(entry, currentAccepts(entry).list);
+  if (factors.length === 0) return result(EXIT.OK, "", null);
+  const full = factors.filter(needsFullRun);
+  if (full.length > 0) return result(EXIT.FULL, null, factorText(full));
+  const { root } = partsOf(entry).at(-1);
+  const gone = factors.filter((f) => f.kind === "hit" && isTestFileGone(root, f.path)).map((f) => f.path);
+  if (gone.length > 0) return result(EXIT.FULL, null, `the test file of a HIT is gone (${gone.join(", ")}): ${RESET_EXIT}`);
+  const paths = [...new Set(factors.flatMap(pathsOf))].filter((p) => !isTestFileGone(root, p));
+  if (paths.length > 0) return result(EXIT.OK, paths.map((p) => `${p}\n`).join(""), null);
+  return result(EXIT.ANY_TEST, null, `no open test is left to rerun; ${ANY_TEST_EXIT}; a green run settles the step`);
 }
 
 module.exports = { EXIT, rerunList };

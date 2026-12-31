@@ -3,7 +3,8 @@
 // Tags: TL2, run-tests, baseline, commit-gate, scope, digest, in-process, scope:issue-specific, issue-3093
 // #3093 S10 / S11: the commit gate re-computes scope and digest of the accepted rows and the run's outside rows at
 // the current merge base (checkBlockAcceptDigest via collectIncompleteSteps); HEAD itself is never compared.
-// The case markers sit in the dispatcher (feature-3093-block-accept.js); each export registers one case's tests.
+// The case markers sit in the dispatchers (feature-3093-block-accept.js; changedDeps in
+// feature-3093-block-accept-changed-deps.js); each export registers one case's tests.
 
 const assert = require("node:assert");
 const fs = require("node:fs");

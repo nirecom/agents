@@ -12,6 +12,7 @@ export F2544_AGENTS
 RT_LATER_CMD="git status"
 # tr_json selects one path; a part whose EXECUTED differs from the selection count is unknown.
 PASS_ONE_CANNED='[{"status":0,"stdout":"Results: PASS=1 FAIL=0 SKIP=0\nRUN_CONTRACT: PASS=1 FAIL=0 SKIP=0 EXECUTED=1 UNRUNNABLE=0 TIMEOUT=0\n"}]'
+FAIL_ONE_CANNED='[{"status":1,"stdout":"FAIL: tests/bin/a.sh (exit 1)\nResults: PASS=0 FAIL=1 SKIP=0\nRUN_CONTRACT: PASS=0 FAIL=1 SKIP=0 EXECUTED=1 UNRUNNABLE=0 TIMEOUT=0\n"}]'
 
 rt_probe() { node "$(np "$RT_PROBE_JS")" "$@" 2>/dev/null; }
 rt_step() { rt_probe field "$1" run_tests "$2"; }
@@ -66,7 +67,7 @@ group_roundtrip_fail() {
     # The canned failing line names this path; the reader checks it against the payload cwd.
     mkdir -p "$REPO_RAW/tests/bin"
     printf '#!/usr/bin/env bash\nexit 1\n' > "$REPO_RAW/tests/bin/a.sh"
-    rt_dispatch "roundtrip-fail" "$sid" "$stem" "$FAIL_CANNED" || return 0
+    rt_dispatch "roundtrip-fail" "$sid" "$stem" "$FAIL_ONE_CANNED" || return 0
     assert_eq "roundtrip-fail/control-stdout-status" "fail" "$(field_of status)"
     rt_probe seed "$sid" run_tests complete
     assert_eq "roundtrip-fail/control-an-earlier-complete-is-in-place" "complete" "$(rt_step "$sid" status)"
@@ -90,7 +91,7 @@ group_roundtrip_fail_baseline() {
         "  printf '1\\tFAIL\\tcase-a\\t-\\n' >>\"\$d/cases.tsv\"" \
         "  printf '1\\tcase-a\\tviolation X\\n' >>\"\$d/fail-details.tsv\"" 'fi' 'exit 1' \
         > "$REPO_RAW/tests/bin/a.sh"
-    rt_dispatch "roundtrip-baseline" "$sid" "$stem" "$FAIL_CANNED" || return 0
+    rt_dispatch "roundtrip-baseline" "$sid" "$stem" "$FAIL_ONE_CANNED" || return 0
     rt_hook "$sid" "$RT_LATER_CMD"
     assert_eq "roundtrip-baseline/hook-exit-0" "0" "$RT_HOOK_RC"
     assert_eq "roundtrip-baseline/control-run-outcome-fail" "fail" "$(rt_step "$sid" run_outcome)"

@@ -2,8 +2,8 @@
 // Tests: hooks/workflow-run-tests/run-parts.js
 // Tags: TL2, hooks, run-tests, run-parts, fail-closed, scope:issue-specific
 // T-D3a-g, T-D3i: run-all options are read like tests/run-all.sh reads them (--lanes and
-// --all keep a run full or proven); an unknown part stays in the merge window, keeps its
-// failures and holds run_tests open; a merge that throws fails closed.
+// --all keep a run full or proven); an unknown part stays in the merge window and holds
+// run_tests open even after its listed failures close; a merge that throws fails closed.
 
 const F = require("../../lib/run-tests-outcome-fixture");
 const D = require("../feature-2688-run-parts/drive");
@@ -18,8 +18,8 @@ const lastSelection = (sid) => {
 };
 
 // One dispatch, ingested by a non-test hook call; returns the hook stdout.
-function dispatchOut(sid, cwd, seq, testArgs, contract, failing, opts) {
-  const stem = F.placeOutcome(sid, { seq, cwd, testArgs, contract, failing: failing || [] });
+function dispatchOut(sid, cwd, seq, testArgs, contract, failing, opts, extra) {
+  const stem = F.placeOutcome(sid, Object.assign({ seq, cwd, testArgs, contract, failing: failing || [] }, extra));
   const r = K.poke(sid, opts);
   if (!F.isIngested(sid, stem)) throw new Error(`fixture: ${stem} was not ingested`);
   return r;
@@ -35,12 +35,12 @@ const failingHas = (sid, p) => () => {
   return Array.isArray(f) && f.includes(p) ? null : `failing_tests=${F.show(f)}`;
 };
 
-function unknownFailureSurvivesProvenRerun() {
+function unknownHoldSurvivesProvenRerun() {
   const cwd = D.repo();
   const sid = K.session("d3a");
   dispatchOut(sid, cwd, 1, ["tests/hooks"], { pass: 2, fail: 1 }, [A]);
   const r = dispatchOut(sid, cwd, 2, [A, B], { pass: 2 });
-  check("T-D3a: the unknown part's failure survives a proven rerun of the same path", failingHas(sid, A));
+  check("T-D3a: the proven rerun closes the listed failure (#3115)", () => eq(D.failing(sid) || [], [], "failing_tests"));
   check("T-D3a: run_tests is not complete", notComplete(sid));
   check("T-D3a: the hook reports run-parts-open", hasOpen(r.stdout));
 }
@@ -129,8 +129,24 @@ function optionTableRows() {
 function mergeExceptionFailsClosed() {
   const cwd = D.repo();
   const sid = K.session("d3i");
-  dispatchOut(sid, cwd, 1, [], { pass: 2, fail: 1 }, [A]);
+  const lacking = [{ path: D.C, missing: "pwsh" }];
+  // A directory selection is unproven, so the failure, the UNRUNNABLE and the unknown are three factors.
+  dispatchOut(sid, cwd, 1, ["tests/hooks"], { pass: 1, fail: 1, unrunnable: 1 }, [A], undefined, { unrunnableTests: lacking });
+  const openBefore = F.runTests(sid).run_parts_open;
+  const unknowns = (open) => (Array.isArray(open) ? open : []).filter((f) => /unknown/i.test(F.show(f)));
+  check("T-D3i: the open factors, one of them unknown, are recorded before the throw (#3115)", () =>
+    (unknowns(openBefore).length === 1 && openBefore.length >= 3 ? null : `run_parts_open=${F.show(openBefore)}`));
   const r = dispatchOut(sid, cwd, 2, [B], { pass: 1 }, [], { throwRecordParts: true });
+  check("T-D3i: the earlier UNRUNNABLE test is kept (#3115)", () => eq(F.runTests(sid).unrunnable_tests, lacking, "unrunnable_tests"));
+  check("T-D3i: the unknown factor is kept (#3115)", () => {
+    const now = F.runTests(sid).run_parts_open;
+    return unknowns(now).length > 0 ? null : `run_parts_open=${F.show(now)}`;
+  });
+  check("T-D3i: the open factors are kept (#3115)", () => {
+    const now = F.runTests(sid).run_parts_open;
+    const lost = (openBefore || []).filter((f) => !(now || []).some((g) => F.show(g) === F.show(f)));
+    return Array.isArray(now) && now.length > 0 && lost.length === 0 ? null : `run_parts_open=${F.show(now)} before=${F.show(openBefore)}`;
+  });
   check("T-D3i: a throwing merge does not complete run_tests", notComplete(sid));
   check("T-D3i: the hook reports run-parts-open", hasOpen(r.stdout));
   check("T-D3i: the earlier failure stays on the rerun-list", () => {
@@ -141,7 +157,7 @@ function mergeExceptionFailsClosed() {
 }
 
 module.exports = {
-  unknownFailureSurvivesProvenRerun, unknownPassKeepsFullFailure, fullRunAfterUnknownCompletes,
+  unknownHoldSurvivesProvenRerun, unknownPassKeepsFullFailure, fullRunAfterUnknownCompletes,
   loneUnknownPassStaysOpen, lanesOnlyRunIsFull, lanesWithPathIsProven, unprovableOptionsAreUnknown,
   optionTableRows, mergeExceptionFailsClosed,
 };

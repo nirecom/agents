@@ -1,7 +1,7 @@
 "use strict";
 // tests/skills/feature-3275-run-tests-scripts.js
 // Tests: skills/run-tests/scripts/next-action.js, skills/run-tests/scripts/calibration-driver.js, skills/run-tests/scripts/diff-scope-driver.js
-// Tags: TL2, run-tests, directive-output, run-line, baseline, calibration, diff-scope, accept-sentinel, scope:issue-specific, issue-3275
+// Tags: TL2, run-tests, directive-output, run-line, baseline, calibration, diff-scope, accept-sentinel, scope:issue-specific, issue-3275, issue-3115
 // #3275 commit 4: RNT-9 / RNT-6a / RNT-3 move into scripts printing the shared directive contract
 // (ACTION= / NEXT_HINT='..' / ordered RUN= lines / ask_user). A hook-observed operation is printed
 // as a RUN= line for the model's own standalone Bash call, never executed by the script.
@@ -83,7 +83,7 @@ function formBody(kind) {
 //   0 -> RUN next-step --next; 8 -> RUN the baseline again; 1/3/4/5/6/10 -> ACTION=blocked, no RUN
 //   (6 names rerun-list, 10 NO_PROGRESS); 1 names the generic unrunnable accept form in the hint
 //   (#3093), never as RUN=; the retired baseline-unobserved sentinel is never surfaced. Only the
-//   pass RUN= line carries --complete.
+//   pass RUN= line carries --complete. A BASELINE_REMAINING: line in <f> changes the hint of 1 (#3115).
 //   Bad --status, non-numeric exit, unknown flag, shell metacharacters in --session -> exit 2, no RUN.
 const na = (args) => run(NEXT_ACTION, args);
 const status = (s) => na(["--status", s, "--session", SID, "--worktree", WT]);
@@ -373,4 +373,13 @@ test("CLI committed range: only the committed file and its content, nothing from
   assert.match(o.body, /^\+committed-edit-3275$/m);
   assert.ok(!/dirty-edit-3275|untracked-new-3275/.test(o.stdout), o.stdout);
 });
+caseEnd();
+
+caseBegin("next-action-accepted-but-pending", "skills/run-tests/scripts/next-action.js");
+delete process.env.CLAUDE_CODE_SESSION_ID;
+const kit = require("./feature-3275-run-tests-scripts/baseline-remaining")({test, after, na, parse, worktree: WT });
+caseEnd();
+
+caseBegin("next-action-settled-or-undigested", "skills/run-tests/scripts/next-action.js");
+require("./feature-3275-run-tests-scripts/settled-status")({ test, na, parse, worktree: WT, pending: PENDING, ...kit });
 caseEnd();

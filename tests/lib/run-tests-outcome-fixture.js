@@ -106,7 +106,8 @@ const BASE_MTIME = Math.floor(Date.now() / 1000) - 3600;
 
 // placeOutcome(sid, o) — writes worker-test-runner-<seq>.{json,dispatched,outcome.json} as the
 // dispatcher leaves them; ingest happens on the next hook call. o: { seq, cwd, testArgs, status,
-// exitCode, contract: {pass, fail, skip, unrunnable, timeout, hits?}, failing, hits, summary }.
+// exitCode, contract: {pass, fail, skip, unrunnable, timeout, hits?}, failing, hits, summary,
+// failingExits, skipped: [path], unrunnableTests: [{path, missing}] }.
 function placeOutcome(sid, o) {
   const stem = `worker-test-runner-${o.seq}`;
   const dir = controlDir(sid);
@@ -131,6 +132,8 @@ function placeOutcome(sid, o) {
   };
   if (hits.length > 0) workerResult.hits = hits;
   if (o.failingExits) workerResult.failing_exits = o.failingExits;
+  if (o.skipped) workerResult.skipped_tests = o.skipped;
+  if (o.unrunnableTests) workerResult.unrunnable_tests = o.unrunnableTests;
   const outcome = {
     schema_version: 1, worker: "test-runner", stem, session_id: sid,
     payload_sha256: crypto.createHash("sha256").update(payload).digest("hex"),

@@ -12,9 +12,12 @@
 //     10 no progress (the same interval left at least as many re-run requests as the previous run).
 //     --head (40/64 lowercase hex) binds the classification to the commit it was made on; on
 //     exit 1 / 8 / 10 stderr may offer the #3067 user approval when every blocker is approvable.
+//     exit 1 with `BASELINE_REMAINING: <factor>: <exit>` lines on stderr: every failure is accepted and
+//     recorded, and those factors still hold run_tests (#3115).
 //   rerun-list --session <sid>
-//     exit 0: one path per line (failing tests + worktree-change HIT ids, #2803); 3 state;
-//     exit 9: a HIT names no test, so only a full rerun is safe. Read-only.
+//     exit 0: one path per line (open failing, UNRUNNABLE and worktree-change HIT tests, #2803); 3 state;
+//     exit 9: something left needs a full run or a reset; exit 11: no open test is left to rerun, so name
+//     any existing test (#3115). stderr says which. Read-only.
 //   input-version --session <sid>
 //     exit 0: the cwd's input_version (branch-rerun cache key, #2688); exit 1: none resolves.
 

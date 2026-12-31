@@ -249,7 +249,19 @@ function renderedFields(result) {
   if (hits.length > 0) fields.worker_result.hits = hits;
   const exits = exitMap(result.failingExits, fields.worker_result.failing_tests);
   if (exits !== null) fields.worker_result.failing_exits = exits;
+  Object.assign(fields.worker_result, resultLists(result));
   return fields;
+}
+
+// The skipped / UNRUNNABLE lists (#3115), for the outcome record only: the YAML never shows them.
+function resultLists({ skippedTests, unrunnableTests }) {
+  const clean = (v) => sanitizeLine(v, MAX_LINE).trim();
+  return {
+    ...(Array.isArray(skippedTests) ? { skipped_tests: hitList(skippedTests) } : {}),
+    ...(Array.isArray(unrunnableTests)
+      ? { unrunnable_tests: unrunnableTests.map((u) => ({ path: clean(u.path), missing: clean(u.missing) })).filter((u) => u.path && u.missing) }
+      : {}),
+  };
 }
 
 // {path: exit} restricted to the rendered failing list and non-negative integer exits; null when empty.
@@ -290,6 +302,8 @@ function resultFromOutcome(outcome) {
   };
   if (Array.isArray(wr.hits)) result.hits = wr.hits;
   if (wr.failing_exits !== undefined) result.failingExits = wr.failing_exits;
+  if (wr.skipped_tests !== undefined) result.skippedTests = wr.skipped_tests;
+  if (wr.unrunnable_tests !== undefined) result.unrunnableTests = wr.unrunnable_tests;
   return result;
 }
 

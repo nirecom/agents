@@ -93,6 +93,9 @@ const STEP_ANNOTATION_KEYS = [
   "baseline_note",
   "baseline_block_accept",
   "dispatch_abandon_accepts",
+  "failure_accepts",
+  "run_parts_open",
+  "unrunnable_tests",
 ];
 
 // Step-entry fields that are STRUCTURE, never annotation. An annotation named

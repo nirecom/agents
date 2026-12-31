@@ -5,6 +5,7 @@
 // emitter ran the suite. Contract shapes: hooks/lib/run-contract.js.
 
 const { acceptSentinelForm, acceptSentinelHint } = require("../workflow-state/reentry/accept-gate");
+const { RESET_EXIT, factorText } = require("./open-factors");
 
 const UNRUNNABLE_ACCEPT_SENTINEL_FORM = acceptSentinelForm("run-tests-unrunnable", "run_tests");
 
@@ -36,7 +37,8 @@ function demotionReason(t) {
 }
 
 // -> { head, detail }: head is the fact line for the user, detail the explanation for the model.
-function demotionMessage(reason, contract) {
+// factors: what is still open after the merge (part-merge.js), read for run-parts-open only.
+function demotionMessage(reason, contract, factors) {
   const head = `[run_tests] pending (${reason})`;
   const lead = `run_tests demoted to pending (${reason}). `;
   if (reason === "contract-unrunnable") {
@@ -47,11 +49,11 @@ function demotionMessage(reason, contract) {
       "(add over-limit after kind= only while run_tests is held at its reentry limit)." };
   }
   if (reason === "run-parts-open") {
-    return { head, detail: lead + "This rerun passed, but merged with the earlier runs (run_tests.run_parts) " +
-      "some failing test, HIT or UNRUNNABLE test is still open. Rerun the paths that " +
-      "`run-tests-baseline-evidence rerun-list` prints, or the full suite. " +
-      "If a part's selection cannot be proven (a directory argument, `--deadline`, an unknown option), " +
-      "rerun the full suite with no arguments (`--lanes` and `--all` are allowed)." };
+    return { head, detail: lead + "This run passed, but merged with the earlier runs (run_tests.run_parts) something is still open. " +
+      (factors && factors.length > 0 ? factorText(factors) : `The runs could not be merged: ${RESET_EXIT}.`) +
+      " `run-tests-baseline-evidence rerun-list` prints the paths to rerun. " +
+      "A selection can be proven only from test paths or no arguments: a directory argument, `--deadline` and an unknown option " +
+      "leave it unknown (`--lanes` and `--all` are allowed)." };
   }
   if (reason === "contract-legacy-shape") {
     return { head, detail: lead + "RUN_CONTRACT has the legacy 4-field form: the worktree's tests/run-all.sh predates this change, " +

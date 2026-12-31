@@ -9,14 +9,15 @@
 // feature-2669-runner-hook-wiring/.
 
 // TL3 gap: Claude Code itself does not deliver the PostToolUse call here; the test wraps the
-// dispatcher's real stdout in the hook's input JSON. One run per verdict, plus one hit-then-clean session.
+// dispatcher's real stdout in the hook's input JSON. One run per verdict, plus one hit, partial, full session.
 
 const { after, test } = require("node:test");
 const { caseBegin, caseEnd } = require("../lib/harness");
 const { noNewFailures } = require("../lib/case-verdict");
 const { totals } = require("./feature-2669-runner-hook-wiring/common");
 const realRun = require("./feature-2669-runner-hook-wiring/real-run");
-const hitKinds = require("./feature-2669-runner-hook-wiring/hit-kinds");
+const hitThenClean = require("./feature-2669-runner-hook-wiring/hit-then-clean");
+const hitKinds =require("./feature-2669-runner-hook-wiring/hit-kinds");
 const hookRoutes = require("./feature-2669-runner-hook-wiring/hook-routes");
 const workerTail = require("./feature-2669-runner-hook-wiring/worker-tail");
 
@@ -40,8 +41,8 @@ caseBegin("real-run-stdout-unknown-selection-stays-open", "hooks/workflow-run-te
 test("real-run-stdout-unknown-selection-stays-open", () => noNewFailures(fails, realRun.stdoutUnknownSelectionStaysOpen));
 caseEnd();
 
-caseBegin("a-clean-run-after-a-hit-run-clears-the-hits", "hooks/workflow-run-tests/dispatch-outcome.js");
-test("a-clean-run-after-a-hit-run-clears-the-hits", () => noNewFailures(fails, realRun.hitThenCleanInOneSession));
+caseBegin("only-a-full-clean-run-clears-a-hit-without-a-test-id", "hooks/workflow-run-tests/dispatch-outcome.js");
+test("only-a-full-clean-run-clears-a-hit-without-a-test-id", () => noNewFailures(fails, hitThenClean.hitThenCleanInOneSession));
 caseEnd();
 
 caseBegin("baseline-cli-stops-at-the-real-runs-hit", "bin/run-tests-baseline");

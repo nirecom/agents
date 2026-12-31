@@ -21,6 +21,7 @@ const { recordRun } = require("./workflow-run-tests/record-run");
 const { runAllHits, workerHits } = require("./workflow-run-tests/hit-summary");
 const { CONTRACT_PREFIX_RE, findSingleContract, runtimeLabels } = require("./lib/run-contract");
 const { WORKER_MISSING_RE, countMissingFileLines, readSummaryToken } = require("./lib/missing-test-files");
+const { parseResultLists } = require("./lib/test-result-lists");
 const { sanitizeUntrustedField } = require("./lib/output-sanitize");
 const { normalizeCwd } = require("./lib/path-normalize");
 
@@ -197,7 +198,9 @@ function stdoutFailingExits(t, toolResponse, failingTests) {
 function stdoutPart(t, command, toolResponse) {
   try {
     const args = t.emitter === "run-all" && !t.ambiguous ? runAllArgs(command) : null;
-    return { args, root: t.failingRoot, cwd: t.failingRoot, results: resultPaths(responseStdout(toolResponse), t.failingRoot) };
+    const stdout = responseStdout(toolResponse);
+    const { skipped, unrunnable } = parseResultLists(stdout);
+    return { args, root: t.failingRoot, cwd: t.failingRoot, results: resultPaths(stdout, t.failingRoot), skippedTests: skipped, unrunnableTests: unrunnable };
   } catch {
     return { args: null, root: null, cwd: null, results: [] };
   }
