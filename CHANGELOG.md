@@ -736,3 +736,7 @@ Changes: #2960: `/migrate-tests` now also offers the `flat` layout when tests si
 ### FEATURE: PR #3400 (2026-12-31)
 Background: feat(#3396): name sessions from the first request outside VS Code
 Changes: Sessions in Claude Desktop and in a terminal are now named after a summary of your first request, as in VS Code; in a terminal the name appears one prompt later.;A session started by `wf-spawn` or `pm-spawn` is renamed once work begins: find it by the issue number or PM name.
+
+### FEATURE: PR #3395 (2026-12-31)
+Background: feat(#2944, #3290): PM dashboard, session watch and migration target ...
+Changes: A PM session can show a dashboard of its issues: one table per wave with the live status of each issue.;A PM session is told when one of its workflow sessions has had no activity for an hour, or when the issues a session waits on are closed.;A PM session now also hears about a merged PR whose issue stays open, and can check which PR delivered an issue and which tasks are left.;`/issue-close-migrated` and `/sweep-issues` refuse to move ordinary work into a meta issue and list the open sub-issues to choose from.;A defect that was hit again can be reported on its existing issue and counted, instead of being filed twice.
