@@ -87,66 +87,9 @@ CONTROL="hooks/workflow-state/skip-signal-resolver.js"
 if grep -qF -- "isTrivial" "$CONTROL" && grep -qF -- "-intent.md" "$CONTROL"; then pass "N4: the token scan flags the known prose reader ($CONTROL)"
 else fail "N4: the token scan flags the known prose reader ($CONTROL) -- detector is broken or the control moved"; fi
 
-echo ""
-echo "=== S1: Stage-5 SKILL.md call-site --next pinning (#1644 waste-type-5 regression guard) ==="
-# Each declaring-gate call site migrated by Stage 5 either omits --next (its result
-# is never consumed -- the skill proceeds to its own next documented step) or passes
-# --next (its ACTION block IS consumed). A drive-by edit that adds/drops --next
-# silently changes which contract applies -- pin both directions here.
-
-# #2460: the skill-level record-complexity-and-skip and record-skip-judgment call
-# sites are gone at the end state (jev-judge finalize is the only skip writer), so
-# only the workflow_init sites remain pinned here.
-NO_NEXT_FILES=(
-  "skills/workflow-init/SKILL.md"
-  "skills/workflow-init/SKILL.md"
-)
-NO_NEXT_TEXT=(
-  'node "$AGENTS_MAIN_ROOT/bin/workflow/set-deliverable-type" --session "$SESSION_ID" --type wf-meta --advance --step workflow_init --complete'
-  'node "$AGENTS_MAIN_ROOT/bin/workflow/next-step" --advance --step workflow_init --complete'
-)
-
-for i in "${!NO_NEXT_FILES[@]}"; do
-  f="${NO_NEXT_FILES[$i]}"
-  t="${NO_NEXT_TEXT[$i]}"
-  if [ ! -f "$f" ]; then fail "S1-no-next[$i]: $f exists -- file not found"; continue; fi
-  if ! grep -qF -- "$t" "$f"; then
-    fail "S1-no-next[$i]: $f does not contain expected call-site text: $t"
-    continue
-  fi
-  pass "S1-no-next[$i]: $f contains the expected no-\`--next\` call site"
-  # The captured span already runs to the command's natural terminator (closing
-  # backtick / pipe) -- assert that span itself carries no --next flag.
-  if printf '%s' "$t" | grep -qF -- '--next'; then
-    fail "S1-no-next[$i]: $f call-site span itself contains --next -- fixture is wrong"
-  else
-    pass "S1-no-next[$i]: $f call-site span carries no --next flag"
-  fi
-done
-
-WITH_NEXT_FILES=(
-  "skills/make-outline-plan/SKILL.md"
-  "skills/make-detail-plan/SKILL.md"
-  "skills/run-tests/SKILL.md"
-  "skills/run-tests/SKILL.md"
-)
-WITH_NEXT_TEXT=(
-  'node "$AGENTS_MAIN_ROOT/bin/workflow/next-step" --advance --step outline --complete --next'
-  'node "$AGENTS_MAIN_ROOT/bin/workflow/next-step" --advance --step detail --complete --next'
-  'node "$AGENTS_MAIN_ROOT/bin/workflow/next-step" --advance --step run_tests --complete --next'
-  'node "$AGENTS_MAIN_ROOT/bin/workflow/next-step" --advance --step run_tests --skipped --skip-reason "<reason>" --next'
-)
-
-for i in "${!WITH_NEXT_FILES[@]}"; do
-  f="${WITH_NEXT_FILES[$i]}"
-  t="${WITH_NEXT_TEXT[$i]}"
-  if [ ! -f "$f" ]; then fail "S1-with-next[$i]: $f exists -- file not found"; continue; fi
-  if grep -qF -- "$t" "$f"; then
-    pass "S1-with-next[$i]: $f contains the expected --next-consuming call site"
-  else
-    fail "S1-with-next[$i]: $f does not contain expected call-site text: $t"
-  fi
-done
+# The stage-5 call sites that consume the ACTION block (--next) are printed by drivers and pinned by
+# tests/skills/feature-3331-workflow-init-driver.js, feature-3331-drivers-workflow-outline-gate.js,
+# feature-3331-make-detail-plan-driver-review.js and feature-3331-drivers-workflow-run-tests.js.
 
 # ---------------------------------------------------------------------------
 # #2460: the advance door for a "recorded-verdict:" skip of outline / detail.

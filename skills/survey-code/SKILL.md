@@ -5,26 +5,17 @@ model: sonnet
 user-invocable: false
 ---
 
-Investigate the codebase related to the given task.
-
 ## Procedure
 
-### SVC-0 — Resolve <PLANS_DIR>
+Run `node "$AGENTS_MAIN_ROOT/skills/survey-code/scripts/survey-code-driver.js" --at start --session <session-id>` and follow what it prints.
+When the orchestrator passes `artifact_path` and `context_path`, add `--input <scratchpad file with both as one JSON object>`.
 
-- When the orchestrator passes `artifact_path` and `context_path`, use them and skip this step.
-- Otherwise run `bash "$AGENTS_MAIN_ROOT/bin/workflow-plans-dir"` per `skills/_shared/resolve-plans-dir.md`.
-
-SVC-1. **Claim extraction** (before reading any code): read the first of these that exists.
-   If neither does, go to SVC-2 with an empty claim list.
-   - preferred: `intent.md`, at the path printed by `node "$AGENTS_MAIN_ROOT/bin/plan-artifact-path" --step clarify_intent`
-   - fallback: `<PLANS_DIR>/<session-id>-context.md`, sections "User initial prompt" and "Issue body"
-   - Extract up to 5 behavioral/factual claims ("X does Y", "X is broken") from Background/Motivation and Scope.
-     - Exclude aesthetic claims and preferences.
-SVC-2. Identify candidate files and areas using Glob and Grep.
-SVC-3. Read relevant source files, configs, tests, and docs.
-SVC-4. Verify each claim against the codebase: `holds`, `contradicted`, or `indeterminate` (insufficient evidence).
-SVC-5. Summarize existing patterns, architectural constraints, relevant files (with line numbers), and anything else that affects implementation.
-SVC-6. Write the findings to `<PLANS_DIR>/<session-id>-survey-code.md`, with both sections below.
+SVC-1. Extract up to 5 behavioral/factual claims ("X does Y", "X is broken") from Background/Motivation and Scope.
+   - Exclude aesthetic claims and preferences.
+SVC-2. Find the relevant source files, configs, tests, and docs with Glob and Grep, and read them.
+   - Verify each claim against the codebase: `holds`, `contradicted`, or `indeterminate` (insufficient evidence).
+   - Summarize patterns, constraints, relevant files (with line numbers), and anything else that affects implementation.
+SVC-3. Write the findings to ARTIFACT, with both sections below, then present them for user review before proceeding to plan.
    - `## Verified Claims` — per claim, a `- claim: <text>` line, then two indented lines:
      - `verdict: holds | contradicted | indeterminate`
      - `evidence: <file:line or "no matching code found">`
@@ -36,12 +27,11 @@ SVC-6. Write the findings to `<PLANS_DIR>/<session-id>-survey-code.md`, with bot
      - `MUST` — symmetric to the requested change; leaving it unfixed makes the class inconsistent.
      - `OPTIONAL` — related but independently fixable; also when uncertain.
      - `NA` — genuinely orthogonal; no fix needed for this task.
-SVC-7. Present findings for user review before proceeding to plan.
 
 ## Rules
 
 - Never modify project source files.
-  - The SVC-6 artifact write is required (validity: `skills/_shared/survey-artifact-valid.md`).
+  - The SVC-3 artifact write is required (validity: `skills/_shared/survey-artifact-valid.md`).
 - Use Explore subagents for broad searches when needed.
   - Each Explore prompt carries the canonical line of the `rules/shell-commands.md` Subagent Dispatch Prompts section.
 - Follow `rules/core-principles.md`.

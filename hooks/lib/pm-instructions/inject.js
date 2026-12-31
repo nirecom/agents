@@ -56,7 +56,7 @@ function qcdKpi(level, opts) {
 }
 
 // pmFace(r) -> {role: "pm", minimalBytes, renderWithin(budget)}: the PM block is the duties then the QCD-KPI
-// block. The minimal form (QCD-KPI HARD lines, the PML2 KPI list line and the PML2 delta included) goes first,
+// block. The minimal form (QCD-KPI HARD and `omitted:` lines, the PML2 KPI list line and the PML2 delta) goes first,
 // then the QCD-KPI rest, then the PM session body (render.js). One censusHolder makes the three forms one assembly,
 // so the session census runs at most once (#3228). The wait summary is a fact line; its detail lines are waitLead.
 // withWaitsOf(resolved, censusHolder) -> {r, waits}: resolved with the PM's wait summary and detail lines on its role.
@@ -72,19 +72,21 @@ function pmFace(resolved) {
   const full = qcdKpi(level, { censusHolder });
   const min = qcdKpi(level, { maxBytes: 0, keepHard: true, censusHolder });
   const minimal = minimalBytes(r.role, r.timing, r.sections, min);
-  const bare = minimalBytes(r.role, r.timing, r.sections, null);
+  // The bytes around the QCD-KPI block, measured with a 1-byte block: without one the blank line before it is trimmed.
+  const around = minimalBytes(r.role, r.timing, r.sections, "x") - 1;
+  // qcdWithin(room) -> the QCD-KPI block rebuilt for room bytes, so a line dropped here too is on its `omitted:` line.
+  const qcdWithin = (room) => qcdKpi(level, { maxBytes: room, keepHard: true, censusHolder }) || min;
   const renderWithin = (budget) => {
-    const room = budget - bare - 1;
-    const qcd = !full || Buffer.byteLength(full, "utf8") <= room ? full : (qcdKpi(level, { maxBytes: room, keepHard: true, censusHolder }) || min);
+    const room = budget - around;
+    const qcd = !full || Buffer.byteLength(full, "utf8") <= room ? full : qcdWithin(room);
     return render(r.role, r.timing, r.sections, budget, qcd);
   };
   // renderParts(budget) -> {text, rest}: rest holds the cut lines for the continuation queue (#3056 p3);
   // under the minimal form with the teaser, the pointer-ended renderWithin with an empty rest.
-  const parts = (budget) => renderParts(r.role, r.timing, r.sections, budget, full, min) || { text: renderWithin(budget), rest: [] };
-  // part0(end) -> the minimal form ending with end, or the pointer (#3056 p3 S1-2); the QCD-KPI lines it drops come
-  // in parts 1..n, so its "more broken lines dropped" note goes.
-  const minHard = min ? min.split("\n").filter((l) => !/^\(\d+ more broken lines dropped\)$/.test(l)).join("\n") : min;
-  const part0 = (end) => renderPart0(r.role, r.timing, r.sections, minHard, end);
+  const parts = (budget) => renderParts(r.role, r.timing, r.sections, budget, full, qcdWithin) || { text: renderWithin(budget), rest: [] };
+  // part0(end) -> the minimal form ending with end, or the pointer (#3056 p3 S1-2). Its `omitted:` line stays: when
+  // the queue cannot take parts 1..n, nothing else names the broken WARN lines (#3331).
+  const part0 = (end) => renderPart0(r.role, r.timing, r.sections, min, end);
   return { role: "pm", minimalBytes: minimal, renderWithin, renderParts: parts, part0, waitLead: waits.lines };
 }
 

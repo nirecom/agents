@@ -71,29 +71,19 @@ MDP="$SCRIPT_CHECKOUT_ROOT/skills/make-detail-plan/SKILL.md"
 MDP_SKIP="$SCRIPT_CHECKOUT_ROOT/skills/make-detail-plan/scripts/skip-conditions.sh"
 
 # #2460 moved the judge dispatch into the shared procedure: each skill names its
-# own point/stage, the procedure dispatches, and the dispatched agent reads the rubric.
-JJ_PROC="$SCRIPT_CHECKOUT_ROOT/skills/_shared/jev-two-stage-judge.md"
+# own point/stage, `bin/procedure-steps jev-judge` prints the dispatch (#3331), and the
+# dispatched agent reads the rubric.
 JUDGE_AGENT="$SCRIPT_CHECKOUT_ROOT/agents/complexity-judge.md"
 
-check "shared procedure: dispatches the judge subagent" 'Dispatch `subagent_type: <SUBAGENT>`' "$JJ_PROC"
 check_re "complexity-judge agent: is the dispatched agent" '^name: complexity-judge$' "$JUDGE_AGENT"
 check "complexity-judge agent: reads the judge-task-complexity rubric" 'skills/_shared/judge-task-complexity.md' "$JUDGE_AGENT"
 
 check "make-detail-plan: judge-task-complexity invocation" 'follow `skills/_shared/jev-two-stage-judge.md` with point=`complexity-judge` stage=`detail`' "$MDP"
-check "make-detail-plan: Model selected output" "Model selected:" "$MDP"
-check "make-detail-plan: model: param in Agent step" "model: <model= from MDP-3>" "$MDP"
 check "make-detail-plan: skip judge in skip conditions" "skip judge-task-complexity" "$MDP_SKIP"
 
-# Steps MDP-1..MDP-6 present with no gap
-for n in 1 2 3 4 5 6; do
-  check_re "make-detail-plan: step $n present" "^### MDP-$n " "$MDP"
-done
-
-# Preserved sections
+# Preserved sections. The model, the round counters and the re-prompt are the driver's
+# (tests/skills/feature-3331-make-detail-plan-driver*.js).
 check "make-detail-plan: Research Escalation preserved" "## Research Escalation" "$MDP"
-check "make-detail-plan: Round counters preserved" "revision_rounds" "$MDP"
-check "make-detail-plan: Re-prompt template preserved" "Re-prompt template" "$MDP"
-check "make-detail-plan: Skip Conditions preserved" "## Skip Conditions" "$MDP"
 check "make-detail-plan: Skipping This Stage preserved" "## Skipping This Stage (no detail plan)" "$MDP_SKIP"
 check "make-detail-plan: Rules preserved" "## Rules" "$MDP"
 check "make-detail-plan: Completion preserved" "## Completion" "$MDP"

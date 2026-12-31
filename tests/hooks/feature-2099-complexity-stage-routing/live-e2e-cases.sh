@@ -129,16 +129,15 @@ d2099e_run_row() {
     assert_eq "${id}e ... and the stateless derive CLI agrees on the same signal line" \
         "$want_levels" "$(d2099e_derived_levels "$csv")"
 
-    # Step 5 — each MUST consumer resolves ITS OWN launch-step `model:` slot from
-    # the stored session, compared against the model ITS OWN stage column names.
+    # Step 5 — each consumer of the stored evaluation prints ITS OWN launch model from
+    # the session, compared against the model ITS OWN stage column names.
     while IFS='|' read -r name stage step _; do
         [ -n "$name" ] || continue
         want_model=$(d2099e_model_for "$want_models" "$stage")
-        assert_eq "${id}f [$step] the $stage launch slot resolves to model: \"$want_model\" for the recorded verdict" \
-            "model: \"$want_model\"" \
-            "$(d2099_orch_dispatched_model "$(d2099_skill_file "$name")" "$sid" "" "$step")"
+        assert_eq "${id}f [$step] the $stage launch gets the model $want_model for the recorded verdict" \
+            "$want_model" "$(d2099_orch_model "$(d2099_skill_file "$name")" "$sid")"
     done <<CONS
-$D2099_CONSUMERS
+$D2099_STORED_CONSUMERS
 CONS
 
     # Anchored to D2 once more, so the row is not merely writer and reader agreeing.
@@ -163,8 +162,8 @@ EOF
 # SKIPPED: the literal `Agent(... model: ...)` call at MDP-4 / WT-7 / WCD-4.
 # Because: Agent exists only inside a live Claude Code session; the subagent's
 #   model reaches no argv, env, file or stdout a bash harness can read.
-# Closest substitute: step 5 above plus CO-11..CO-14 — the launch step's own
-#   `model:` slot resolved from the read step's own command.
+# Closest substitute: step 5 above plus CO-3..CO-6 — the model each driver prints
+#   for the launch.
 # L3 gap: an orchestrator that resolves the slot right and hands Agent something
 #   else. Checked at WORKFLOW_USER_VERIFIED preflight (skill-orchestration).
 

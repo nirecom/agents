@@ -112,6 +112,13 @@ except on `STOP_REASON=superseded`: the sender's session has ended, so it sends 
 time: a rename, a restart, or a PM level change (`[PM]` ↔ `[PML2]`, #3056) since then makes it stale. It never
 guesses from a similar name. The model reads this rule in the PM session duties (`skills/_shared/pm-supervisor-duties.md`).
 
+`bin/peer-msg prepare-reply` applies this rule for the receiver (#3331):
+
+- Its `NEXT` and `NEXT_ON_SEND_FAILURE` are `prepare-reply --only destination` commands that carry the received
+  arguments, so a probe or a failed send resumes the destination part alone, without a second ack or issue read.
+- `FALLBACK` is the `--from` address. It is printed only when the lookup itself failed: never on a stop, on
+  waiting probes, on an unusable ListAgents file, or after `--failed 0`.
+
 ## 4. Verification observations
 
 Verification (a) and (b) ran on a real session on 2026-11-09; the full note is a comment on issue #2668.

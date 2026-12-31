@@ -140,7 +140,7 @@ case_bmp_7() {
     _bmp_two_rows "$STDIN_F"
     _bmp_run 7 "$MANIFEST" "$STDIN_F"
     local rc1="$RC" kept=0
-    # The non-zero exit is the signal the SKILL.md procedure uses to withhold --remove-manifest, so the manifest
+    # The non-zero exit is the signal issue-create-driver.js uses to withhold --remove-manifest, so the manifest
     # must be on disk afterwards with the stdin content. It is not a whole-manifest retry input: re-running it
     # would duplicate the rows already created.
     [[ -f "$MANIFEST" ]] && diff -q "$STDIN_F" "$MANIFEST" >/dev/null 2>&1 && kept=1

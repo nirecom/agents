@@ -4,7 +4,8 @@
 // YAML frontmatter) that names AskUserQuestion must carry a dialog ID (`metadata.source=<id>`) or
 // the askuser-none note; a line naming AskUserQuestion n times must carry n distinct IDs, or be
 // reworded, or carry askuser-none; every ID must be in the classification table, every table row must be
-// used and valid, and every ASK_ID of the workflow-init driver must be classified.
+// used and valid, and every ASK_ID of the workflow-init driver, of the bin/procedure-steps modules
+// and of the skill drivers (#3331) must be classified.
 
 const fs = require("fs");
 const path = require("path");
@@ -13,6 +14,7 @@ const levels = require("../../hooks/lib/askuser-dialog-levels");
 
 const TABLE_REL = "hooks/lib/askuser-dialog-levels.json";
 const PHASES_REL = "bin/workflow/lib/workflow-init/phases";
+const PROCEDURES_REL = "bin/lib/procedure-steps";
 const STEP_TABLE_REL = "hooks/workflow-state/step-table.js";
 const PLACEHOLDER = "workflow-init.<ASK_ID>";
 const ID_ON_LINE_RE = /metadata\.source=([A-Za-z0-9_.<>-]+)/g;
@@ -103,6 +105,25 @@ function driverAskIds(root) {
   return { ids, unparsed };
 }
 
+const skillScripts = (root) => walk(path.join(root, "skills")).filter((f) => fwd(f).includes("/scripts/"));
+
+// procedureAskIds(root) -> [{file, id, matches(tableId)}]: the dialog IDs the procedure modules and the skill
+// drivers ask with, a `<namespace>.<name>` constant or first argument of ask(); a `${...}.<name>` template
+// matches by its name.
+function procedureAskIds(root) {
+  const out = [];
+  const files = [...walk(path.join(root, ...PROCEDURES_REL.split("/"))), ...skillScripts(root)];
+  for (const file of files.filter((f) => f.endsWith(".js")).sort()) {
+    const rel = fwd(path.relative(root, file));
+    const src = stripComments(fs.readFileSync(file, "utf8").replace(/\r/g, ""));
+    for (const m of src.matchAll(/(?:\bask\(\s*|\bconst\s+[A-Z_]+\s*=\s*)"([a-z0-9-]+\.[a-z0-9_-]+)"/g)) {
+      if (!/\.(?:md|json|js|sh|txt)$/.test(m[1])) out.push({ file: rel, id: m[1], matches: (id) => id === m[1] });
+    }
+    for (const m of src.matchAll(/\bask\(\s*`\$\{[^}`]*\}(\.[a-z0-9_-]+)`/g)) out.push({ file: rel, id: `*${m[1]}`, matches: (id) => id.endsWith(m[1]) });
+  }
+  return out;
+}
+
 function stepNamesOf(root) {
   for (const base of [root, path.resolve(__dirname, "..", "..")]) {
     try { return require(path.join(base, ...STEP_TABLE_REL.split("/"))).stepNames(); } catch (_e) { /* next */ }
@@ -165,6 +186,11 @@ function check({ root, base }) {
       used.add(id);
       if (!tableIds.has(id)) violations.push({ code: "ASKUSER_ID_UNCLASSIFIED", file: m.file, line: m.n, message: `${id} is not in ${TABLE_REL}` });
     }
+  }
+  for (const p of procedureAskIds(root)) {
+    const hits = [...tableIds].filter(p.matches);
+    hits.forEach((id) => used.add(id));
+    if (hits.length === 0) violations.push({ code: "ASKUSER_ASK_ID_UNCLASSIFIED", file: p.file, message: `${p.id} is not in ${TABLE_REL}` });
   }
   for (const id of [...tableIds].sort()) if (!used.has(id)) violations.push({ code: "ASKUSER_ID_ORPHAN", file: TABLE_REL, message: `${id} is used by no AskUserQuestion line` });
   const rv = base ? reviewsAgainst(root, base, rows) : { reviews: [], notes: [] };

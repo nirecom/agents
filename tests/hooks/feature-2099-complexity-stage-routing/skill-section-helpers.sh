@@ -18,18 +18,22 @@ d2099_has_re() {
 
 # --- bounded skill-section extraction ---------------------------------------
 # `<start regex>|<regex that ENDS the section>` per step id, read off the real
-# structure of each SKILL.md: make-detail-plan uses `### MDP-n —` headings,
-# write-tests/write-code bare `WT-n.` / `WCD-n.` labels at column 0 (their
-# sub-steps are indented, so they do not terminate the section).
+# structure of each SKILL.md: write-tests/write-code use bare `WT-n.` / `WCD-n.`
+# labels at column 0 (their sub-steps are indented, so they do not terminate the
+# section). make-detail-plan has no prompt section since #3331: its driver prints
+# the level step, so `MDP-3` reads that output for a session without a level.
+D2099_MDP_DRIVER="$SCRIPT_CHECKOUT_ROOT/skills/make-detail-plan/scripts/make-detail-plan-driver.js"
+
+# d2099_mdp_start <sid>: the driver's KEY=VALUE answer at the level step.
+d2099_mdp_start() {
+    run_with_timeout node "$D2099_MDP_DRIVER" --at start --session "$1" 2>/dev/null | tr -d '\r'
+}
+
 d2099_step_anchors() {
     case "$1" in
-        MDP-3)  echo '^### MDP-3 |^### ' ;;
-        MDP-4)  echo '^### MDP-4 |^### ' ;;
         MOP-2)  echo '^MOP-2\.|^MOP-[0-9]' ;;
-        WT-0)   echo '^WT-0\.|^WT-[0-9]' ;;
         WT-6)   echo '^WT-6\.|^WT-[0-9]' ;;
         WT-7)   echo '^WT-7\.|^WT-[0-9]' ;;
-        WCD-0)  echo '^WCD-0\.|^WCD-[0-9]' ;;
         WCD-3)  echo '^WCD-3\.|^WCD-[0-9]' ;;
         WCD-4)  echo '^WCD-4\.|^WCD-[0-9]' ;;
         *) echo "" ;;
@@ -40,6 +44,7 @@ d2099_step_anchors() {
 # sibling label. Prints nothing when the anchor matches nothing at all.
 d2099_skill_section() {
     local f="$1" step="$2" spec start end
+    [ "$step" != "MDP-3" ] || { d2099_mdp_start "$(new_session mdpunjudged)"; return; }
     spec=$(d2099_step_anchors "$step")
     [ -n "$spec" ] || return 0
     start="${spec%%|*}"; end="${spec#*|}"

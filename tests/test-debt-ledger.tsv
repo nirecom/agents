@@ -401,7 +401,6 @@ xfail	local	tests/skills/fix-2748-plan-name-unification-scripts.sh	detail-review
 xfail	local	tests/skills/fix-2748-plan-name-unification-scripts.sh	outline-review-loop-gets-first-session-plan-paths	pinned	baseline	-	g-7a9cc881b318	0	-
 xfail	local	tests/skills/fix-776-748-exit4-cleanup-and-recovery.sh	(file)	pinned	baseline	-	g-6caeaf57067b	0	-
 xfail	local	tests/skills/fix-quality-gates-not-found.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
-xfail	local	tests/skills/fix-worktree-end-git-pull.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/skills/review-tests-check-heavy-tests.sh	(file)	flaky	baseline	-	-	1	-
 xfail	local	tests/tests/feature-1832-run-all-parallel-calibrator-errors.sh	(file)	flaky	baseline	-	-	1	-
 xfail	local	tests/tests/feature-1832-run-all-parallel-calibrator-probe.sh	(file)	flaky	baseline	-	-	1	-

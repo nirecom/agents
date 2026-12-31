@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Tests: bin/parse-closes-issues, skills/issue-create/SKILL.md, skills/worktree-end/SKILL.md
+# Tests: bin/parse-closes-issues, skills/issue-create/SKILL.md
 # Tags: issue-create, github, worktree, end, cleanup, scope:issue-specific
 # Tests for issue #521: reverse mid-workflow finding capture design
 #   CLAUDE.md                         — ## Mid-workflow finding capture section rewrite
 #   skills/issue-create/SKILL.md      — ## Mid-workflow gate section between Pre-flight and Procedure
-#   skills/worktree-end/SKILL.md      — Step 5.5(a.5) relabeled as fallback path
 #   bin/parse-closes-issues           — new CLI wrapper (Node.js, extensionless)
 #
 # RED: this suite fails clean until source changes are applied.
@@ -80,22 +79,13 @@ check "issue-create Mid-workflow gate section references closes_issues or intent
   ' -- "$REPO_ROOT"
 
 # ---------------------------------------------------------------------------
-# 6. worktree-end SKILL.md WE-10 mentions fallback (formerly Step 5.5(a.5))
-# ---------------------------------------------------------------------------
-check "worktree-end SKILL.md WE-10 mentions fallback" \
-  bash -c '
-    grep "### WE-10" "$1/skills/worktree-end/SKILL.md" \
-    | grep -qi "fallback"
-  ' -- "$REPO_ROOT"
-
-# ---------------------------------------------------------------------------
-# 7. bin/parse-closes-issues exists
+# 6. bin/parse-closes-issues exists
 # ---------------------------------------------------------------------------
 check "bin/parse-closes-issues exists" \
   bash -c '[ -f "$1/bin/parse-closes-issues" ]' -- "$REPO_ROOT"
 
 # ---------------------------------------------------------------------------
-# 8. bin/parse-closes-issues prints [] with no argument
+# 7. bin/parse-closes-issues prints [] with no argument
 # ---------------------------------------------------------------------------
 check "bin/parse-closes-issues prints [] with no argument" \
   bash -c '

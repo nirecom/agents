@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 "use strict";
-// Tests: bin/check-upstream-copy, skills/make-detail-plan/SKILL.md, skills/make-outline-plan/SKILL.md
+// Tests: bin/check-upstream-copy
 // Tags: TL2, bin, plan-copy, no-upstream-copy, table-driven, feature-3077, scope:issue-specific
 // #3077 S11: bin/check-upstream-copy --plan <file> --upstream <file>... detects a draft line that
 // copies upstream text (conditions a / b / c after normalization, code-point lengths), prints the
 // section and the line on stderr and exits 1; exits 0 otherwise. The two plan skills call it before
-// the review round, and the accept-unfixed exit is the upstream-copy.accept-unfixed dialog.
+// the review round (through their drivers: feature-3331-drivers-workflow-outline-plan.js, feature-3331-make-detail-plan-driver.js), and the accept-unfixed exit is the upstream-copy.accept-unfixed dialog.
 // TL3 gap: a live make-outline-plan / make-detail-plan run that re-delegates on a detection.
 
 const { test, after } = require("node:test");
@@ -22,8 +22,6 @@ after(() => { restore(); fs.rmSync(TMP, { recursive: true, force: true }); });
 
 const ROOT = path.join(__dirname, "..", "..");
 const CLI = path.join(ROOT, "bin", "check-upstream-copy");
-const MOP = path.join(ROOT, "skills", "make-outline-plan", "SKILL.md");
-const MDP = path.join(ROOT, "skills", "make-detail-plan", "SKILL.md");
 let seq = 0;
 
 // An intent-like file with one `## Goal` section.
@@ -52,12 +50,6 @@ const wantClean = (r) => assert.equal(r.rc, 0, `want exit 0; rc=${r.rc} err=${r.
 function wantError(r) {
   assert.ok(cliPresent() && r.rc !== null && r.rc !== 0 && r.rc !== 1 && r.rc !== 127,
     `want the CLI present and an exit other than 0, 1 and 127; present=${cliPresent()} rc=${r.rc}`);
-}
-// The first 1-based line number containing <needle> (or matching a RegExp), or 0.
-function lineNo(file, needle) {
-  const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
-  const i = lines.findIndex((l) => (needle instanceof RegExp ? needle.test(l) : l.includes(needle)));
-  return i + 1;
 }
 
 // Japanese fixture text is functional data, built from code points so the source stays English:
@@ -187,23 +179,5 @@ test("read-only-and-idempotent", async (t) => {
     assert.equal(fs.readFileSync(d, "utf8"), beforeD);
     assert.equal(fs.readFileSync(u, "utf8"), beforeU);
   });
-});
-caseEnd();
-
-caseBegin("outline-skill-calls-check-after-mop3-assemble", "skills/make-outline-plan/SKILL.md");
-test("check-upstream-copy runs after the MOP-3 assemble and before the MOP-5 review loop", () => {
-  const check = lineNo(MOP, "check-upstream-copy");
-  const assemble = lineNo(MOP, "assemble-mandatory.sh");
-  const mop5 = lineNo(MOP, /^MOP-5\./);
-  assert.ok(check > 0 && check > assemble && check < mop5, `check=${check} assemble=${assemble} mop5=${mop5 || "none"}`);
-});
-caseEnd();
-
-caseBegin("detail-skill-calls-check-before-mdp5-review", "skills/make-detail-plan/SKILL.md");
-test("check-upstream-copy runs after the MDP-4 draft and before the MDP-5 review wrapper", () => {
-  const check = lineNo(MDP, "check-upstream-copy");
-  const mdp4 = lineNo(MDP, "### MDP-4 ");
-  const review = lineNo(MDP, "run-codex-review-loop.sh");
-  assert.ok(check > 0 && check > mdp4 && check < review, `check=${check} mdp4=${mdp4} review=${review}`);
 });
 caseEnd();

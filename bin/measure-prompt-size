@@ -1,0 +1,148 @@
+#!/usr/bin/env node
+"use strict";
+// Usage, in the git repo to measure:
+//   measure-prompt-size growth [--measured-at <ISO>]
+//     what made C-WPS grow: the files changed between the two commits of a measured QCD-KPI ledger row;
+//     a file that became or stopped being always loaded shows both tiers and weights as <base>-><commit>
+//   measure-prompt-size reads --since <ISO> --until <ISO> [--ref <commit|tree>]
+//     every prompt file of <ref> (default HEAD) with its Read calls, skill starts and agent starts
+//   measure-prompt-size reinjection --since <ISO> --until <ISO> [--session-started-since <ISO>]
+//     characters of skill text injected again per compaction, over the workflow sessions of this repo
+// Both ends of a period are inclusive. Exit 1: nothing to measure or unreadable input. Exit 2: bad arguments.
+
+const { parseArgs } = require("node:util");
+const { mainWorktreeOf } = require("../hooks/lib/main-worktree");
+const { normalizeCwd } = require("../hooks/lib/path-normalize");
+const { getTranscriptBase } = require("../hooks/lib/transcript-paths");
+const { explicitWorktreeBase } = require("../hooks/lib/worktree-base");
+const { readRows } = require("../hooks/lib/qcd-kpi/ledger");
+const { resolveTree, promptSizes } = require("./lib/prompt-size/sizes");
+const { countLoads } = require("./lib/prompt-size/transcripts");
+const { selectRow, compareVersions } = require("./lib/prompt-size/growth");
+const { measureReinjection } = require("./lib/prompt-size/reinjection");
+
+const ISO_8601 = /^(\d{4}-\d\d-\d\d)(T\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)?)?$/;
+
+class UsageError extends Error {}
+
+function parseTime(name, value) {
+  const match = ISO_8601.exec(value);
+  const ms = match ? Date.parse(value) : NaN;
+  // Date.parse moves a day that does not exist (02-30) into the next month.
+  const dayMs = match ? Date.parse(match[1]) : NaN;
+  if (Number.isNaN(ms) || Number.isNaN(dayMs) || new Date(dayMs).toISOString().slice(0, 10) !== match[1]) {
+    throw new UsageError(`--${name} is not an ISO 8601 time: ${value}`);
+  }
+  return ms;
+}
+
+const optionalTime = (name, value) => (value === undefined ? null : parseTime(name, value));
+
+function parsePeriod(options) {
+  const missing = ["since", "until"].filter((name) => options[name] === undefined);
+  if (missing.length > 0) throw new UsageError(`missing required argument: ${missing.map((name) => `--${name}`).join(", ")}`);
+  const since = parseTime("since", options.since);
+  const until = parseTime("until", options.until);
+  if (since > until) throw new UsageError("--since is later than --until");
+  return { since, until };
+}
+
+function transcriptScope() {
+  const root = mainWorktreeOf(process.cwd());
+  if (root === null) throw new Error(`no main worktree of a git repository found from ${process.cwd()}`);
+  const base = getTranscriptBase();
+  return { dir: normalizeCwd(base) || base, root, worktreeBase: explicitWorktreeBase() };
+}
+
+function warnBroken(broken) {
+  if (broken > 0) process.stderr.write(`measure-prompt-size: skipped ${broken} broken transcript lines\n`);
+}
+
+function resolveRef(ref) {
+  try {
+    return resolveTree(process.cwd(), ref);
+  } catch (error) {
+    if (error.code === "UNRESOLVED_REF") throw new UsageError(`--ref is ${error.message}`);
+    throw error;
+  }
+}
+
+function growth(options) {
+  const measuredAt = optionalTime("measured-at", options["measured-at"]);
+  const row = selectRow(readRows().rows, measuredAt);
+  if (row === null) throw new Error(`the QCD-KPI ledger has no measured C-WPS row${measuredAt === null ? "" : ` of ${options["measured-at"]}`}`);
+  const { compared_base: base, commit, tiers, base_tiers: baseTiers, weights } = row.track;
+  const { rows, baseTotal, commitTotal } = compareVersions({ root: process.cwd(), base, commit, tiers, baseTiers, weights });
+  const percent = baseTotal > 0 ? (((commitTotal - baseTotal) / baseTotal) * 100).toFixed(2) : "n/a";
+  const change = (from, to) => (from === to ? to : `${from}->${to}`);
+  return [
+    [`# measured_at=${row.measured_at} base=${base} commit=${commit}`],
+    [`# base_total=${baseTotal} commit_total=${commitTotal} growth_percent=${percent}`],
+    ["path", "base_chars", "chars", "diff", "tier", "weight", "weighted_diff"],
+    ...rows.filter((r) => r.diff !== 0 || r.weightedDiff !== 0).map((r) =>
+      [r.file, r.baseChars, r.chars, r.diff, change(r.baseTier, r.tier), change(r.baseWeight, r.weight), r.weightedDiff]),
+  ];
+}
+
+function reads(options) {
+  const period = parsePeriod(options);
+  // Asked from the working directory: HEAD of a linked worktree differs from HEAD of the main one.
+  const tree = resolveRef(options.ref === undefined ? "HEAD" : options.ref);
+  const sizes = promptSizes(process.cwd(), tree);
+  const { loads, broken } = countLoads({ ...transcriptScope(), files: [...sizes.keys()], ...period });
+  warnBroken(broken);
+  const rows = [...sizes].map(([file, chars]) => {
+    const { reads: readCalls, skillStarts, agentStarts } = loads.get(file);
+    return [file, chars, readCalls, skillStarts, agentStarts];
+  });
+  const loadedChars = (row) => row[1] * (row[2] + row[3] + row[4]);
+  rows.sort((a, b) => loadedChars(b) - loadedChars(a) || (a[0] < b[0] ? -1 : 1));
+  const sum = (column) => rows.reduce((acc, row) => acc + row[column], 0);
+  return [
+    [`# since=${options.since} until=${options.until} tree=${tree}`],
+    ["path", "chars", "reads", "skill_starts", "agent_starts"],
+    ...rows,
+    ["total", sum(1), sum(2), sum(3), sum(4)],
+  ];
+}
+
+function reinjection(options) {
+  const period = parsePeriod(options);
+  const startedSince = optionalTime("session-started-since", options["session-started-since"]);
+  const result = measureReinjection({ ...transcriptScope(), ...period, startedSince });
+  warnBroken(result.broken);
+  const show = (value) => (value === null ? "n/a" : value);
+  return [
+    [`# since=${options.since} until=${options.until} session_started_since=${options["session-started-since"] || "n/a"}`],
+    ["workflow_sessions", result.workflowSessions],
+    ["compactions", result.compactions],
+    ["chars_p25", show(result.p25)],
+    ["chars_median", show(result.median)],
+    ["chars_p75", show(result.p75)],
+  ];
+}
+
+const VERBS = new Map([
+  ["growth", { run: growth, flags: ["measured-at"] }],
+  ["reads", { run: reads, flags: ["since", "until", "ref"] }],
+  ["reinjection", { run: reinjection, flags: ["since", "until", "session-started-since"] }],
+]);
+
+function main([name, ...args]) {
+  const verb = VERBS.get(name);
+  if (verb === undefined) throw new UsageError(`expected a verb: ${[...VERBS.keys()].join(", ")}`);
+  let options;
+  try {
+    options = parseArgs({ args, options: Object.fromEntries(verb.flags.map((flag) => [flag, { type: "string" }])) }).values;
+  } catch (error) {
+    throw new UsageError(error.message);
+  }
+  process.stdout.write(verb.run(options).map((cells) => `${cells.join("\t")}\n`).join(""));
+}
+
+try {
+  main(process.argv.slice(2));
+} catch (error) {
+  process.stderr.write(`measure-prompt-size: ${error.message}\n`);
+  process.exitCode = error instanceof UsageError ? 2 : 1;
+}

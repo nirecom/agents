@@ -37,28 +37,11 @@ check_not_contains "gh pr merge removed" "$we" "gh pr merge"
 check_not_contains "no merge / wait-for-web-merge AskUserQuestion" "$we" "wait-for-web-merge"
 case_end
 
-case_begin "/merge-to-main: merges are direct commands, not wrapped" "skills/merge-to-main/SKILL.md"
+case_begin "/merge-to-main: the old skill name and prefix are gone" "skills/merge-to-main/SKILL.md"
 mm="$(body "$MM_MD")"
-check_contains "gh merge command names the PR number" "$mm" "gh pr merge <PR_NUMBER> --squash"
-check_contains "glab merge command names the MR number" "$mm" "glab mr merge <PR_NUMBER> --squash"
-check_not_contains "no number-less gh merge (would merge whatever PR the branch has)" "$mm" "gh pr merge --squash"
-check_not_contains "no number-less glab merge" "$mm" "glab mr merge --squash"
-wrapped="$( [ -f "$MM_MD" ] && grep -E 'gh pr merge|glab mr merge' "$MM_MD" | grep -cE 'bin/|scripts/' || true)"
-check "no merge line routed through bin/ or scripts/" "${wrapped:-0}" "0"
-check_contains "consults the release channel" "$mm" "release-channel"
+check_contains "file present" "$mm" "merge"
 check_not_contains "old /deliver name gone" "$mm" "/deliver"
 check_not_contains "old DL- prefix gone" "$mm" "DL-"
-case_end
-
-case_begin "/merge-to-main MM-3: PR number mismatch with the approval stops and re-runs /get-release-approval" "skills/merge-to-main/SKILL.md"
-mm3="$( [ -f "$MM_MD" ] && awk '/^MM-3\./ { inb = 1 } /^MM-3b\./ { exit } inb { print }' "$MM_MD" || printf 'MISSING_FILE')"
-check_contains "MM-3 section present" "$mm3" "MM-3."
-check_contains "MM-3 reads PR_NUMBER from pr-state" "$mm3" "PR_NUMBER="
-check_contains "mismatch compares against the GA-3 approval" "$mm3" "differs from the PR number in the \`/get-release-approval\` GA-3 approval"
-check_contains "mismatch stops and re-runs /get-release-approval" "$mm3" "stop and re-run \`/get-release-approval\` instead of merging"
-mismatch_n="$(printf '%s\n' "$mm3" | grep -n 'differs from the PR number' | head -n 1 | cut -d: -f1)"
-merge_n="$(printf '%s\n' "$mm3" | grep -n 'gh pr merge <PR_NUMBER>' | head -n 1 | cut -d: -f1)"
-check "mismatch check precedes the merge command" "$([ -n "$mismatch_n" ] && [ -n "$merge_n" ] && [ "$mismatch_n" -lt "$merge_n" ] && echo ok || echo "mismatch=$mismatch_n merge=$merge_n")" "ok"
 case_end
 
 case_begin "new SKILL.md files carry no code block of 3+ lines" "skills/get-release-approval/SKILL.md"
@@ -67,24 +50,7 @@ check "get-release-approval longest fence < 3" "$([ "$ga_f" != MISSING_FILE ] &&
 check "merge-to-main longest fence < 3" "$([ "$mm_f" != MISSING_FILE ] && [ "$mm_f" -lt 3 ] && echo ok || echo "$mm_f")" "ok"
 case_end
 
-case_begin "/merge-to-main MM-3b: bootstrap-complete.sh gets the session id and documents Exit 4" "skills/merge-to-main/SKILL.md"
-mm3b="$( [ -f "$MM_MD" ] && awk '/^MM-3b\./ { inb = 1 } inb && /^[[:space:]]*$/ { exit } inb { print }' "$MM_MD" || printf 'MISSING_FILE')"
-check_contains "MM-3b section present" "$mm3b" "bootstrap-complete.sh"
-check_contains "4-arg invocation carries <session-id>" "$mm3b" 'bootstrap-complete.sh" "<WORKTREE_PATH>" "<BRANCH>" "<OWNER_REPO>" "<session-id>"'
-check_not_contains "3-arg-only invocation absent" "$mm3b" '"<OWNER_REPO>"` as one standalone call'
-check_contains "Exit 4 documented" "$mm3b" "Exit 4"
-check_contains "Exit 4 means user_verification incomplete" "$mm3b" "user_verification is not complete"
-check_contains "Exit 4 routes to /get-release-approval" "$mm3b" "/get-release-approval"
-case_end
-
-case_begin "/worktree-end WE-4: forge-neutral pr-state, only NONE is bootstrap" "skills/worktree-end/SKILL.md"
-we4="$( [ -f "$WE_MD" ] && awk '/^### WE-4/ { inb = 1; print; next } inb && /^### / { exit } inb { print }' "$WE_MD" || printf 'MISSING_FILE')"
-check_contains "WE-4 section present" "$we4" "### WE-4"
-amr_ref='$AGENTS_MAIN_ROOT'
-check_contains "WE-4 runs bin/workflow/pr-state" "$we4" "node \"$amr_ref/bin/workflow/pr-state\""
-check_contains "PR_STATE=NONE -> bootstrap" "$we4" "\`PR_STATE=NONE\` → bootstrap"
-check_contains "PR_STATE=UNKNOWN -> stop" "$we4" "\`PR_STATE=UNKNOWN\` (lookup failed) → stop"
-check_not_contains "gh-only PR lookup gone from WE-4" "$we4" "gh pr view --json number"
+case_begin "/worktree-end: no gh-only PR lookup" "skills/worktree-end/SKILL.md"
 check_not_contains "gh-only PR lookup gone from the whole skill" "$(body "$WE_MD")" "gh pr view --json number"
 case_end
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # probe-calibration.sh --cwd <dir> --session <sid>
-# Decides whether /run-tests offers calibration (RNT-6a). Read-only: it reads line 1 of
+# Decides whether /run-tests offers calibration (RNT-6). Read-only: it reads line 1 of
 # <cwd>/bin/test-lanes-status.sh and the session marker, and prints seven lines:
 # decision= (ask|notice|none) reason= notice= source= max_lanes= os_match= estimate=.
 # On ask only, estimate= is the calibrator's --dry-run cost in whole minutes (empty when

@@ -6,43 +6,15 @@
 # consumer, bin/supervisor-report (split from the entry file per file-split.md Pattern A).
 # Assumes SCRIPT_CHECKOUT_ROOT, TMPDIR_BASE, SR_SKILL, SR_CLI, WORKFLOW_PLANS_DIR,
 # fresh_workflow_dir(), run_with_timeout(), pass(), fail() from the entry file.
-echo ""
-echo "=== S5: the supervisor-report skill's CLI call satisfies the CLI's own required flags ==="
-
-if [ ! -f "$SR_SKILL" ]; then
-    fail "S5: skills/supervisor-report/SKILL.md does not exist"
-elif [ ! -f "$SR_CLI" ]; then
-    fail "S5: IMPLEMENTATION MISSING: bin/supervisor-report"
-else
-    # The expected flag set is taken from the CLI's own required-flag assertions rather
-    # than written out here, so adding a required flag turns this red automatically
-    # instead of leaving the skill quietly incomplete (CPR-SSOT).
-    S5_REQUIRED="$(grep -oE 'usage\("--[a-z-]+ required"\)' "$SR_CLI" | grep -oE '\-\-[a-z-]+' | sort -u)"
-    S5_N="$(printf '%s\n' "$S5_REQUIRED" | grep -c '^--' || true)"
-    if [ "${S5_N:-0}" -lt 1 ]; then
-        fail "S5: no required flags could be extracted from bin/supervisor-report's usage() calls — the expectation would be empty and S5 would pass vacuously"
-    else
-        S5_MISSING=""
-        for flag in $S5_REQUIRED; do
-            grep -qF -- "$flag" "$SR_SKILL" || S5_MISSING="$S5_MISSING $flag"
-        done
-        if [ -z "$S5_MISSING" ]; then
-            pass "S5: the skill's documented call passes all $S5_N flag(s) bin/supervisor-report requires ($(printf '%s' "$S5_REQUIRED" | tr '\n' ' '))"
-        else
-            fail "S5: the skill's documented call omits required flag(s) —$S5_MISSING; running it as written would abort in usage() and the observation would be lost"
-        fi
-    fi
-fi
+# S5/S10 (the CLI call line of the skill) are gone (#3331): the driver issues that call, and
+# SVR-3 of tests/skills/feature-3331-drivers-upkeep.js checks its record field by field.
 
 echo ""
-echo "=== S8: the supervisor-report skill's documented call is accepted by the real CLI ==="
+echo "=== S8: the values the supervisor-report skill documents are accepted by the real CLI ==="
 
-# S5 compares flag NAMES as substrings, which a prose sentence listing the flags also
-# satisfies. That is the false-green shape: the skill can name every required flag and
-# still document a call the CLI rejects — wrong flag order is fine, but a flag that takes
-# a value and is documented as a bare switch, or a value spelled outside the accepted
-# enum (a category or severity that does not exist), aborts in usage() at run time. So the
-# flag set is handed to the real CLI with test values and the exit code is the assertion.
+# A value spelled outside the accepted enum (a category or severity that does not exist)
+# aborts at run time. So each documented value is handed to the real CLI and the exit code
+# plus the persisted record is the assertion.
 if [ ! -f "$SR_SKILL" ] || [ ! -f "$SR_CLI" ]; then
     fail "S8: IMPLEMENTATION MISSING: ${SR_SKILL##"$SCRIPT_CHECKOUT_ROOT/"} or bin/supervisor-report"
 else
@@ -146,148 +118,6 @@ FIND_EOF
     # that never validates its enums at all.
     sr_probe "S8d: an UNdocumented category is rejected" "definitely-not-a-category" "notice" want-rcfail
     sr_probe "S8e: an UNdocumented severity is rejected" "other" "catastrophic" want-rcfail
-fi
-
-echo ""
-echo "=== S10: the skill's own documented invocation, handed to the real CLI ==="
-
-# S5 compares flag NAMES; S8 runs the real CLI but builds its OWN command line. Between
-# them sits the failure neither sees: the skill documents every required flag, each value
-# it names is individually valid, and the line as written still aborts — a value-taking
-# flag documented as a bare switch, a stray placeholder, a flag pair in a shape usage()
-# rejects. The line is therefore taken from the skill verbatim, tokenized (never eval'd —
-# the document is data here, same contract as the policy file), placeholders filled in,
-# and the result handed to bin/supervisor-report.
-if [ ! -f "$SR_SKILL" ] || [ ! -f "$SR_CLI" ]; then
-    fail "S10: IMPLEMENTATION MISSING: ${SR_SKILL} or ${SR_CLI}"
-else
-    cat > "$TMPDIR_BASE/argv.js" <<'ARGV_EOF'
-"use strict";
-// argv: <skill.md> <category> <severity> <expected-json-out>
-//   -> NUL-separated CLI args on stdout, and the record those args should persist as JSON.
-
-// Filling a placeholder by its PRECEDING flag alone is what makes this case forgeable: a
-// skill that documents --detail "<reporter name>" --reporter "<what was observed>" has the
-// two values swapped for every human who copies it, yet the harness would rewrite both by
-// position and the CLI would accept the result. So each placeholder is also read for whose
-// slot it names, and the filled values are exported for a field-by-field comparison against
-// what actually landed on disk — "one finding exists" cannot distinguish the swap either.
-const fs = require("fs");
-const [, , skill, cat, sev, expectedOut] = process.argv;
-const src = fs.readFileSync(skill, "utf8");
-const raw = src.split(/\r?\n/).find((l) => l.includes("bin/supervisor-report") && l.includes("--"));
-if (!raw) process.exit(3);
-// Backticks are markdown code fencing, not shell quoting. A skill that wraps the whole
-// invocation in one `...` span would otherwise tokenize to a single argument, and the
-// case would run a command line nobody wrote. Strip them before tokenizing; the shell
-// quoting that actually groups values ("..." / '...') is left intact.
-const line = raw.replace(/`/g, " ");
-const toks = line.match(/"[^"]*"|'[^']*'|\S+/g) || [];
-
-const SLOT_OF = {
-  "--categories": "categories", "--severity": "severity",
-  "--detail": "detail", "--reporter": "reporter", "--session-id": "sessionId",
-};
-const FILL = {
-  categories: cat, severity: sev, sessionId: "s10sid2037",
-  detail: "S10 probe - the skill's own line", reporter: "feature-2037-admin-close-skill",
-};
-
-// Which slot a placeholder's own wording claims. Unrecognisable wording (<x>, $VAR) claims
-// nothing and is left to the flag — only a placeholder that names SOME slot can name the
-// wrong one.
-const CLAIMS = [
-  ["categories", /categor|cats\b/], ["severity", /sever|\bsev\b/],
-  ["sessionId", /session|\bsid\b/], ["reporter", /report(er)?\b|who\b|name\b/],
-  ["detail", /detail|text|observ|what\b/],
-];
-function whoseSlot(tok) {
-  const s = String(tok).toLowerCase();
-  const hits = CLAIMS.filter(([, re]) => re.test(s));
-  return hits.length === 1 ? hits[0][0] : null;
-}
-
-const expected = {};
-const misnamed = [];
-const out = [];
-let started = false;
-for (let i = 0; i < toks.length; i += 1) {
-  let t = toks[i].replace(/^["']|["']$/g, "");
-  if (!started) { if (t.includes("bin/supervisor-report")) started = true; continue; }
-  // Trailing sentence punctuation is prose, not an argument.
-  if (/^[.,;:)]+$/.test(t)) continue;
-  if (t.startsWith("--")) { out.push(t); continue; }
-  // A value position: swap anything that is a placeholder for a real value.
-  const prev = out[out.length - 1];
-  if (/[<>$]/.test(t) || t === "") {
-    const slot = SLOT_OF[prev];
-    if (slot) {
-      const claimed = whoseSlot(t);
-      if (claimed && claimed !== slot) misnamed.push(`${prev} is filled by a ${claimed} placeholder (${t})`);
-      t = FILL[slot];
-      expected[slot] = t;
-    } else t = "x";
-  } else if (SLOT_OF[prev]) expected[SLOT_OF[prev]] = t;
-  out.push(t);
-}
-if (!out.length) process.exit(4);
-if (expectedOut) fs.writeFileSync(expectedOut, JSON.stringify({ expected, misnamed }));
-process.stdout.write(out.join("\0"));
-ARGV_EOF
-
-    S10_CAT="$(printf '%s\n' "${S8_CATS:-}" | head -1)"
-    S10_SEV="$(printf '%s\n' "${S8_SEVS:-}" | head -1)"
-    [ -z "$S10_CAT" ] && S10_CAT="other"
-    [ -z "$S10_SEV" ] && S10_SEV="notice"
-
-    # The NUL stream goes to a FILE, never through $( ). Command substitution strips NUL
-    # bytes, so capturing it in a variable would silently collapse the separators and hand
-    # xargs -0 one giant argument — the case would then grade a command line the skill
-    # never documented, which is exactly the shape S10 exists to rule out.
-    S10_ARGV_FILE="$TMPDIR_BASE/s10-argv.bin"
-    S10_EXP_FILE="$TMPDIR_BASE/s10-expected.json"
-    S10_ARGS_RC=0
-    node "$TMPDIR_BASE/argv.js" "$SR_SKILL" "$S10_CAT" "$S10_SEV" "$S10_EXP_FILE" >"$S10_ARGV_FILE" 2>/dev/null || S10_ARGS_RC=$?
-    S10_NULS=0
-    [ -s "$S10_ARGV_FILE" ] && S10_NULS="$(tr -dc '\0' < "$S10_ARGV_FILE" | wc -c | tr -d ' ')"
-    if [ "$S10_ARGS_RC" != "0" ] || [ ! -s "$S10_ARGV_FILE" ]; then
-        fail "S10-setup: no runnable bin/supervisor-report invocation could be read out of the skill (rc=$S10_ARGS_RC) — the procedure is described but never shown as a command, so a reader has to reconstruct it"
-    elif [ "${S10_NULS:-0}" -lt 1 ]; then
-        fail "S10-setup: the tokenized argv reached the harness with no NUL separators ($S10_NULS found), so xargs -0 would receive one merged argument and S10 would grade a command line the skill never wrote"
-    else
-        pass "S10-setup: the skill's invocation line was extracted and tokenized ($S10_NULS NUL separator(s) survived to the harness)"
-        S10_WF="$(fresh_workflow_dir)"
-        S10_SID="s10sid2037"
-        S10_OUT=""; S10_RC=0
-        # xargs -0 reads the NUL stream straight from the file — the tokenization is
-        # preserved end to end, and values containing spaces stay single arguments.
-        S10_OUT="$(run_with_timeout 60 env \
-            "WORKFLOW_STATE_DIR=$S10_WF" \
-            "WORKFLOW_PLANS_DIR=$WORKFLOW_PLANS_DIR" \
-            xargs -0 node "$SR_CLI" <"$S10_ARGV_FILE" 2>&1)" || S10_RC=$?
-        S10_GOT="$(node "$TMPDIR_BASE/findings.js" "$S10_WF" "$S10_SID" 2>/dev/null || echo "ERR|")"
-        # The record the skill's own line, as written, should have produced.
-        S10_WANT="$(node -e '
-const e = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).expected;
-process.stdout.write([1, String(e.categories || "").replace(/ /g, ""), e.severity, e.detail, e.reporter].join("|"));
-' "$S10_EXP_FILE" 2>/dev/null || echo "WANT-UNREADABLE")"
-        S10_MISNAMED="$(node -e '
-process.stdout.write((JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).misnamed || []).join("; "));
-' "$S10_EXP_FILE" 2>/dev/null || echo "")"
-        if [ -n "$S10_MISNAMED" ]; then
-            fail "S10: the documented line labels a value slot with another slot's placeholder — $S10_MISNAMED. Every reporter who copies it files the observation into the wrong field, and the CLI accepts it, so nothing downstream ever complains"
-        elif [ "$S10_RC" != "0" ]; then
-            fail "S10: the skill's documented line exits $S10_RC on the real CLI — a reporter who copies it loses the observation; args=$(tr '\0' ' ' < "$S10_ARGV_FILE" | cut -c1-300); output: $(printf '%s' "$S10_OUT" | tr '\n' ' ' | cut -c1-300)"
-        elif [ "${S10_GOT%%|*}" != "1" ]; then
-            fail "S10: the skill's documented line exited 0 but left no single persisted finding under its own --session-id (got '$S10_GOT') — the command is copyable and still silently reports nothing"
-        elif [ "$S10_WANT" = "WANT-UNREADABLE" ]; then
-            fail "S10: the expected-record sidecar could not be read, so the persisted finding cannot be compared field by field and only its existence would be graded"
-        elif [ "$S10_GOT" != "$S10_WANT" ]; then
-            fail "S10: the skill's documented line persisted a DIFFERENT record than it names. want '$S10_WANT', got '$S10_GOT' (fields: n|categories|severity|detail|reporter) — a supervisor reading the audit trail sees values the reporter never wrote"
-        else
-            pass "S10: the skill's own documented line succeeds on the real CLI and persists exactly the record it names, field by field"
-        fi
-    fi
 fi
 
 # --- S9: the guard sequence. Split into a sibling file because this one crossed the

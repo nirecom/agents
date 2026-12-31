@@ -1,5 +1,5 @@
 "use strict";
-// Tests: bin/lib/pm-notify/record.js, bin/lib/pm-notify/next.js, bin/lib/pm-notify/settle.js, bin/lib/pm-notify/mailbox.js, bin/lib/pm-notify/close.js, bin/lib/pm-notify/inbox.js, hooks/session-start.js, hooks/session-start-followup.js, skills/session-close/SKILL.md
+// Tests: bin/lib/pm-notify/record.js, bin/lib/pm-notify/next.js, bin/lib/pm-notify/settle.js, bin/lib/pm-notify/mailbox.js, bin/lib/pm-notify/close.js, bin/lib/pm-notify/inbox.js, hooks/session-start.js, hooks/session-start-followup.js, bin/pm-state
 // Tags: TL2, scope:common, pm-session, pm-notify, issue-2942, issue-3205
 // #2942 S12-S15: the notification-point layer. record keeps a pending notification in the workflow state, next
 // re-resolves its owner, settle files a timeout/offline into the PM's mailbox, close moves the undecidable ones
@@ -174,24 +174,9 @@ test("C1 close moves a still-undecidable notification to unassigned.jsonl with i
   assert.match(JSON.stringify(moved), /several-holders/);
   assert.match(r.out, /10901/, brief(r));
 });
-test("C2 session-close records its own notification (SC-6a), sends it through pm-notify.md, then runs close", () => {
-  const text = fs.readFileSync(path.join(P.ROOT, "skills", "session-close", "SKILL.md"), "utf8");
-  const at = (re) => { const m = re.exec(text); return m ? m.index : -1; };
-  const sc6a = at(/SC-6a/);
-  const rec = at(/pm-notify record --point session-close/);
-  const send = at(/pm-notify\.md/);
-  const close = at(/pm-notify close/);
-  assert.ok(sc6a >= 0 && rec > sc6a && send > rec && close > send, JSON.stringify({ sc6a, rec, send, close }));
-});
-// #3205: the Pre-flight stops on any `pm-state show` answer but {"pm":null}, so a PM with no id yet stops too;
-// the literal it compares with is what `show` prints for a session that is not a PM.
-test("C5 session-close Pre-flight stops on every pm-state show answer other than {\"pm\":null}, a PM with a null id included", () => {
-  const text = fs.readFileSync(path.join(P.ROOT, "skills", "session-close", "SKILL.md"), "utf8");
-  const pre = (/^## Pre-flight\n([\s\S]*?)^## /m.exec(text.replace(/\r\n/g, "\n")) || [])[1] || "";
-  assert.ok(pre.includes("bin/pm-state\" show"), pre);
-  assert.match(pre, /anything other than `\{"pm":null\}`/, pre);
-  assert.match(pre, /`id` is null/, pre);
-  assert.match(pre, /stop/, pre);
+// #3205: the session-close driver refuses on any answer but {"pm":null}, and records, sends and closes in this order:
+// tests/skills/feature-3331-drivers-release-session-close.js. Here: what the real `show` prints for the two kinds.
+test("C5 pm-state show prints {\"pm\":null} only for a session that is not a PM", () => {
   const show = (s) => {
     const env = Object.assign({}, process.env);
     delete env.CLAUDE_CODE_SESSION_ID;

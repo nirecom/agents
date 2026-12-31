@@ -129,32 +129,29 @@ function fitWithin(l, budget, tail) {
   return build(l, keepPrefix(l, kept, (k) => bytes(build(l, k, tail, [POINTER])) <= budget), tail, [POINTER]);
 }
 
-// qcdPrefix(l, budget, full, min) -> the longest line prefix of the QCD-KPI block full that keeps every line of
-// min (its HARD lines) and fits the minimal form with the teaser, min itself when no such prefix fits, or null.
-function qcdPrefix(l, budget, full, min) {
-  const fits = (tail) => bytes(build(l, minimalKept(l), tail, [TEASER])) <= budget;
-  const q = full.split("\n");
-  const must = new Set((min || "").split("\n"));
-  let from = 1;
-  q.forEach((line, i) => { if (must.has(line)) from = i + 1; });
-  for (let k = q.length; k >= from; k -= 1) if (fits(q.slice(0, k).join("\n"))) return q.slice(0, k).join("\n");
-  return min && fits(min) ? min : null;
+// qcdCut(l, budget, qcdWithin) -> the QCD-KPI block rebuilt by qcdWithin(maxBytes) for the bytes the minimal form with
+// the teaser leaves, so its `omitted:` line names every line dropped here (#3331); null when even that does not fit.
+function qcdCut(l, budget, qcdWithin) {
+  const size = (tail) => bytes(build(l, minimalKept(l), tail, [TEASER]));
+  const tail = qcdWithin(budget - size("x") + 1);
+  return tail && size(tail) <= budget ? tail : null;
 }
 
-// partsWithin(l, budget, full, min) -> {text, rest} | null: text is the block within budget bytes, ending
-// with the teaser when cut; rest is the cut lines in render order (the QCD-KPI lines past text's, then the
-// PM session lines past text's). null when even the minimal form with the teaser does not fit.
-function partsWithin(l, budget, full, min) {
+// partsWithin(l, budget, full, qcdWithin) -> {text, rest} | null: text is the block within budget bytes, ending
+// with the teaser when cut; rest is the cut lines in render order (the QCD-KPI lines not in text but for full's own
+// `omitted:` line, whose rows text names, then the PM session lines past text's). null when even the minimal form with
+// the teaser does not fit.
+function partsWithin(l, budget, full, qcdWithin) {
   const all = l.groups.map((g) => g.lines.length);
   const whole = build(withWaits(l), all, full, []);
   if (bytes(whole) <= budget) return { text: whole, rest: [] };
-  const tail = !full || bytes(build(l, minimalKept(l), full, [TEASER])) <= budget ? full : qcdPrefix(l, budget, full, min);
+  const tail = !full || bytes(build(l, minimalKept(l), full, [TEASER])) <= budget ? full : qcdCut(l, budget, qcdWithin);
   if (full && tail === null) return null;
   if (!full && bytes(build(l, minimalKept(l), null, [TEASER])) > budget) return null;
   // A cut QCD-KPI block takes no PM session line after it, or the text would skip the cut QCD-KPI lines.
   const kept = tail === full ? keepPrefix(l, minimalKept(l), (k) => bytes(build(l, k, tail, [TEASER])) <= budget) : minimalKept(l);
   const shown = new Set(tail ? tail.split("\n") : []);
-  const qRest = tail === full || !full ? [] : full.split("\n").filter((line) => !shown.has(line));
+  const qRest = tail === full || !full ? [] : full.split("\n").filter((line) => !shown.has(line) && !line.startsWith("omitted: "));
   const pmRest = l.groups.flatMap((g, i) => (g.first ? g.lines.slice(kept[i]) : []));
   return { text: build(l, kept, tail, [TEASER]), rest: l.waits.concat(qRest, pmRest) };
 }
@@ -169,17 +166,17 @@ function render(role, timing, sections, budget, tail) {
 }
 
 // renderPart0(role, timing, sections, tail, end) -> part 0 (#3056 p3 S1-2): the minimal form, tail (the QCD-KPI
-// HARD lines) and the end line (the parts notice), or the pointer when end is null; null when no section applies.
+// HARD and `omitted:` lines) and the end line (the parts notice), or the pointer when end is null; null when no section applies.
 function renderPart0(role, timing, sections, tail, end) {
   if (sections.length === 0) return null;
   const l = layout(role, timing, sections);
   return build(l, minimalKept(l), tail, [end || POINTER]);
 }
 
-// renderParts(role, timing, sections, budget, full, min) -> {text, rest} (partsWithin) | null.
-function renderParts(role, timing, sections, budget, full, min) {
+// renderParts(role, timing, sections, budget, full, qcdWithin) -> {text, rest} (partsWithin) | null.
+function renderParts(role, timing, sections, budget, full, qcdWithin) {
   if (sections.length === 0) return null;
-  return partsWithin(layout(role, timing, sections), budget, full, min);
+  return partsWithin(layout(role, timing, sections), budget, full, qcdWithin);
 }
 
 module.exports = { MAX_BYTES, POINTER, TEASER, render, renderParts, renderPart0, minimalBytes };

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # answer-calibration.sh <calibrate|defer> --cwd <dir> --session <sid>
-# Applies the user's RNT-6a answer. Every verb first appends answer=<verb> to the session
+# Applies the user's RNT-6 answer. Every verb first appends answer=<verb> to the session
 # marker; calibrate then runs <cwd>/bin/calibrate-test-parallelism.sh from <cwd> with
 # RUN_CALIBRATION=1 and no arguments.
 # Exit: 0 done; 1 a write failed; 2 usage error; 3 no calibrator under --cwd;

@@ -5,7 +5,7 @@ Never restate these procedures.
 
 ## Entry — after /worktree-start
 
-Call the native `EnterWorktree` tool with the absolute worktree path decided at `/worktree-start` WS-3.
+Call the native `EnterWorktree` tool with the `WORKTREE_PATH` that `/worktree-start` printed.
 Pass that path in a background session too, even when Claude Code itself asks for a worktree; never call the tool without it.
 Tool unavailable → start a new session with the worktree as its working directory.
   A Bash `cd` never binds the session.

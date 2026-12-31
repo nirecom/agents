@@ -28,8 +28,8 @@ Never write a step-specific format for classes A–C, F and G.
 | `review_tests` | D | `review-tests:codex-exit` | written by `run-codex-review-loop.sh` itself (exit 4 / 7 / 8) | exit code + route taken | `<PLANS_DIR>/<sid>-test-review-codex-round-<N>-raw.md` |
 | `write_tests` | E | `write-tests:not-needed` | `WORKFLOW_WRITE_TESTS_NOT_NEEDED` was emitted | why tests are not needed | `-` |
 | `write_tests` | D | `write-tests:model-fallback` | WT-6 took the `NONE` fallback | how the level was derived without a persisted evaluation | `<CONTROL_DIR>/write-tests-signals.txt` |
-| `write_code` | E | `write-code:checks-skipped` | WCD-5 surfaced a `check skipped` note | which check was skipped and why | `-` |
-| `write_code` | D | `write-code:scope-expansion` | WCD-5 surfaced a scope-expansion note | the approved scope expansion | `<PLANS_DIR>/<sid>-detail.md` |
+| `write_code` | E | `write-code:checks-skipped` | the writer reported a `check skipped` note | which check was skipped and why | `-` |
+| `write_code` | D | `write-code:scope-expansion` | the writer reported a scope-expansion note | the approved scope expansion | `<PLANS_DIR>/<sid>-detail.md` |
 | `run_tests` | D | `run-tests:flaky` | Re-running changed a test's result | target test + how it was stabilized | `-` |
 | `push_branch` (or `merge_to_main`) | D | `commit-push:blocked` | a blocked outcome (below) | outcome name + the workaround that worked | `-` |
 | `push_branch` (or `merge_to_main`) | E | `commit-push:pushed` | an outcome `commit-push-dispatch.md` records as landed | pushed branch | state `last_pushed_sha` |

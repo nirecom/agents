@@ -21,7 +21,7 @@ d2099_doc_model_for() {
 # reads model= from BIN_READ output; FALLBACK when CLI answered NONE. The skill
 # file argument is a label only: this proves the CLI side of the handoff. The
 # skill side (the launch line carries that model=) is proved statically — CD-1 /
-# CO-9 for detail/write_tests/write_code, CD-22..24 for MOP-2.
+# CO-9 for detail/write_tests/write_code; the outline driver test covers MOP-2.
 d2099_dispatch_model() {
     local f="$1" sid="$2" stage="$3" out first model
     out=$(run_with_timeout node "$BIN_READ" --session "$sid" --stage "$stage" 2>/dev/null)
@@ -35,22 +35,15 @@ d2099_dispatch_model() {
     esac
 }
 
-# CD-1: after #2100 each consumer must NOT carry a hardcoded model table (→ opus)
-# and MUST reference the model= line from read-complexity-evaluation.
+# CD-1: after #2100 each consumer must NOT carry a hardcoded model table (→ opus).
 d2099_documented_mapping() {
-    local f label has_table has_model_ref
+    local f label has_table
     for f in "$SCRIPT_CHECKOUT_ROOT/skills/make-detail-plan/SKILL.md" \
              "$SCRIPT_CHECKOUT_ROOT/skills/write-code/SKILL.md"; do
         label="$(basename "$(dirname "$f")")"
         has_table=$(grep -qE '→ (opus|sonnet)' "$f" 2>/dev/null && echo yes || echo no)
-        has_model_ref=$(grep -q 'model=' "$f" 2>/dev/null && echo yes || echo no)
         assert_eq "CD-1 $label no longer documents a hardcoded model table (→ opus/→ sonnet)" \
             "no" "$has_table"
-        # Only make-detail-plan reads a model= line itself; write-code gets
-        # model= inside the shared judge procedure (JJ-4, #2460).
-        [ "$label" = "make-detail-plan" ] || continue
-        assert_eq "CD-1b $label references the model= line from the CLI" \
-            "yes" "$has_model_ref"
     done
 }
 
@@ -160,9 +153,9 @@ d2099_env_override_selects_model() {
         "$(PRODUCER_LOW_MODEL=haiku d2099_dispatch_model "$mdp" "$sid" detail)"
 }
 
-# CD-18..24 (#2100 Step 3/5 MOP-2): the outline stage is routed like detail and
-# its model= follows PRODUCER_LOW_MODEL / PRODUCER_HIGH_MODEL, recorded or derived
-# (CD-18..21, CLI side), and MOP-2 hands that model= to outline-planner (CD-22..24).
+# CD-18..21 (#2100): the outline stage is routed like detail and its model= follows
+# PRODUCER_LOW_MODEL / PRODUCER_HIGH_MODEL, recorded or derived (CLI side). The driver hands that
+# model= to outline-planner: tests/skills/feature-3331-drivers-workflow-outline-plan.js.
 d2099_outline_stage_selects_model() {
     local mop sid_lo sid_hi
     mop="$SCRIPT_CHECKOUT_ROOT/skills/make-outline-plan/SKILL.md"
@@ -183,20 +176,6 @@ d2099_outline_stage_selects_model() {
         | tr -d '\r' | grep -E '^(level|model)=' | paste -sd'|' -)
     assert_eq "CD-21 the stateless derive (JJ-4's NONE-path CLI) answers level=low and model=haiku for stage outline" \
         "level=low|model=haiku" "$derived"
-
-    # CD-22..24: the skill half of the handoff, mirroring CO-9/CO-10 — bounded to
-    # the MOP-2 section (MOP-2. up to the next MOP-<n>.), where the value is both
-    # read and dispatched. Planned text: `subagent_type: outline-planner`,
-    # `model: <model= from MOP-2>` (detail.md Step 5).
-    local slot='model: *<[^>]*(MOP-2|model=)[^>]*>'
-    assert_eq "CD-22 MOP-2's outline-planner dispatch passes a model: slot bound to MOP-2's model= on the same line" "yes" \
-        "$(d2099_section_has_re "$mop" MOP-2 "subagent_type: *\`?outline-planner.*$slot|$slot.*subagent_type: *\`?outline-planner")"
-    assert_eq "CD-23 MOP-2 reads the model= line of read-complexity-evaluation --stage outline" "yes" \
-        "$(d2099_section_has_re "$mop" MOP-2 'read-complexity-evaluation.*--stage outline')"
-    assert_eq "CD-23b MOP-2 names the model= line it hands to the dispatch" "yes" \
-        "$(d2099_section_has_re "$mop" MOP-2 'model=')"
-    assert_eq "CD-24 MOP-2 never hardcodes a model literal instead" "no" \
-        "$(d2099_section_has_re "$mop" MOP-2 'model: *"?(opus|sonnet|haiku)"?[ ,)`]')"
 }
 
 case_begin "documented-model-mapping" "skills/make-detail-plan/SKILL.md"

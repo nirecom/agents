@@ -5,18 +5,11 @@ model: sonnet
 context: fork
 ---
 
-## Target files
-
-- `infrastructure.md`: read its path from the project's `CLAUDE.local.md` first.
-  - Never write the path in this public repo.
-- Source repos: `../langchain-stack/`, `../open-webui-stack/`, `../portable-llm-server/` (remotes `git@github.com:nirecom/<name>.git`).
-- Design docs, under infrastructure.md's directory: `langchain/architecture.md`, `langchain/ops.md`.
-
 ## Procedure
 
-UI-1. Run `git log --oneline -20` in each source repo, and read the design docs for recent changes.
-UI-2. Read `infrastructure.md`.
-UI-3. Find changes it lacks:
+UI-1. Run `node "$AGENTS_MAIN_ROOT/skills/update-infrastructure/scripts/update-infrastructure-driver.js" --at start --session <session-id>`.
+UI-2. Read every file it names; on any `ACTION` but `judge`, report `REASON` and stop.
+UI-3. Find changes `INFRA_FILE` lacks:
    - Host services (Windows host services, Mac services, QNAP docker-stacks)
    - Stacks added or removed
    - Port allocation
@@ -28,6 +21,7 @@ UI-5. Edit the file only after user approval.
 
 ## Rules
 
+- Never write the path of `infrastructure.md` in this public repo.
 - Mix Japanese and English, matching each section's existing style.
 - Keep the file to ~200 lines.
 - Show structure only.

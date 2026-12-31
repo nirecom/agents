@@ -99,9 +99,14 @@ for row in "${W7_ROWS[@]}"; do
     ntool="$(printf '%s' "$line" | cut -d'|' -f3)"
     nptr="$(printf '%s' "$line" | cut -d'|' -f4)"
     entries="$(printf '%s' "$line" | cut -d'|' -f5)"
+    # #3331: the outline-planner gets the pointer from the first step its CLI prints, not from its body.
+    if [ "$rel" = "agents/outline-planner.md" ]; then
+        nptr="$(node "$SCRIPT_CHECKOUT_ROOT/bin/procedure-steps" outline-planner --at start \
+            --session "33310000-0000-4000-8000-0000000000c7" 2>/dev/null | grep -cF -e "skills/_shared/codegraph-usage.md" || true)"
+    fi
     assert_eq "$name-a: $rel parses as frontmatter with exactly one tools: key" "OK" "${status:-NO_PARSER_OUTPUT}"
     assert_eq "$name-b: $rel lists mcp__codegraph__codegraph_explore exactly once as a discrete tools: entry (got: ${entries:-<none>})" "1" "${ntool:-0}"
-    assert_eq "$name-c: $rel points at skills/_shared/codegraph-usage.md exactly once in its body" "1" "${nptr:-0}"
+    assert_eq "$name-c: $rel points at skills/_shared/codegraph-usage.md exactly once (its body, or the CLI it runs)" "1" "${nptr:-0}"
     assert_eq "$name-d: $rel keeps its whole pre-existing tools: list and appends only the CodeGraph tool" \
         "$want_tools" "${entries:-<none>}"
 done

@@ -26,6 +26,7 @@ Keep on one line, joined by `;`, a prohibition and its alternative, a contrast, 
 
 Move a procedure of more than 3 steps to `bin/<tool>` or `skills/<name>/scripts/<verb>.sh`.
 SKILL.md calls it and never inlines the steps.
+When changing what a skill does, first try to put each step and branch in a CLI; write in the prompt only judgment and dialog.
 
 ### 1.4 Every token counts
 

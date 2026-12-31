@@ -1,0 +1,25 @@
+#!/usr/bin/env node
+"use strict";
+// bin/procedure-steps <name> --at <point> --session <sid> [--result <token>] [--input <file>] (#3331)
+// A module with inlineInput also takes --input-json <json> in place of --input.
+// The next steps of a procedure several skills or agents share, up to the next point where the model decides.
+// Exit 2 on bad arguments (nothing on stdout); otherwise exit 0 and ACTION= says how to go on.
+const { runModule } = require("./lib/procedure-steps/lib/core");
+
+const NAMES = new Set([
+  "append-vs-new", "codex-review-fallback", "commit-push-dispatch", "confirm-plan", "detail-planner", "diverged-main",
+  "file-investigation", "glossary-drift", "issue-create-survey", "jev-judge", "notes-promotion", "outline-planner",
+  "pm-notify", "pm-pre-pr-contact", "pml2-kpi", "security-scanner", "supervisor-alert", "upstream-inconsistency",
+  "user-verified", "web-researcher", "worker-dispatch",
+]);
+
+const [name, ...argv] = process.argv.slice(2);
+if (!NAMES.has(name)) {
+  process.stderr.write(`procedure-steps: unknown procedure ${JSON.stringify(name || "")}; one of: ${[...NAMES].join(", ")}\n`);
+  process.exitCode = 2;
+} else {
+  const r = runModule(name, require(`./lib/procedure-steps/${name}`), argv);
+  if (r.out) process.stdout.write(r.out);
+  if (r.err) process.stderr.write(r.err);
+  process.exitCode = r.code;
+}

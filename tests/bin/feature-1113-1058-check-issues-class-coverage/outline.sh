@@ -88,7 +88,7 @@ EXIT_CODE=0; OUT=$(run_with_timeout bash "$GATE" --mode outline "$F_O4" 2>&1) ||
     || fail "TC-O4: Issues=0 → expected exit 0, got $EXIT_CODE (output: $OUT)"
 
 # TC-O5: Class members has only `- (none detected)` → documents a deliberate
-# zero-candidate finding (aggregate-class-members.md step 4) and satisfies coverage
+# zero-candidate finding (intent-md-schema.md) and satisfies coverage
 F_O5="$TMPDIR_BASE/outline-o5.md"
 make_outline_fixture "$F_O5" "- #103" "- (none detected)"
 EXIT_CODE=0; OUT=$(run_with_timeout bash "$GATE" --mode outline "$F_O5" 2>&1) || EXIT_CODE=$?

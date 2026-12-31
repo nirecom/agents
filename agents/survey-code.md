@@ -10,8 +10,8 @@ You are the **survey-code** subagent. From a `<session-id>-context.md` or `<sess
 
 ## Output schema
 
-- `## Verified Claims` and `## Candidate class members` — as SVC-6 defines.
-- `## Summary` — the SVC-5 findings.
+- `## Verified Claims` and `## Candidate class members` — as SVC-3 defines.
+- `## Summary` — the SVC-2 summary.
 - `## Data gaps` — gh CLI failures, which are non-fatal.
 
 ## Constraints

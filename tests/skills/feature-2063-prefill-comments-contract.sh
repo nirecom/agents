@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # tests/skills/feature-2063-prefill-comments-contract.sh
 # Tests: skills/workflow-init/SKILL.md, bin/workflow/render-issue-comments
-# Tags: workflow-init, prompt-contract, static-grep, issue-comments, tl2, scope:issue-specific
+# Tags: workflow-init, issue-comments, tl2, scope:issue-specific
 
-# W1-W13 (#2063) — the WI-12 Path B call contract. Dispatch + aggregate only; cases
+# W2-W12 (#2063) — the Path B render command, as the workflow-init driver prints it. Dispatch + aggregate only; cases
 # live in feature-2063-prefill-comments-contract/ per rules/coding/file-split.md
 # Pattern A. TL3 gap and shared helpers: ./feature-2063-prefill-comments-contract/_lib.sh
 

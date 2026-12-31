@@ -15,17 +15,9 @@ SKILL_789="$AGENTS_ROOT_789/skills/make-outline-plan/SKILL.md"
 assert_absent "$SKILL_789" 'Pass all approaches' \
     "789-1: 'Pass all approaches' bypass option abolished from SKILL.md (#1522)"
 
-# 789-2: MOP-8 references confirm-plan CPA-1+CPA-2 (always-execute contract)
-assert_contains "$SKILL_789" 'CPA-1.{0,5}CPA-2' \
-    "789-2: SKILL.md MOP-8 references confirm-plan CPA-1+CPA-2 (always-execute contract)"
-
 # 789-3: WORKFLOW_CONFIRM_OUTLINE sentinel retained in SKILL.md (ON path)
 assert_contains "$SKILL_789" 'WORKFLOW_CONFIRM_OUTLINE' \
     "789-3: WORKFLOW_CONFIRM_OUTLINE sentinel retained in SKILL.md (ON path)"
-
-# 789-4: CHOSEN_APPROACH variable introduced in SKILL.md Step 7
-assert_contains "$SKILL_789" 'CHOSEN_APPROACH' \
-    "789-4: CHOSEN_APPROACH variable introduced in SKILL.md Step 7"
 
 # 789-5 + 789-6: Executable Layer 2 guard tests
 HOOK_789="$AGENTS_ROOT_789/hooks/stop-confirm-plan-guard.js"

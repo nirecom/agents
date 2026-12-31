@@ -23,30 +23,17 @@ Receive a JSON object with:
 - `approved_plans` (optional): `<role>\t<abs path>` lines of the approved intent / outline / detail plans.
 - Read each listed path before judging.
 - Report a change outside the approved scope as category `scope`, citing the plan section.
-- `boundary_version_echo` (optional): end the reply with a `## Boundary Version` section whose last line is `BOUNDARY_VERSION: <v>`.
-- `<v>` is the `Version:` value of the `## Threat boundary` section of the fetched criteria block.
+- `boundary_version_echo` (optional): asks for the `## Boundary Version` section at the end of the reply.
 
 ## Procedure
 
-1. If `context` is a file path that is missing or unreadable, reply only `status: failed` and the line `context path unreadable: <path>`, then stop.
-2. Apply the axes Information Leakage, Third-Party Access and External Access in turn.
-   - Record each finding's file/location, pattern category and recommended fix.
-3. Note context that suggests a false positive (test fixtures, comments, examples).
-4. Sibling sweep: enumerate functions or patterns of the same class.
-   - Flag untreated siblings as MUST / OPTIONAL / NA.
-5. Compose a `## Concern Delta` section: one line per finding, `[<SEV>] <ref> | <repo-relative-path>#<anchor> | <category> | <text>`.
-   - `<SEV>` is `HIGH`, `MEDIUM`, or `LOW`.
-   - `<anchor>` is the enclosing function, heading, or symbol name.
-   - `<ref>` is the `C<N>` of the finding in `prior_concerns`, or `-` when it is new.
-     - Never report a still-valid prior concern as new.
-   - Category vocabulary: `skills/_shared/concern-ledger.md`.
-   - Zero findings: write the single line `(none)`; never omit the section.
+1. Run `node "$AGENTS_MAIN_ROOT/bin/procedure-steps" security-scanner --at start --session $CLAUDE_CODE_SESSION_ID --result <readable|unreadable>`.
+   - `unreadable` when `context` is a file path that is missing or unreadable, else `readable`.
+2. Follow each printed `NEXT_HINT` until it says the procedure ends.
+   - On `ACTION=blocked`, reply `status: failed` with its reason.
 
 ## Rules
 
-- Fetch the review criteria block by the reviewer steps of `skills/_shared/nfr-severity-calibration.md` with `--format security-code`, and apply it.
-- Scope the three axes by its `## Threat boundary` section.
-- Write a threat outside the boundary or without an input path as `[NOT-CONCERN] axis:A<n>/B<n> | <path>#<anchor> | <text>`, never as a Concern Delta row.
 - Apply `skills/_shared/combined-glossary.md` (reviewer directives) as a review criterion.
 - Never modify project files, use WebSearch or WebFetch, emit a workflow sentinel, call AskUserQuestion, run `eval`, or install packages.
 - Before a Read/Grep sweep of unfamiliar code, try `mcp__codegraph__codegraph_explore` first, per `skills/_shared/codegraph-usage.md`.

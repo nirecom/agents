@@ -6,35 +6,26 @@ argument-hint: "<topic-slug>"
 context: fork
 ---
 
-`<RESULTS>` = `../my-specs-repo/projects/engineering/research-results`.
+`<RESULTS>` = `../my-specs-repo/projects/engineering/research-results`, beside the main worktree.
 
 ## Procedure
 
 SR-1. Pick the findings worth preserving from the current conversation.
    If there is no research yet, tell the user and stop.
-SR-2. Use the argument as the kebab-case `<slug>`.
-   Without one, derive it from the topic.
-SR-3. Look in `<RESULTS>/` for a file on the same topic.
-   If one exists, propose updating it instead of creating a new one.
-SR-4. Draft the document in chat, in this order:
-   - `# <Title>`
-   - `Date: <YYYY-MM-DD>`
-   - `Motivation: <the question or decision the research informed>`
+   Use the argument, or a name derived from the topic, as the kebab-case `slug`.
+   When `<RESULTS>/` already holds a file on the topic, propose updating that one.
+SR-2. Draft the document in chat, in the format of the existing files and in this order:
+   - `# <Title>`, `Date: <YYYY-MM-DD>`, `Motivation: <the question or decision the research informed>`
    - `## Background`: context that motivated the investigation
    - `## Key Findings`: per finding, `### <N>. <Finding>`, a summary, and `**Sources:**` with a URL list
    - `## Applied Analysis`: how the findings apply to the project (tables, trade-offs, recommendations)
    - `## Conclusion`: actionable conclusion with numbered rationale
-SR-5. Wait for user approval.
-SR-6. Write `<RESULTS>/<slug>.md`.
-SR-7. Commit that file with `git -C ../my-specs-repo add` and `git -C ../my-specs-repo commit`.
-SR-8. State which workflow step to resume (e.g. "save-research complete. Resuming the research workflow step.").
+SR-3. After the user approves it, write `{"slug": "<slug>", "mode": "new|update"}` to a file and follow what this prints:
+   `node "$AGENTS_MAIN_ROOT/skills/save-research/scripts/save-research-driver.js" --at approved --session <session-id> --input <file>`
 
 ## Rules
 
 - Never emit USER_VERIFIED or mark any workflow step complete because of this skill or its commit.
 - Do not modify any file in the current project.
-- Always include source URLs; findings without URLs are not worth saving.
 - Write the content in Japanese.
-- Follow the format of the existing files in `<RESULTS>/`.
-- Save only reusable knowledge; strip conversation-specific noise.
-- Do not save findings that a single web search re-discovers.
+- Save only reusable knowledge with its source URLs; leave out conversation noise and what a single web search re-discovers.

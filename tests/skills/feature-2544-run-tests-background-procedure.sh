@@ -4,8 +4,8 @@
 # Tags: skills, run-tests, dispatch, background, TL1, TL2, scope:issue-specific, pwsh-not-required, prompt-contract, baseline, recovery
 # #2544: a long test-runner dispatch runs in the background; its result is read back from
 # the outcome file the dispatcher wrote, rendered as the same YAML a foreground dispatch prints.
-# #2688 (last cases): RNT-9 drops the user grant and re-runs on exit 8 / 9 / ingest-pending.
-# TL3 gap (what this test does NOT catch; #2688 checks only the prompt's tokens):
+# The accept forms and the baseline re-run (#2688) are in tests/skills/feature-3275-run-tests-scripts.js.
+# TL3 gap (what this test does NOT catch):
 # - the real run_in_background completion notice reaching the model
 # - the model actually following WD-BG instead of the foreground WD-3/WD-4 path
 
@@ -116,35 +116,6 @@ lacks "untrusted: no pass status leaks" "$OUT" "status: pass"
 RC=0
 (cd "$TMPROOT" && run_with_timeout 60 bash "$SHOW_SCRIPT" --session "bad/sid" >/dev/null 2>&1) || RC=$?
 ck "malformed session id: exit 2" "2" "$RC"
-case_end
-
-# ---- #2688: next-action.js output (behavioural) ----
-# rx_has / rx_lacks <name> <ere> <text> — case-insensitive regex presence / absence.
-rx_has() { if printf '%s' "$3" | grep -qiE -- "$2"; then pass "$1"; else fail "$1" "nothing matches /$2/"; fi; }
-rx_lacks() { if printf '%s' "$3" | grep -qiE -- "$2"; then fail "$1" "/$2/ is still present"; else pass "$1"; fi; }
-NEXT_ACTION_JS="$SCRIPT_CHECKOUT_ROOT/skills/run-tests/scripts/next-action.js"
-# na_out <args> — next-action.js stdout+stderr from a neutral cwd; "" while the script is absent.
-na_out() { [ -f "$NEXT_ACTION_JS" ] && (cd "$TMPROOT" && run_with_timeout 60 node "$NEXT_ACTION_JS" "$@" 2>&1 | tr -d '\r'); }
-
-case_begin "next-action-accept-forms" "skills/run-tests/scripts/show-dispatch-outcome.sh"
-printf 'baseline unobserved; accept with WORKFLOW_RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED\n' >"$TMPROOT/baseline.err"
-UNOBS="$(na_out --baseline-exit 1 --session sid-2544 --worktree /tmp/wt --stderr-file "$TMPROOT/baseline.err")"
-UNRUN="$(na_out --status unrunnable --session sid-2544 --worktree /tmp/wt)"
-# #3093: the dedicated baseline-unobserved sentinel is retired; block rows take the generic unrunnable exit.
-rx_lacks "#3093: the retired baseline-unobserved accept is never surfaced" 'BASELINE_UNOBSERVED_ACCEPTED|run-tests-baseline-unobserved' "$UNOBS"
-rx_has "#3093: a baseline exit 1 points block rows at the generic unrunnable accept" \
-  'WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: step=run_tests kind=run-tests-unrunnable( over-limit)? <reason>' "$UNOBS"
-rx_has "#3262: the unrunnable accept carries step=run_tests kind=run-tests-unrunnable" \
-  'WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: step=run_tests kind=run-tests-unrunnable( over-limit)? <reason>' "$UNRUN"
-rx_has "#3262: the user approves the accept sentinel in its ask dialog" 'ask (dialog|rule)' "$UNRUN"
-rx_has "#3262: the accept sentinel runs as a standalone Bash call" 'standalone Bash call' "$UNRUN"
-rx_has "#3262: over-limit only at the reentry limit" 'over-limit[^.]*reentry limit' "$UNRUN"
-rx_lacks "#3262: the accept form is never a RUN= line" '^RUN=.*_ACCEPTED' "$UNOBS$UNRUN"
-case_end
-
-case_begin "next-action-baseline-exit-8-reruns" "skills/run-tests/scripts/show-dispatch-outcome.sh"
-rx_has "#2688: baseline exit 8 re-runs the baseline command" \
-  '^RUN=.*bin/run-tests-baseline' "$(na_out --baseline-exit 8 --session sid-2544 --worktree /tmp/wt)"
 case_end
 
 echo ""

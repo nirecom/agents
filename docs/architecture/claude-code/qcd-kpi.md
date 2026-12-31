@@ -1,6 +1,6 @@
 # QCD-KPI
 
-The agents workflow is judged by ten QCD-KPI agreed in #3218 for quality, delivery and cost; set v2 adds an observation-only cost row (#2020), set v3 renames them all (#3328), and set v4 adds C-RCT, another observation-only cost row (#3333).
+The agents workflow is judged by ten QCD-KPI agreed in #3218 for quality, delivery and cost; set v2 adds an observation-only cost row (#2020), set v3 renames them all (#3328), set v4 adds C-RCT, another observation-only cost row (#3333), and set v5 adds C-WPS, a cost row that warns when the prompt files grow (#3331).
 Without standing measurement nobody notices when one gets worse, and nobody knows who acts or when.
 This document owns how a QCD-KPI is defined, measured, judged, recorded and delivered to the PM sessions (#3228).
 The duties PML2 follows when a HARD line breaks live in `skills/_shared/pm-supervisor-duties.md` (`## PM session`); this document does not repeat them.
@@ -23,7 +23,7 @@ A PM never runs `bin/qcd-kpi`.
 
 A QCD-KPI set is a versioned JSON file `bin/lib/qcd-kpi/sets/v<N>.json` with `version`, `adopted_at` and `kpis`.
 `bin/qcd-kpi` measures with the newest shipped version.
-Adding a QCD-KPI takes a new set version and, when needed, a new source in the registry; the QCD-KPI ledger, the judge and the injection stay untouched.
+Adding a QCD-KPI takes a new set version and, when needed, a new source in the registry; the judge and the injection stay untouched, and a source keeps what its next run needs in the row's `track`.
 
 | Field | Meaning |
 |---|---|
@@ -32,7 +32,7 @@ Adding a QCD-KPI takes a new set version and, when needed, a new source in the r
 | `method` | `deterministic` or `jev` |
 | `jev_part` | Optional `{method: "jev", desc}`: the part of a deterministic row that Jev would judge |
 | `cadence` | `daily` or `weekly` |
-| `source` | Name of a source in `bin/lib/qcd-kpi/sources/registry.js` |
+| `source`, `timeout_ms` | Name of a source in `bin/lib/qcd-kpi/sources/registry.js`; optional time limit of that source for this row, a positive integer that is no part of the meaning |
 | `owner_pm` | PM id of the owning PM (a PM name can change; #3205) |
 | `priority` | Order of the QCD-KPI in the injection and in the PML2 fix assignment (1 first) |
 | `good` | `down` or `up`: the good direction of the value |
@@ -43,7 +43,7 @@ Adding a QCD-KPI takes a new set version and, when needed, a new source in the r
 Set v1 holds the ten QCD-KPI of #3218 v3.1; set v2 keeps those ten rows unchanged and adds the median test-to-code line ratio of the merged PRs (#2020), with empty threshold lines, so it is recorded and never breaks or reaches the injection.
 Set v3 changes names only: ids, titles, and the line name `soft` to `warn`. The loader reads `soft` of an older set as `warn`, and the id format is required from version 3.
 `hooks/lib/qcd-kpi/rename.js` is the one table of old and new ids.
-Set v4 keeps the v3 rows unchanged and adds C-RCT with empty threshold lines (see C-RCT below); the set file holds its definition.
+Set v4 keeps the v3 rows unchanged and adds C-RCT with empty threshold lines (see C-RCT below); the set file holds its definition. Set v5 keeps the v4 rows unchanged and adds C-WPS ([qcd-kpi/c-wps.md](qcd-kpi/c-wps.md)).
 
 The ledger file is not rewritten: old rows are renamed as they are read, so a series continues across the rename, and `show --id` accepts an old id.
 The newest set file is the only place the measured values (title, baseline, WARN/HARD terms, cadence, owner, priority) are written, and `bin/qcd-kpi show` prints the latest row of each.
@@ -83,7 +83,7 @@ Q-ORC uses this: its source returns the merges with an open MEDIUM-or-higher con
 ### QCD-KPI baseline
 
 - `fixed`: the value written in the QCD-KPI set.
-- `tracking`: restored from the newest measured row of the same id and definition_hash, then moved only in the good direction (`min` for `good=down`). With no such row, the current value becomes the QCD-KPI baseline, so the first measurement of a definition never breaks a ratio term.
+- `tracking`: restored from the newest measured row of the same id and definition_hash, then moved only in the good direction (`min` for `good=down`). With no such row, the current value becomes the QCD-KPI baseline, so the first measurement of a definition never breaks a ratio term. A finite `baseline` returned by the source of a measured row is recorded instead (C-WPS).
 - Only a change of definition moves a QCD-KPI baseline in the bad direction; an id never changes definition (Id stability), so this happens only with a new id. Deleting the QCD-KPI ledger restarts tracking from the next value.
 
 Q-XFD reads "grew since last time" as "grew above the minimum so far": once worse, its HARD line stays broken until the value returns to that minimum.
@@ -119,8 +119,8 @@ It then subtracts the session reservations no live session stands for yet (see F
 
 ## Sources
 
-A source is `measure(ctx) -> {value, components?, reason?} | {unmeasured: reason} | {empty: reason}`, where `ctx` is `{now, window, formula, gh, git, roots}`.
-Each source has one deadline, the source timeout (default `DEFAULT_TIMEOUT_MS` in `bin/lib/qcd-kpi/cli.js`; `QCD_KPI_SOURCE_TIMEOUT_MS` overrides it).
+A source is `measure(ctx) -> {value, components?, reason?, baseline?, track?} | {unmeasured: reason} | {empty: reason}`, where `ctx` is `{now, window, formula, gh, git, roots, env, prev, deadline}`; `prev` is the last measured row of the same definition, or null.
+Each source has one deadline, the source timeout: `QCD_KPI_SOURCE_TIMEOUT_MS`, else the row's `timeout_ms`, else `DEFAULT_TIMEOUT_MS` in `bin/lib/qcd-kpi/cli.js`.
 Sources call `gh` and `git` synchronously, which blocks the event loop, so each call is killed at the time left before the deadline and a source that returns after it counts as timed out.
 A source that throws, hangs, times out, is unknown or returns no number becomes an `unmeasured` row with the reason, and the run goes on.
 `{empty: reason}` means the source ran but the window held nothing to measure (no closed issue, no merged PR): an `empty` row with no value, not judged, and not shown by the injection unless it goes stale.
@@ -134,6 +134,7 @@ A source that throws, hangs, times out, is unknown or returns no number becomes 
 | `token-share.js` | C-RTT | usage of the main and subagent transcripts, each `message.id` once |
 | `step-reentry.js` | C-RTR | review_tests segments of the workflow state, minus one, per session |
 | `test-token-share.js` | C-RCT | usage of every main and subagent transcript of the host, and the launch ledger |
+| `prompt-size.js` | C-WPS | the prompt files of `origin/main` at three commits, and how often the transcripts of the week load each ([qcd-kpi/c-wps.md](qcd-kpi/c-wps.md)) |
 
 ### C-RCT
 
@@ -163,7 +164,7 @@ One row is one measurement of one QCD-KPI:
 |---|---|
 | `kpi_id`, `kpi_set_version`, `definition_hash` | Identity; `kpi_id` is never null |
 | `method`, `status`, `reason` | `status` is `measured`, `unmeasured` or `empty` (nothing to measure in the window) |
-| `value`, `components`, `unit` | The measurement |
+| `value`, `components`, `unit`, `track` | The measurement; `track` only when the source returned one, what its next run and a reader of the row need |
 | `jev_part` | `"unmeasured"`, only on rows whose set row has a `jev_part` |
 | `measured_at`, `baseline` | When, and the QCD-KPI baseline used |
 | `warn`, `hard` | `{breached, terms, reference}` each; `warn` adds `since` and `promoted` |
@@ -193,17 +194,18 @@ The events that carry it are rows of the injection points table in [lang-directi
 ```
 [qcd-kpi qcd_max_fixer_sessions=<n> max=<m> workflow=<w> pm=<p> reserved=<r> unstated=<u>]
 KPIs (v<n>): D-OIS Q-XFD ... — read with `bin/qcd-kpi show`
-D-OIS HARD value=<value> <unit> baseline=<baseline> line=ratio owner=<pm id> measured=<date>
-Q-ORC WARN value=<value> <unit> baseline=<baseline> line=abs owner=<pm id> measured=<date>
+D-OIS HARD value=<value> <unit> baseline=<baseline> line=ratio owner=<pm id> measured=<measured_at>
+Q-ORC WARN value=<value> <unit> baseline=<baseline> line=abs owner=<pm id> measured=<measured_at>
 spike: D-OIS.in ↑10 (UCL 4.8), ... ; data-short=<n>
 unmeasured: Q-CFR(jev), Q-ROP(jev), C-RTT(stale)
+omitted: C-WPS WARN owner=<pm id> at=<measured_at>, ...
 ```
 
 - Header: `[qcd-kpi]` for every level but PML2. PML2 gets the session census of the host (`hooks/lib/session-census.js`, the only implementation of the formula): `qcd_max_fixer_sessions = max(0, floor(max − workflow − 0.25 × pm − reserved − unstated))`, where `workflow` and `pm` are the live sessions (pid alive in the Claude Code sessions dir, read through `hooks/lib/claude-sessions.js`) counted as in `.env` overrides above, `pm` is the unweighted count, `reserved` is the subtracted fixer and launch reservations, and `unstated` the live sessions with no state file; ` reserved=<r>` and ` unstated=<u>` appear only when above 0. When the census cannot count (no sessions dir, an invalid reservations file, or its 500 ms budget passes) the header is `[qcd-kpi qcd_max_fixer_sessions=unknown max=<m>]`. The census runs at most once per assembled PM block (one holder shared by its full, minimal and budget forms) and afresh on every re-injection; PML2 reads `qcd_max_fixer_sessions` as the most HARD fixes it may assign.
 - PML2 only: the `KPIs (v<n>)` list line of the newest shipped set follows the header; its length is subtracted from the block's byte cap before the KPI lines are filled; it is left out when the set cannot be read.
 - One `spike:` line from the spike file, worse side first; a missing, corrupt or more than 2 days old file shows as `spike(stale)` on the `unmeasured:` line.
 - One broken line per QCD-KPI in priority order: a non-reference HARD (a promoted WARN included) wins over WARN, and WARN wins over a reference HARD. Over the cap, better-side spikes drop first, then reference HARD lines, then WARN, then worse-side spikes; a non-reference HARD drops last. A line with `reference: true` adds the reference label after the kind: the Japanese word for "reference value" when `CONV_LANG` resolves to Japanese, `reference` otherwise. `inject.js` holds the only label table.
-- `value` and `baseline` are rounded for display (one decimal, or two significant digits below 1); the line choice, the rounding and the Jev mark live in `hooks/lib/qcd-kpi/display.js`, shared with `bin/qcd-kpi show`.
+- `measured=` and `at=` carry the ledger's full `measured_at`, so either goes as is to `bin/measure-prompt-size growth --measured-at`. `value` and `baseline` are rounded for display (one decimal, or two significant digits below 1); the line choice, the rounding and the Jev mark live in `hooks/lib/qcd-kpi/display.js`, shared with `bin/qcd-kpi show`.
 - One `unmeasured:` line lists the latest-unmeasured, stale and valueless Jev-part ids with their reasons; a fresh `empty` row is not listed.
 - No QCD-KPI ledger at all gives one no-ledger line, picked in this order (`hooks/lib/nightly-jobs-files.js` owns the file names):
   - `nightly-jobs.jsonl` (or a rotated `.1`–`.3`) exists: `no QCD-KPI ledger (nightly jobs ran but wrote none; see nightly-jobs.jsonl)`.
@@ -211,7 +213,7 @@ unmeasured: Q-CFR(jev), Q-ROP(jev), C-RTT(stale)
   - else: `no QCD-KPI ledger (nightly jobs not installed)`.
   - The job log is checked first, so a host installed before the marker existed, whose runner did run, is not shown as not installed.
 - Nothing broken, nothing unmeasured and no spike gives no block (for PML2, the header and the list line).
-- The block has its own 2048-byte cap: the lowest-priority broken lines drop first and a last line counts them. An over-long `unmeasured:` line keeps at most a quarter of the cap as whole leading ids plus `+N more`, so the count always survives.
+- The block has its own 2048-byte cap: the lowest-priority broken lines drop first, and the last line, `omitted:`, still names each dropped QCD-KPI with its kind, owner and time (a reference HARD shows as `HARD`), so PML2 can act on a line it cannot see in full. The bytes of that line are set aside before the detail lines are filled; when the names alone do not fit, it ends with `+N more`. The minimal form of the PM block never cuts the names, and a PM block with less room rebuilds this block for that room, so lines dropped there are named too. Dropped spike parts have no id: `(N more broken lines dropped)` counts only them. An over-long `unmeasured:` line keeps at most a quarter of the cap as whole leading ids plus `+N more`, so the count always survives.
 - It is left out when the block fails (fail-open) or when the duties block was already cut at its own cap.
 
 ### Fixer reservations
@@ -281,8 +283,7 @@ Uninstall removes both.
 
 ## CLI
 
-`bin/qcd-kpi measure [--now <ISO>] [--set <file>] [--source-registry <file>]` measures every due QCD-KPI and appends one row each.
-`--set` and `--source-registry` are test seams.
+`bin/qcd-kpi measure [--now <ISO>] [--set <file>] [--source-registry <file>]` measures every due QCD-KPI and appends one row each; `--set` and `--source-registry` are test seams.
 `bin/qcd-kpi backfill [--days <n> | --since <YYYY-MM-DD> | --all]` fills the daily series and exits 1 when a range failed; `bin/qcd-kpi trend [--out <file>]` renders it; `bin/qcd-kpi report` prints the PML2 block without the byte cap ([qcd-kpi/daily-series.md](qcd-kpi/daily-series.md)).
 `bin/qcd-kpi show [--id <id>]` prints each id's latest row, its definition changes and the corrupt-line count, for a human.
 Its mark names the class the injection shows (`hooks/lib/qcd-kpi/display.js`): `HARD`, `HARD (WARN since <date>)`, `WARN`, `HARD (reference)` or `WARN (reference)`, a WARN row adding ` +HARD (reference)` when its reference HARD is broken too, `ok` when nothing is broken, `EMPTY (<reason>)` / `UNMEASURED (<reason>)` otherwise; a valued Jev-unmeasured row ends with ` jev=unmeasured`.

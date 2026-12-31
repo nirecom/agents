@@ -5,6 +5,7 @@
 // #2075 append-destination pins that read review-tests' gate.js (#3275 moved RT-1a there):
 // S5, S6, S11, S21 and the gate halves of S12 / S23. The rest of the series stays in
 // tests/bin/feature-2075-append-destination-skill-static.sh, which is over the test-time HARD limit.
+// #3331: the review-tests driver runs gate.js; tests/skills/feature-3331-drivers-review-tests.js pins that call.
 // TL3 gap (what this test does NOT catch):
 // - whether a live review-tests run reaches the gate step and acts on its output
 // Mitigation: WORKFLOW_USER_VERIFIED preflight, category skill-orchestration.
@@ -16,7 +17,6 @@ const path = require("path");
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 
 const ROOT = path.resolve(__dirname, "..", "..");
-const RT_SKILL = path.join(ROOT, "skills", "review-tests", "SKILL.md");
 const GATE_JS = path.join(ROOT, "skills", "review-tests", "scripts", "gate.js");
 const GATE_DIR = GATE_JS.replace(/\.js$/, "");
 
@@ -31,21 +31,6 @@ function gateText() {
     ? fs.readdirSync(GATE_DIR).filter((f) => f.endsWith(".js")).sort().map((f) => path.join(GATE_DIR, f))
     : [];
   return [GATE_JS].concat(mods).map(read).join("\n");
-}
-
-// gateStepBlock() — the SKILL.md step(s) that run gate.js, label line to the next step.
-function gateStepBlock() {
-  const blocks = [];
-  let cur = [];
-  for (const line of read(RT_SKILL).split("\n")) {
-    if (/^RT-[0-9]+[a-z]?\./.test(line)) {
-      blocks.push(cur.join("\n"));
-      cur = [];
-    }
-    cur.push(line);
-  }
-  blocks.push(cur.join("\n"));
-  return blocks.filter((b) => /scripts\/gate\.js/.test(b)).join("\n");
 }
 
 // classify(key, tags) -> "high=<kinds> judge=<kinds>" from gate.js classifyAppendRows over
@@ -69,12 +54,8 @@ function classify(key, tags) {
 }
 
 const GATE_TEXT = gateText();
-const GATE_STEP = gateStepBlock();
 
-caseBegin("gate-step-drives-both-commands", "skills/review-tests/SKILL.md");
-test("S5 review-tests SKILL.md has a step that runs scripts/gate.js", () => {
-  assert.match(GATE_STEP, /review-tests\/scripts\/gate\.js/);
-});
+caseBegin("gate-drives-both-commands", "skills/review-tests/scripts/gate.js");
 test("S5 gate.js lists the added files with --added-only", () => {
   assert.match(GATE_TEXT, /--added-only/);
 });
@@ -129,14 +110,8 @@ test("S21 gate.js batches the queries as repeated --test-file arguments", () => 
 test("S21 gate.js still limits the batch to tests/", () => {
   assert.match(GATE_TEXT, /"tests\/|'tests\/|\^tests\//);
 });
-test("S21 the gate step runs with timeout 600000", () => {
-  assert.match(GATE_STEP, /600000/);
-});
 test("S21 the gate stops on the helper's exit 4", () => {
   assert.match(GATE_TEXT, /(status|code|rc|exit)[^;\n]{0,40}[^0-9\n]4([^0-9]|$)/m);
-});
-test("S21 the per-file invocation wording is gone", () => {
-  assert.doesNotMatch(GATE_STEP, /one standalone command per file/);
 });
 caseEnd();
 
@@ -145,7 +120,7 @@ caseBegin("gate-split-size-ssot", "skills/_shared/test-design/append-vs-new.md")
 test("S23 gate.js points at append-vs-new.md", () => {
   assert.match(GATE_TEXT, /append-vs-new\.md/);
 });
-test("S23 neither the gate step nor gate.js copies the split size 50", () => {
-  assert.doesNotMatch(GATE_STEP + "\n" + GATE_TEXT, /[Ss]plit[^0-9\n]*(^|[^0-9])50([^0-9]|$)/m);
+test("S23 gate.js does not copy the split size 50", () => {
+  assert.doesNotMatch(GATE_TEXT, /[Ss]plit[^0-9\n]*(^|[^0-9])50([^0-9]|$)/m);
 });
 caseEnd();

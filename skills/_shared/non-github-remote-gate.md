@@ -14,8 +14,8 @@ Put this call in a SKILL.md before it invokes `gh`:
 
 Keep this list in sync when adding or removing a consumer.
 
-- `skills/commit-push/SKILL.md` Phase 1 pre-flight
+- `skills/commit-push/scripts/commit-push-driver.js` Phase 1 pre-flight
 - `skills/issue-close-stage/SKILL.md` Pre-flight
 - `skills/issue-close-finalize/SKILL.md` Pre-flight — own `scripts/pre-flight.sh`, not the wrapper
-- `skills/workflow-init/SKILL.md` WI-2 — inline `is-github-dotcom-remote` (not yet migrated)
-- `skills/issue-create/SKILL.md` Phase 2 (Survey) — inline `is-github-dotcom-remote` (not yet migrated)
+- `bin/workflow/workflow-init-driver`, run by `/workflow-init` WI-2 — reads `NON_GITHUB=1` from its environment (not yet migrated)
+- `skills/issue-create/scripts/issue-create-driver.js` — own `detectForgeType` call, not the wrapper

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # mark-calibration-asked.sh --session <sid>
-# Records that /run-tests asked the calibration question in this session (RNT-6a), before
+# Records that /run-tests asked the calibration question in this session (RNT-6), before
 # the dialog opens. Its only write is one asked_at= line appended to the session marker.
 # Prints first=yes|no (yes: no earlier line existed, so this caller may open the dialog).
 # Exit: 0 recorded; 1 the marker could not be written; 2 usage error.

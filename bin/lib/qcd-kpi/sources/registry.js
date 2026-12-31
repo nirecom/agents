@@ -1,6 +1,7 @@
 "use strict";
 // QCD-KPI source registry: a set row's `source` names one entry here; each entry's measure(ctx) returns
-// {value, components?, reason?} or {unmeasured: reason}. ctx = {now, window, formula, gh, git, roots}.
+// {value, components?, reason?, baseline?, track?} or {unmeasured: reason}.
+// ctx = {now, window, formula, gh, git, roots, env, prev, deadline}; prev = the last measured row of the same definition.
 const gh = require("./gh-issues");
 
 module.exports = {
@@ -16,4 +17,5 @@ module.exports = {
   "test-token-share": require("./test-token-share"),
   "step-reentry": require("./step-reentry"),
   "gh-pr-test-code-ratio": require("./test-code-ratio"),
+  "prompt-size": require("./prompt-size"),
 };

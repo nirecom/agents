@@ -180,10 +180,10 @@ function workerChecks(F) {
 }
 
 function vocabChecks(F) {
-  contract(F, "the PR_STATE branches equal the script header", "pr-state-values",
-    { "bin/workflow/pr-state": "# PR_STATE=OPEN|MERGED\n", "skills/merge-to-main/SKILL.md": "`OPEN` → a\n`MERGED` → b\n" },
-    { "skills/merge-to-main/SKILL.md": "`OPEN` → a\n" },
-    "PR_STATE branches");
+  contract(F, "the PR_STATE values equal the script header", "pr-state-values",
+    { "bin/workflow/pr-state": "# PR_STATE=OPEN|MERGED\n", "bin/lib/skill-driver/release.js": 'const PR_STATES = ["OPEN", "MERGED"];\n' },
+    { "bin/lib/skill-driver/release.js": 'const PR_STATES = ["OPEN"];\n' },
+    "PR_STATE values");
   const gates = {
     "skills/issue-create/scripts/eval-confirm-gate.sh": 'REASONS+=("G1")\nemit yes "G2"\n',
     "skills/issue-create/SKILL.md": "- G1 — a\n- G2 — b\n",

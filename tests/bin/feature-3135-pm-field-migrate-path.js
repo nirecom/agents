@@ -86,8 +86,8 @@ test("M1b a missing field: migrate-tracker is NEEDED, the repair step prepares i
   assert.ok(!needed(dir).includes("migrate-tracker"), "migrate-tracker is still listed after the repair");
 });
 test("M2 the migrate-tracker skill runs the repair step for a tracker-done repo", () => {
-  const md = fs.readFileSync(path.join(P.ROOT, "skills", "migrate-tracker", "SKILL.md"), "utf8");
-  assert.match(md, /--step repair\b/, "migrate-tracker SKILL.md never runs run-issue-setup.sh --step repair");
+  const driver = fs.readFileSync(path.join(P.ROOT, "skills", "migrate-tracker", "scripts", "migrate-tracker-driver.js"), "utf8");
+  assert.match(driver, /setup\(s, "repair"\)/, "the driver of migrate-tracker never prints run-issue-setup.sh --step repair");
 });
 test("M3 a pm field still on the board (no keep recorded): migrate-tracker is NEEDED for the hub", () => {
   const dir = repo();

@@ -16,12 +16,11 @@ function supervisorStatus(tree) {
 }
 
 function prStateValues(tree) {
-  const file = "skills/merge-to-main/SKILL.md";
+  const file = "bin/lib/skill-driver/release.js";
   const header = /PR_STATE=([A-Z]+(?:\|[A-Z]+)+)/.exec(tree.need("bin/workflow/pr-state"));
   const want = header ? header[1].split("|") : [];
-  const branches = md.lines(tree.need(file)).filter((l) => /^\s*`[A-Z]+`.*→/.test(l));
-  const got = branches.flatMap((l) => md.captured(l, /^\s*`([A-Z]+)`(?: or `([A-Z]+)`)?/g));
-  return md.setDiff(file, "PR_STATE branches", [...new Set(got)], want);
+  const list = /^const PR_STATES = \[(.*)\];$/m.exec(tree.need(file));
+  return md.setDiff(file, "PR_STATE values", list ? md.captured(list[1], /"([A-Z]+)"/g) : [], want);
 }
 
 function migrateIdsValues(tree) {

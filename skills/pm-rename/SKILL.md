@@ -32,7 +32,6 @@ When the hook warns that the new name equals the form of a PM id, pass the warni
 
 [temporary: #3205 PM id migration; delete with `hooks/lib/temporary-migrations/pm-id-split/`] When a refusal's exit is `node bin/pm-state migrate-ids` and it reports `MIGRATE_IDS=residue`:
 
-- Show the user the `RESIDUE_ITEM=` list with what each loses.
-- Ask with AskUserQuestion (`metadata.source=pm-state.migrate-ids-exclude`) whether to exclude them.
-- Only on the user's explicit approval, rerun it with `--approve-residue <RESIDUE_DIGEST>`.
-- Never exclude a residue of kind pm-state: the user fixes or removes that PM state first.
+- Write that output to a file.
+- Run `node "$AGENTS_MAIN_ROOT/skills/pm-rename/scripts/pm-rename-driver.js" --at residue --session <session-id> --input <file>`.
+- Follow what each call prints, in order; its question goes through AskUserQuestion (`metadata.source=pm-state.migrate-ids-exclude`).

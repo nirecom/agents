@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: agents/detail-planner.md, agents/outline-planner.md, rules/docs.md, skills/clarify-intent/SKILL.md, skills/make-detail-plan/SKILL.md, skills/make-outline-plan/SKILL.md
+# Tests: agents/detail-planner.md, agents/outline-planner.md, rules/docs.md, skills/clarify-intent/SKILL.md, skills/make-outline-plan/SKILL.md
 # Tags: clarify-intent, planning, outline, detail, intent, scope:common
 set -uo pipefail
 
@@ -19,12 +19,11 @@ assert() {
   fi
 }
 
-# Assertion 10 (checked first): all 6 target files must exist
+# Assertion 10 (checked first): every target file must exist
 TARGET_FILES=(
   "agents/outline-planner.md"
   "agents/detail-planner.md"
   "skills/make-outline-plan/SKILL.md"
-  "skills/make-detail-plan/SKILL.md"
   "skills/clarify-intent/SKILL.md"
   "rules/docs.md"
 )
@@ -42,25 +41,16 @@ if [ "$MISSING" -gt 0 ]; then
   echo "ERROR: $MISSING required target file(s) missing — aborting remaining assertions."
   exit 1
 fi
-echo "OK: all 6 target files exist"
+echo "OK: every target file exists"
 ((PASS++))
 
-# Assertion 4: make-outline-plan/SKILL.md contains DELIVERY_PLAN:
-grep -qF 'DELIVERY_PLAN:' "$REPO/skills/make-outline-plan/SKILL.md"; assert "make-outline-plan/SKILL.md contains 'DELIVERY_PLAN:'" "$?"
+# The Delivery plan relay is printed by code and pinned in three tests:
+# - the planner's DELIVERY_PLAN line: tests/bin/feature-3331-procedure-steps-agents.js
+# - into outline.md: tests/skills/feature-3331-drivers-workflow-outline-plan.js
+# - shown at the detail stage: tests/skills/feature-3331-make-detail-plan-driver.js
 
 # Assertion 6: make-outline-plan/SKILL.md contains prose preamble instruction
 grep -qiE '(prose|preamble)' "$REPO/skills/make-outline-plan/SKILL.md"; assert "make-outline-plan/SKILL.md contains prose/preamble instruction" "$?"
-
-# Assertion 7: make-detail-plan/SKILL.md has 'delivery plan' before first AskUserQuestion
-DP_DETAIL_LINE=$(grep -in 'delivery plan' "$REPO/skills/make-detail-plan/SKILL.md" | head -1 | cut -d: -f1)
-AUQ_LINE=$(grep -in 'AskUserQuestion' "$REPO/skills/make-detail-plan/SKILL.md" | head -1 | cut -d: -f1)
-if [ -n "$DP_DETAIL_LINE" ] && [ -n "$AUQ_LINE" ] && [ "$DP_DETAIL_LINE" -lt "$AUQ_LINE" ]; then
-  echo "OK: make-detail-plan/SKILL.md has 'delivery plan' (line $DP_DETAIL_LINE) before first AskUserQuestion (line $AUQ_LINE)"
-  ((PASS++))
-else
-  echo "FAIL: make-detail-plan/SKILL.md 'delivery plan' not found before AskUserQuestion (delivery plan line: '${DP_DETAIL_LINE:-not found}', AskUserQuestion line: '${AUQ_LINE:-not found}')"
-  ((FAIL++))
-fi
 
 # Summary
 echo ""

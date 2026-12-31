@@ -10,8 +10,8 @@ set -uo pipefail
 # RT-2's incident: the subagent issued a shell-syntax file-write instead of the Write tool,
 # because rules/shell-commands.md's Tool Selection Priority was not effectively available at
 # Bash-issuance time. The fix adds a defensive Read directive at the TOP of review-tests'
-# `## Procedure`, ahead of every step including RT-0, and rewords RT-2 itself to point at that
-# rule instead of re-describing shell mechanics inline. refactor-prompts (also `context: fork`)
+# `## Procedure`, ahead of every step; RT-2 itself is now run by the driver (#3331).
+# refactor-prompts (also `context: fork`)
 # gets a parallel one-sentence reminder ahead of its own shell-command-substitution step.
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -85,11 +85,10 @@ frontmatter_has_context_fork() { # <file> -> yes|no
 }
 
 ROWS=0
-ROWS_EXPECTED=23  # negative-controls.sh (18) + dispatch-prompts-section.sh SN1, SN3, SN10..SN12 (5).
+ROWS_EXPECTED=19  # negative-controls.sh (14) + dispatch-prompts-section.sh SN1, SN3, SN10..SN12 (5).
 
 # TL3 gap: whether a `context: fork` execution actually READS the top-of-Procedure directive at
-# Bash-issuance time, or whether RT-2's reworded body stops a subagent re-deriving banned shell
-# forms from first principles, is not covered here -- only the skill's own text is inspected.
+# Bash-issuance time is not covered here -- only the skill's own text is inspected.
 # Closest-to-action mitigation: a real fork-dispatch E2E (rules/test/claude-e2e.md) and the
 # per-session receipt written by hooks/instructions-loaded-audit.js.
 

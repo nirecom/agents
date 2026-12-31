@@ -74,7 +74,7 @@ assert_eq "PL-1c-scanner-detects-a-planted-violation" "detected" "$got"
 rm -f "$FIXTURE"
 
 # --- PL-2: PLANS_DIR consumers use the BARE resolver form -------------------------
-# id|file|must-not-contain (regex)|"delegates" when the file points at resolve-plans-dir.md
+# id|file|must-not-contain (regex)|"delegates" when the file points at resolve-plans-dir.md or a driver resolves the dir
 # (that reference's presence is owned by bin/check-md-contracts, row resolve-plans-dir-reference).
 # The bare form is one exact literal, so it is matched with grep -F; the forbidden
 # capture form varies in quoting, so its side stays a regex.
@@ -89,7 +89,7 @@ while IFS='|' read -r id rel unwanted owner; do
 done <<TABLE
 PL-2a|skills/_shared/resolve-plans-dir.md|PLANS_DIR="?[$]\(
 PL-2b|skills/session-close/SKILL.md|PLANS_DIR="?[$]\(|delegates
-PL-2c|skills/survey-code/SKILL.md|PLANS_DIR="?[$]\(
+PL-2c|skills/survey-code/SKILL.md|PLANS_DIR="?[$]\(|delegates
 PL-2d|skills/worktree-end/SKILL.md|PLANS_DIR="?[$]\(|delegates
 PL-2e|docs/ops.md|PLANS_DIR="?[$]\(
 TABLE

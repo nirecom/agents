@@ -2,11 +2,11 @@
 # Tests: skills/review-tests/SKILL.md, skills/refactor-prompts/SKILL.md
 # Tags: rules, prompt, dispatch, fork, scope:issue-specific, pwsh-not-required, TL2
 
-# G1-G13 -- NEGATIVE CONTROLS. R1-R5/F1-F4 alone cannot tell "the fix landed" apart from "the
+# NEGATIVE CONTROLS. R1/R2/R6 and F1-F4 alone cannot tell "the fix landed" apart from "the
 # predicate lost the ability to say no", so every row below runs the SAME predicates over
 # throwaway fixtures under $FIXROOT (never the real files): wrong place, wrong wording, wrong
-# rule file, altered fence, re-enumerating RT-2, absent file, an unrelated sentence in
-# refactor-prompts' prepend slot, three INVERTED directives (G10-G12 -- every token present,
+# rule file, altered fence, absent file, an unrelated sentence in
+# refactor-prompts' prepend slot, two INVERTED directives (G10, G11 -- every token present,
 # the order reversed), and the two fully-correct anti-vacuity fixtures (G7, G9). Each row's own
 # assert_eq message states what it proves.
 
@@ -20,22 +20,14 @@ IRRELEVANT_PREPEND='Note: this step runs bash, so expect a short delay on cold c
 # does issue its own file write, the scratchpad script) so f1b's two-trigger check and the
 # negation guard are both genuinely exercised, not incidentally satisfied by token absence.
 GOOD_PREPEND='Read `rules/shell-commands.md` before the first Bash command, or before writing a file — defensive measure, same reasoning as review-tests.'
-# G10-G12: the INVERTED directive. Each line below carries every token its predicate matches on
+# G10, G11: the INVERTED directive. Each line below carries every token its predicate matches on
 # while ordering the opposite, so a predicate without the negation guard cannot say no to it.
 NEGATED_DIRECTIVE='Do not Read `rules/shell-commands.md` before the first Bash command, or before writing a file — it is already injected.'
 NEGATED_PREPEND='Never Read `rules/shell-commands.md` before the first Bash command, or before writing a file; the fork inherits it.'
 # G13: both lines in the slot. A whole-blob negation check would let the first veto the second.
 MIXED_PREPEND="$NEGATED_PREPEND
 $GOOD_PREPEND"
-NEGATED_RT2_BODY='Do not run `node "$AGENTS_MAIN_ROOT/bin/assemble-test-review-input.js" --session <sid>` as one standalone command; assemble the sections by hand.'
-GOOD_RT2_BODY='Run `node "$AGENTS_MAIN_ROOT/bin/assemble-test-review-input.js" --session <sid> --output <PLANS_DIR>/<sid>-test-review.md` as one standalone command; non-zero exit stops before RT-3.'
-# G19 (#1993 S6): the pre-S6 Write-tool wording no longer names the assemble CLI and must fail R4.
-WRITE_TOOL_RT2_BODY='Assemble review input via the Write tool only -- never Bash; see `rules/shell-commands.md` Tool Selection Priority.'
-BANNED_RT2_BODY='Assemble review input via Write. Do NOT use `cat file1 file2 > combined` or a `<<EOF` heredoc; see `rules/shell-commands.md`.'
 PLAIN_RT2_BODY='Concatenate test file(s) and source file(s) contents via Write.'
-# G14 (#1993 S6): every R4 token is present, but the assemble command is piped into a second
-# command -- the compound-form check must reject it.
-COMPOUND_RT2_BODY='Run `node "$AGENTS_MAIN_ROOT/bin/assemble-test-review-input.js" --session <sid> | tee <PLANS_DIR>/<sid>-test-review.md` as one standalone command.'
 # G16 (#2140/#2141 review finding C5): the two-trigger directive sits AFTER the scratchpad-
 # creation action line instead of before it -- f1c must reject the reversed order.
 REVERSED_ORDER_BODY='   Write a scratchpad script that runs `bash "$AGENTS_MAIN_ROOT/bin/refactor-prompts/index.sh"`.
@@ -118,13 +110,11 @@ make_refactor_prompts_body_fixture() { # <path> <body>
 # The anti-vacuity row's combined verdict: every predicate must agree at once on one
 # fully-correct fixture, or a single broken predicate could still report a false PASS elsewhere.
 g7_all_check() { # <file> -> yes|no
-    local f="$1" a b c d blk
+    local f="$1" a b c
     a="$(directive_exists "$f")"
     b="$(r2_ordering "$f")"
-    blk="$(rt2_block "$f")"
-    c="$(rt2_assembles_with_single_command "$blk")"
-    d="$(rt2_reenumerates_banned_forms "$blk")"
-    if [ "$a" = "yes" ] && [ "$b" = "yes" ] && [ "$c" = "yes" ] && [ "$d" = "no" ]; then
+    c="$(skill_reintroduces_command_substitution "$f")"
+    if [ "$a" = "yes" ] && [ "$b" = "yes" ] && [ "$c" = "no" ]; then
         printf 'yes'
     else
         printf 'no'
@@ -157,12 +147,6 @@ negative_controls() {
     make_refactor_prompts_fixture "$f" "$BUGGY_ACTION_LINE"
     assert_eq "G4: the original #2140 bug pattern (command substitution) trips the F2 regression guard" \
         "yes" "$(step2_reintroduces_command_substitution "$f")"
-
-    ROWS=$((ROWS + 1))
-    f="$FIXROOT/g5-banned-enum.md"
-    make_review_tests_fixture "$f" "$GOOD_DIRECTIVE" "before-rt0" "$BANNED_RT2_BODY"
-    assert_eq "G5: an RT-2 body that re-enumerates banned shell forms trips the guard" \
-        "yes" "$(rt2_reenumerates_banned_forms "$(rt2_block "$f")")"
 
     ROWS=$((ROWS + 1))
     f="$FIXROOT/g6-does-not-exist.md"
@@ -200,28 +184,10 @@ negative_controls() {
         "yes:yes" "$(f1_directive_precedes_action "$f"):$(f1b_prepended_line_is_the_directive "$f")"
 
     ROWS=$((ROWS + 1))
-    f="$FIXROOT/g12-negated-rt2.md"
-    make_review_tests_fixture "$f" "$GOOD_DIRECTIVE" "before-rt0" "$NEGATED_RT2_BODY"
-    assert_eq "G12: an RT-2 body carrying every R4 token while forbidding the single-command run fails R4's check" \
-        "no" "$(rt2_assembles_with_single_command "$(rt2_block "$f")")"
-
-    ROWS=$((ROWS + 1))
     f="$FIXROOT/g7-fully-correct.md"
-    make_review_tests_fixture "$f" "$GOOD_DIRECTIVE" "before-rt0" "$GOOD_RT2_BODY"
+    make_review_tests_fixture "$f" "$GOOD_DIRECTIVE" "before-rt0" "$PLAIN_RT2_BODY"
     assert_eq "G7 ANTI-VACUITY: a fully-correct fixture passes every check at once" \
         "yes" "$(g7_all_check "$f")"
-
-    ROWS=$((ROWS + 1))
-    f="$FIXROOT/g14-compound-assemble.md"
-    make_review_tests_fixture "$f" "$GOOD_DIRECTIVE" "before-rt0" "$COMPOUND_RT2_BODY"
-    assert_eq "G14 (#1993 S6): an assemble command piped into a second command is a compound shell form and must fail R4" \
-        "no" "$(rt2_assembles_with_single_command "$(rt2_block "$f")")"
-
-    ROWS=$((ROWS + 1))
-    f="$FIXROOT/g19-write-tool-assembly.md"
-    make_review_tests_fixture "$f" "$GOOD_DIRECTIVE" "before-rt0" "$WRITE_TOOL_RT2_BODY"
-    assert_eq "G19 (#1993 S6): the pre-S6 Write-tool assembly wording no longer satisfies R4" \
-        "no" "$(rt2_assembles_with_single_command "$(rt2_block "$f")")"
 
     ROWS=$((ROWS + 1))
     f="$FIXROOT/g16-directive-after-action.md"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/skills/feature-2063-prefill-comments-contract/injection-prefill.sh
 # Tests: skills/workflow-init/SKILL.md, bin/workflow/render-issue-comments
-# Tags: workflow-init, prompt-contract, static-grep, issue-comments, tl2, scope:issue-specific
+# Tags: workflow-init, issue-comments, tl2, scope:issue-specific
 
 # W10 (#2063, security): an instruction-shaped comment reaches issue-prefill.md as quoted data — no forged heading, no surviving sentinel, no carriage return, nothing that reads as a new step.
 
@@ -60,21 +60,17 @@ w10_unmet() {  # <why>
         fail "W10: $lbl — $1"
     done
 }
-if [ -z "$CMD_TEMPLATE" ]; then
+run_path_b "$CKPT_INJ"
+CMD_INJ="$(b1_cmd)"
+if [ -z "$CMD_INJ" ]; then
     fail "W10: exits 0 — no command to execute"
     w10_unmet "no command to execute"
 else
-    CMD_INJ="$(subst_raw "$CMD_TEMPLATE" "$CKPT_INJ" 4201)"
     W10_OUT="$(bash -c "$CMD_INJ" 2>"$TMPD/w10.err")"
     W10_RC=$?
     assert_eq "W10: exits 0 — a hostile comment is rendered, not rejected" "0" "$W10_RC"
     W10_PREFILL="$TMPD/issue-prefill-inj.md"
-    {
-        printf '<!-- Issue #%s seed for clarify-intent. Confirm framing, do not start from scratch. -->\n\n' "4201"
-        printf '# Issue #%s: %s\n\n' "4201" "Injection fixture"
-        printf '%s\n\n' "seed body"
-        printf '%s\n' "$W10_OUT"
-    } > "$W10_PREFILL"
+    write_prefill "$W10_PREFILL" "$W10_OUT"
     # Every negative below is unfalsifiable on an empty render, so the render is
     # asserted first and each negative is gated on it (the C7 false-green shape).
     if [ -z "$W10_OUT" ]; then
