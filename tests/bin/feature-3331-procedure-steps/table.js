@@ -144,7 +144,7 @@ const TABLE = {
   },
   "pm-notify": () => [{ title: "one note, one probe", o: { cli: { [S.findPeer]: F.PROBED } }, steps: [
     ["start", {}, go("note", { cmds: ["bin/pm-notify next "] })],
-    ["note", { input: "SEND\nID=note-1\nPM_ID=PM1\nPM_NAME=pm-one\nSESSION=pm-full-1\nISSUE=#7\nPOINT=plan-approved\n" }, go("peer")],
+    ["note", { input: F.note() }, go("peer")],
     ["peer", { input: F.LIST }, go("probed", { has: ["peer-7", "[peer-probe v1] nonce=n7"] })],
     ["probed", { input: F.LIST }, go("sent", { has: [M1, "peer-7", "plan-approved", "#7"] })],
     ["sent", { result: "ok" }, go("ack", { cmds: F.wait(60) })],

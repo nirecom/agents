@@ -15,6 +15,7 @@ const { isActivePm } = require("../pm-session/schema");
 const R = require("./session-reservations");
 const { PM_WEIGHT } = require("./session-reservations/record");
 const { settle } = require("./session-reservations/settle");
+const { standsAsWorkflow } = require("./session-reservations/running");
 const { readDefaultEnvFile, readDefaultEnvReport } = require("./load-env");
 
 const CENSUS_BUDGET_MS = 500;
@@ -70,9 +71,10 @@ function kindOf(sessionId) {
 }
 
 // takeCensusDetail({now, budgetMs, atMs, strictList}) -> takeCensus's result plus live (sid -> kindOf), waitingSessions
-// and consumedIds (the claimed reservations no live session stands for). atMs is the reservation clock (default
-// Date.now()), apart from the now() deadline clock. strictList: an empty sessions dir is zero sessions, and one entry
-// that cannot be read makes the result unknown.
+// [{sid, raw, wait}], workflowSessions [{sid, raw, kind, readable}] (the waiting ones included) and consumedIds (the
+// claimed reservations no live session stands for). atMs is the reservation clock (default Date.now()), apart from the
+// now() deadline clock. strictList: an empty sessions dir is zero sessions, and one entry that cannot be read makes the
+// result unknown.
 function takeCensusDetail(opts) {
   const o = opts || {};
   const now = typeof o.now === "function" ? o.now : Date.now;
@@ -97,13 +99,18 @@ function takeCensusDetail(opts) {
     const counts = { workflow: 0, pm: 0, waiting: 0 };
     let unstated = 0;
     const waitingSessions = [];
+    const workflowSessions = [];
     for (const [sid, k] of live) {
+      if (standsAsWorkflow(k.kind)) workflowSessions.push({ sid, raw: k.raw, kind: k.kind, readable: !k.corrupt });
       if (k.kind in counts) counts[k.kind] += 1;
       if (k.kind === null && !linked.has(sid)) unstated += 1;
       if (k.kind === "waiting") waitingSessions.push({ sid, raw: k.raw, wait: k.wait });
     }
     const qcdMaxFixerSessions = Math.max(0, Math.floor(max - counts.workflow - PM_WEIGHT * counts.pm - reserved - unstated));
-    return { qcdMaxFixerSessions, max, workflow: counts.workflow, pm: counts.pm, reserved, waiting: counts.waiting, unstated, consumedIds, waitingSessions, live };
+    return {
+      qcdMaxFixerSessions, max, workflow: counts.workflow, pm: counts.pm, reserved, waiting: counts.waiting, unstated,
+      consumedIds, waitingSessions, workflowSessions, live,
+    };
   } catch {
     return unknown;
   }

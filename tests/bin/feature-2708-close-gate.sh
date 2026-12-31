@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests: bin/sweep-issues/close-batch.sh, bin/sweep-issues/close-actions.sh
-# Tags: sweep, issues, approval, guard, user-block, scope:issue-specific, TL2
+# Tags: sweep, issues, approval, guard, user-block, scope:issue-specific, TL2, meta
 # The write side of sweep-issues (#2708): which candidates may be written to, in which order, what
 # reaches GitHub, and the state left behind. gh and `git ls-remote` are stubs; the guard, the
 # scanner and the pipeline are the real files. The close helpers are real for close-batch.sh and
@@ -33,7 +33,7 @@ F2708_SCN="$MIXED_BASE/setup" node "$(np "$GROUP_DIR/scenarios.js")" "$SHADOW" "
 rm -f "${REPO:?}/ran-off" "${REPO:?}/ran-on"
 cp -R "$MIXED_BASE/scn/dryrun/store" "$MIXED_BASE/scn/dryrun/store-before"
 close_batch dryrun --dry-run &
-close_batches idle offmain step8a step8b parent swap merge content &
+close_batches idle offmain step8a step8b parent swap merge metatarget content &
 
 case_begin "close-actions-direct" "bin/sweep-issues/close-actions.sh"
 . "$GROUP_DIR/close-actions-cases.sh"

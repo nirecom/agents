@@ -98,6 +98,10 @@ const isTime = (v) => Number.isFinite(v);
 // replaced / replaced_turns (the transcript's title and its turns at the last emit), launch_name (--name),
 // copy_pending (a /clear copy not seen yet), noted_name (the last name of a note), summary_noted_at (the one summary
 // note), rejected_at (the refused run a note was given for).
+// #3396: given (a recorded name and who asked for it; run_at ties it to one tool run), pending_seen / pending_out /
+// pending_done (the id of the record compared with the runs / a name was given from / finished; ./pending-name.js),
+// spawn_name (the start name of bin/wf-spawn or bin/pm-spawn).
+const isGiven = (v) => Boolean(isMap(v)) && isText(v.name) && typeof v.asked === "boolean" && isTime(v.at) && (v.run_at === undefined || isTime(v.run_at));
 const OWN_OPTIONAL = {
   started_at: isTime,
   emitted_at: isTime,
@@ -110,12 +114,19 @@ const OWN_OPTIONAL = {
   noted_name: isText,
   summary_noted_at: isTime,
   rejected_at: isTime,
+  given: isGiven,
+  pending_seen: isText,
+  pending_out: isText,
+  pending_done: isText,
+  spawn_name: isText,
 };
+// These alone say nothing about a name.
+const NAMELESS = ["started_at", "pending_seen"];
 const optionalOf = (o) => Object.fromEntries(Object.keys(OWN_OPTIONAL).filter((k) => OWN_OPTIONAL[k](o[k])).map((k) => [k, o[k]]));
 
 // readOwn(sid) -> {exists, last_emitted, copied, retired_done, …OWN_OPTIONAL} of the own record; absent or malformed
 // reads as {exists:false} with the defaults, a field of the wrong type takes its default, an optional one is left out.
-// A record of started_at alone says nothing about a name, so it reads as {exists:false} too.
+// A record of nothing but NAMELESS fields reads as {exists:false} too.
 function readOwn(sid) {
   const none = { exists: false, last_emitted: null, copied: null, retired_done: false };
   let body;
@@ -132,8 +143,9 @@ function readOwn(sid) {
     copied: typeof body.copied === "string" ? body.copied : null,
     retired_done: body.retired_done === true,
   };
-  const startOnly = Object.keys(optional).join() === "started_at" && own.last_emitted === null && own.copied === null && !own.retired_done;
-  return { exists: !startOnly, ...own, ...optional };
+  const keys = Object.keys(optional);
+  const nameless = keys.includes("started_at") && keys.every((k) => NAMELESS.includes(k)) && own.last_emitted === null && own.copied === null && !own.retired_done;
+  return { exists: !nameless, ...own, ...optional };
 }
 
 // writeOwn(sid, own) -> true when the own record was published.
@@ -144,4 +156,4 @@ function writeOwn(sid, own) {
   });
 }
 
-module.exports = { RECORD_FILE, OWN_FILE, KEEP, recordSid, readRecord, writeRecord, readOwn, writeOwn, setNewest };
+module.exports = { RECORD_FILE, OWN_FILE, KEEP, recordSid, readRecord, writeRecord, readOwn, writeOwn, setNewest, publish };

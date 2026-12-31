@@ -1,11 +1,10 @@
 "use strict";
 // bin/pm-notify (#2942, #3205): the notification-point layer between workflow sessions and their PM.
-//   record --point <p> --issue <ref>             keep a pending notification          (record.js)
-//   next                                         hand out the next one to send         (next.js)
-//   settle --id <id> --result ack|timeout|offline                                     (settle.js)
-//   close                                        last resync at session-close          (close.js)
-//   inbox --pm [--budget-ms <n>]                 the PM's mailbox and meta detach      (inbox.js)
-//   detach --issue <ref> --phase before|after    owner record around a dispatch       (detach.js)
+//   record  keep a pending notification          next    hand out the next one to send
+//   settle  file the outcome of a send           close   last resync at session-close
+//   inbox   the PM's mailbox and meta detach     detach  owner record around a dispatch
+//   delivery, next-tasks  read the completion reports of a sender session (completion.js)
+// Each verb's file (<verb>.js unless named) gives its arguments.
 // Output: KEY=VALUE lines (and SEND) on stdout; a refusal adds REASON= there, its text on stderr.
 // Exit 0 on success, 1 on a refusal, 2 on a malformed request.
 
@@ -18,6 +17,8 @@ const VERBS = {
   close: () => require("./close").close,
   inbox: () => require("./inbox").inbox,
   detach: () => require("./detach").detach,
+  delivery: () => require("./completion").delivery,
+  "next-tasks": () => require("./completion").nextTasks,
 };
 
 function main(argv, deps) {

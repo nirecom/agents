@@ -5,10 +5,10 @@
 //      (last SEEN_NOTIFICATIONS_MAX) and removed;
 //   2. unassigned.jsonl: own entries are taken and shown, ownerless ones dropped, the rest left and counted;
 //   3. meta_children: a child gone from its meta parent's sub-issues is shown as a detach once per issue.
-// runInbox(sid, {budgetMs?, origin?, spawnSync?, notices?}) -> the text to show ("" when there is nothing); notices
-// false leaves pm.pml2_notices unread. Steps 2-3 read
-// the forge only when the home origin (opts.origin when given, else the cwd's) is GitHub; otherwise
-// unassigned.jsonl is left as is and no gh call is made.
+// runInbox(sid, {budgetMs?, origin?, spawnSync?, notices?, fullSummary?}) -> the text to show ("" when there is
+// nothing); notices false leaves pm.pml2_notices unread; summaries are shortened, for the byte limit of a hook,
+// unless fullSummary (the CLI). Steps 2-3 read the forge only when the home origin (opts.origin when given, else
+// the cwd's) is GitHub; otherwise unassigned.jsonl is left as is and no gh call is made.
 
 const C = require("./common");
 const box = require("./mailbox");
@@ -22,19 +22,58 @@ const CHILDREN = "number subIssues(first:50){nodes{number repository{nameWithOwn
 
 const { isPml2Entry, lineOfPml2 } = require("./pml2-notices");
 
-const lineOf = (e) => (isPml2Entry(e) ? lineOfPml2(e, C.homeRepo) : `${P} ${e.point || "?"} ${e.issue || "?"} from=${e.from_session || "-"} at=${e.at || "-"}${e.reason ? ` (${e.reason})` : ""}`);
+const ENTRY_SUMMARY_BYTES = 400;
+const INBOX_SUMMARY_BYTES = 1200;
+
+// linesOf(e) -> the output lines of an entry: the message a direct send carries, its first line after who sent it.
+function linesOf(e) {
+  if (isPml2Entry(e)) return [lineOfPml2(e, C.homeRepo)];
+  const [first, ...rest] = C.messageLines(e);
+  return [`${P} from=${e.from_session || "-"} at=${e.at || "-"}${e.reason ? ` (${e.reason})` : ""} ${first}`, ...rest.map((l) => `${P} ${l}`)];
+}
+
+// summaryShortener() -> fn(e): e with its summary cut to what is left of the per-entry and whole-inbox bytes, and a
+// line that names the command for the rest.
+function summaryShortener() {
+  let left = INBOX_SUMMARY_BYTES;
+  return (e) => {
+    if (isPml2Entry(e) || typeof e.summary !== "string") return e;
+    const max = Math.min(ENTRY_SUMMARY_BYTES, left);
+    const lines = [];
+    let used = 0;
+    for (const line of e.summary.split("\n").filter(Boolean)) {
+      let cut = "";
+      used += Buffer.byteLength(`${P} \n`);
+      for (const ch of line) {
+        if (used + Buffer.byteLength(ch) > max) break;
+        cut += ch;
+        used += Buffer.byteLength(ch);
+      }
+      if (cut) lines.push(cut);
+      if (cut !== line) {
+        const pr = C.prOf(e);
+        // lang-check: ignore -- the Japanese below is notification text.
+        lines.push(`… 続きは pm-notify next-tasks --session ${e.from_session || "-"}${pr ? ` --pr ${C.prText(pr)}` : ""}`);
+        break;
+      }
+    }
+    left -= Math.min(used, left);
+    return Object.assign({}, e, { summary: lines.join("\n") });
+  };
+}
+
 const lc = (s) => String(s).toLowerCase();
 
 // takeOwn and takeUnassigned only collect: they push a mailbox rewrite onto `after`, run once seen_notifications
 // is saved, so a crash in between shows a note twice (dropped by id) and never loses one.
-function takeOwn(id, seen, shown, lines, after) {
+function takeOwn(id, seen, shown, lines, after, fit) {
   const entries = box.readBox(id);
   if (entries.length === 0) return;
   for (const e of entries) {
     if (!e || typeof e.id !== "string" || seen.has(e.id)) continue;
     seen.add(e.id);
     shown.add(lc(e.issue));
-    lines.push(lineOf(e));
+    lines.push(...linesOf(fit(e)));
   }
   // A PM level entry stays in the box, already seen, as the PML2's log of other PMs' changes; it leaves with its id
   // from the seen window, so it is never shown twice.
@@ -53,12 +92,12 @@ function takeNotices(pm, seen, lines) {
     drained.add(n.id);
     if (seen.has(n.id)) continue;
     seen.add(n.id);
-    lines.push(lineOf(n));
+    lines.push(...linesOf(n));
   }
   return drained;
 }
 
-function takeUnassigned(id, seen, shown, lines, left, after, forge, spawnSync) {
+function takeUnassigned(id, seen, shown, lines, left, after, forge, spawnSync, fit) {
   const entries = box.readBox("unassigned");
   if (entries.length === 0) return;
   const fresh = entries.filter((e) => !seen.has(e.id)).map((e) => ({ e, ref: C.refOfIssue(e.issue) }));
@@ -67,7 +106,7 @@ function takeUnassigned(id, seen, shown, lines, left, after, forge, spawnSync) {
   const keep = [];
   for (const { e, ref } of fresh) {
     const r = b.ok && ref ? b.answers[refs.indexOf(ref)] : { ok: false };
-    if (r.ok && r.owner && r.owner.id === id) { seen.add(e.id); shown.add(lc(e.issue)); lines.push(lineOf(e)); continue; }
+    if (r.ok && r.owner && r.owner.id === id) { seen.add(e.id); shown.add(lc(e.issue)); lines.push(...linesOf(fit(e))); continue; }
     if (r.ok && !r.owner) continue;
     keep.push(e);
   }
@@ -144,8 +183,9 @@ function runInbox(sid, opts) {
       const shown = new Set();
       const after = [];
       const drained = o.notices === false ? new Set() : takeNotices(pm, seen, lines);
-      takeOwn(id, seen, shown, lines, after);
-      takeUnassigned(id, seen, shown, lines, left, after, forge, sp);
+      const fit = o.fullSummary ? (e) => e : summaryShortener();
+      takeOwn(id, seen, shown, lines, after, fit);
+      takeUnassigned(id, seen, shown, lines, left, after, forge, sp, fit);
       const assigned = pm.archived_at ? [] : (Array.isArray(pm.issues) ? pm.issues : []).map((i) => `${C.S.resolveRepo(i, C.homeRepo())}#${i.number}`);
       const meta = forge && left() > 0 && (C.isObj(pm.meta_children) || assigned.length > 0)
         ? checkMeta(C.isObj(pm.meta_children) ? pm.meta_children : {}, assigned, shown, lines, deadlineAt, sp) : null;
@@ -178,7 +218,7 @@ function inbox(argv) {
   const st = C.io.readRawState(sid);
   if (!C.S.hasPmMark(st)) C.fail(1, `session ${sid} is not a PM session`, ["REASON=no-pm-state"]);
   const budgetMs = o["budget-ms"] && /^[1-9][0-9]*$/.test(o["budget-ms"]) ? Number(o["budget-ms"]) : DEFAULT_BUDGET_MS;
-  const text = runInbox(sid, { budgetMs });
+  const text = runInbox(sid, { budgetMs, fullSummary: true });
   return text ? text.split("\n") : [];
 }
 

@@ -1,6 +1,7 @@
 "use strict";
 // The title a session takes over from its session-upstream (#3326), for `resume-session-detect --from`: the skill has
-// the model set it with renameSession. Reads both sessions' title records and transcripts; writes nothing.
+// the model set it with the app's rename tool, or the hook gives it (./rename-means.js).
+// Reads both sessions' title records and transcripts; writes nothing.
 
 const path = require("path");
 const SN = require("../lib/session-name");
@@ -8,6 +9,8 @@ const TJ = require("./title-judge");
 const { targetFor } = require("./target");
 const { recordSid, readRecord, readOwn } = require("./record");
 const { stripWait, decorateWait, moveSid } = require("./wait-name");
+const { meansOf, byRecord, callOf } = require("./rename-means");
+const { readPending, bindRun } = require("./pending-name");
 
 const NO_NAME = { last_emitted: null };
 
@@ -20,6 +23,7 @@ function opened(sid, cwd) {
   const recSid = state ? recordSid(sid, state) : sid;
   const rec = recSid ? readRecord(recSid) : { v: 1, last_emitted: null, titles: {}, failures: {} };
   const own = readOwn(sid);
+  bindRun(own, seen, readPending(sid));
   return { sid, state, own, rec, seen, copied: TJ.settleCopy(own, seen, sid, file), cwd };
 }
 
@@ -30,16 +34,6 @@ function judgedTitle(s, candidate) {
     return repo ? SN.composeSessionName({ kind: "none", repo, sessionId: s.sid }) : null;
   };
   return TJ.judge({ ...s, prevLast: () => (prev ? readOwn(prev) : NO_NAME), noneName }, candidate);
-}
-
-// isReplaced(s) -> whether the title seen is only the one the hook replaced last (own.replaced), its new name not being
-// in the transcript yet: nothing named the session since (the turns tell a title set away and back), and it is no
-// display of a user's name.
-function isReplaced({ own, seen }) {
-  if (!own.replaced || own.replaced !== seen.title || (own.user_base && own.user_base.shown === seen.title)) return false;
-  if (!Number.isInteger(own.replaced_turns) || own.replaced_turns !== seen.renames.turns) return false;
-  const later = (r) => r.at > (own.emitted_at || 0);
-  return !seen.renames.done.some(later) && !(seen.renames.typed && later(seen.renames.typed));
 }
 
 const isPm = (target) => target.kind === "pm" || target.kind === "retired";
@@ -64,34 +58,36 @@ function pmName(s, target, hookTitle) {
   return unresolved(home) ? null : T.candidateFor(target, s.rec, d, s.cwd, Date.now(), s.sid, null, home);
 }
 
-// pick(up, here, target) -> {name, is_asked_for}: the session-upstream's user name, this PM session's own name, or the
+// pick(up, here, target) -> {name, asked}: the session-upstream's user name, this PM session's own name, or the
 // hook-side title of a session-upstream that is no PM; null for none.
 function pick(up, here, target) {
   const title = judgedTitle(up, null);
-  if (title.kind === "user") return { name: title.base, is_asked_for: true };
+  if (title.kind === "user") return { name: title.base, asked: true };
   const hooked = title.kind === "hook" ? title : null;
   if (isPm(target)) {
     const name = pmName(here, target, hooked);
-    return name ? { name, is_asked_for: false } : null;
+    return name ? { name, asked: false } : null;
   }
   if (!hooked || require("../pm-session/schema").hasPmMark(up.state)) return null;
-  return { name: hooked.title, is_asked_for: false };
+  return { name: hooked.title, asked: false };
 }
 
-// renameFor({downstreamSid, upstreamSid, view}) -> {name, is_asked_for} for renameSession, or null: this session cannot
-// rename, already has a user's name, or its inheritance (view.inherit_result) was tried and failed.
+// renameFor({downstreamSid, upstreamSid, view}) -> {name, asked, record, call}, or null: this session cannot carry a
+// name over, already has a user's name, or its inheritance (view.inherit_result) was tried and failed. record: whether
+// the name must be recorded for the hook (./pending-name.js) first; call: the tool call {tool, input}, null without one.
 function renameFor({ downstreamSid, upstreamSid, view }) {
-  if (!require("./rename-capable").canRename(downstreamSid)) return null;
+  const means = meansOf(downstreamSid);
+  if (!means) return null;
   const failed = view.inherit_result && view.inherit_result.attempted && view.inherit_result.ok !== true;
   if (failed) return null;
   const { toWindowsPath } = require("../lib/branch-diff");
   const here = opened(downstreamSid, path.resolve(toWindowsPath(process.cwd())));
   const target = targetFor(downstreamSid, here.state, "", here.rec);
-  if (!isReplaced(here) && judgedTitle(here, pmName(here, target, null)).kind === "user") return null;
+  if (!TJ.isReplaced(here) && judgedTitle(here, pmName(here, target, null)).kind === "user") return null;
   const picked = pick(opened(upstreamSid, null), here, target);
   if (!picked) return null;
   let name = moveSid(stripWait(SN.oneLine(picked.name)), upstreamSid, downstreamSid);
-  if (picked.is_asked_for) name = userHead(name, target);
+  if (picked.asked) name = userHead(name, target);
   else if (!isPm(target)) name = SN.stripHead(name);
   const wait = here.state && here.state.session_wait;
   if (!isPm(target) && wait && Array.isArray(wait.refs) && wait.refs.length > 0) {
@@ -100,7 +96,9 @@ function renameFor({ downstreamSid, upstreamSid, view }) {
     name = decorateWait(name, wait.refs, home);
   }
   name = SN.fitName(name);
-  return name ? { name, is_asked_for: picked.is_asked_for } : null;
+  if (!name) return null;
+  const { asked } = picked;
+  return { name, asked, record: byRecord(means), call: means.kind === "tool" ? callOf(means, name, asked) : null };
 }
 
 module.exports = { renameFor };

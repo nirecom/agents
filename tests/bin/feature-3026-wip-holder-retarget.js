@@ -1,6 +1,6 @@
 "use strict";
 // Tests: bin/lib/resume-session/wip-holder-retarget.js, bin/resume-session-detect
-// Tags: TL2, scope:issue-specific, issue-3026, resume-session, wip-state
+// Tags: TL2, scope:issue-specific, issue-3026, resume-session, wip-state, issue-3396, session-title
 // #3026 decision 12: `resume-session-detect --from <up>` moves the WIP holder of each closes issue of the downstream
 // from any old id of the chain (the --from id, the upstream's previous_session_ids, its first_session_id) to the
 // downstream id. Assumed API: retargetWipHolders({downstreamSid, upstreamSid, cwd, deps: {runWipState(args, {cwd,
@@ -224,4 +224,19 @@ for (const row of QUIET_ROWS) {
     assert.ok(!`${r.out}${r.err}`.includes("/resume-session --from"), `no retype note: ${r.out}${r.err}`);
   });
 }
+caseEnd();
+
+const renameCall = require("./feature-3026-wip-holder-retarget/rename-call");
+after(renameCall.cleanup);
+
+caseBegin("resume-from-title-by-host", "bin/resume-session-detect");
+renameCall.means();
+caseEnd();
+
+caseBegin("resume-from-title-once", "bin/resume-session-detect");
+renameCall.once();
+caseEnd();
+
+caseBegin("resume-from-title-record-failures", "bin/resume-session-detect");
+renameCall.failures();
 caseEnd();

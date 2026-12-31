@@ -29,10 +29,12 @@ function readSince(input, since) {
   return TR.readTurnTail({ input, reachedBy: (e) => timeOf(e) <= Date.parse(since) });
 }
 
+const undecidable = (reason) => ({ status: "undecidable", reason });
+
 function judge(sid, kind, entry, input) {
-  if (entry.shown_at) return "shown";
+  if (entry.shown_at) return { status: "shown" };
   const from = input || cliInput(sid);
-  if (!from) return "undecidable";
+  if (!from) return undecidable("no-input");
   const tail = readSince(from, entry.registered_at);
   if (isShownIn(entry.body, tail.entries, entry.registered_at)) {
     try {
@@ -40,21 +42,26 @@ function judge(sid, kind, entry, input) {
     } catch (e) {
       process.stderr.write(`verbatim-display: shown_at not recorded for ${kind}: ${e.message}\n`);
     }
-    return "shown";
+    return { status: "shown" };
   }
-  return tail.undecidable || tail.entries.length === 0 ? "undecidable" : "unshown";
+  if (tail.entries.length === 0) return undecidable("transcript-unreadable");
+  if (tail.undecidable) return undecidable(tail.complete === false ? "transcript-incomplete" : "transcript-not-flushed");
+  return { status: "unshown" };
 }
 
-// queryDisplay(sid, kind, {input}) -> {status, entry, body, entries}. input is a hook's stdin object; entry and body
-// are the latest registration of the cycle, entries all of them.
+// queryDisplay(sid, kind, {input}) -> {status, entry, body, entries, reason?}. input is a hook's stdin object; entry and
+// body are the latest registration of the cycle, entries all of them; reason says why the status could not be judged.
 function queryDisplay(sid, kind, { input } = {}) {
   const reg = REG.readRegistry(sid, kind);
-  if (reg.state !== "ok") return { status: reg.state, entry: null, body: null, entries: [] };
+  if (reg.state !== "ok") {
+    const none = { status: reg.state, entry: null, body: null, entries: [] };
+    return reg.state === "unreadable" ? { ...none, reason: "registry-unreadable" } : none;
+  }
   const start = cycleStart(sid);
   const entries = reg.entries.filter((e) => Date.parse(e.registered_at) >= start);
   const entry = entries[entries.length - 1];
   if (!entry) return { status: "none", entry: null, body: null, entries };
-  return { status: judge(sid, kind, entry, input), entry, body: entry.body, entries };
+  return { ...judge(sid, kind, entry, input), entry, body: entry.body, entries };
 }
 
 module.exports = { queryDisplay, cycleStart, cliInput, readSince };

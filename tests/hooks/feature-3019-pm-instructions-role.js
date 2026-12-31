@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/lib/pm-instructions/role.js, hooks/lib/pm-instructions.js, hooks/session-start.js, hooks/session-start-followup.js, hooks/post-compact.js
-// Tags: TL2, scope:issue-specific, hooks, pm-session, pm-instructions, session-start, post-compact, fail-open, issue-3205
+// Tags: TL2, scope:issue-specific, hooks, pm-session, pm-instructions, session-start, post-compact, fail-open, issue-3205, issue-2944
 // #3019: the role the PM supervisor duties are injected by — a PM from its PM state, a workflow session from the PM
 // states that own its issue (#3205), a meta-routed child, a slow forge inside the hook budget, peer messages ignored.
 // Split for time (#3056 p3) from ./feature-3019-pm-instructions.js, which keeps the contract / render / CLI cases;
@@ -17,6 +17,7 @@ const { after } = require("node:test");
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const { makeShared } = require("./feature-3019-pm-instructions/world");
 const R = require("./feature-3019-pm-instructions/role-cases");
+const watchHint = require("./feature-3019-pm-instructions/watch-hint-cases");
 
 const restore = isolate();
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "pm-instr-3019-role-"));
@@ -54,4 +55,8 @@ caseEnd();
 
 caseBegin("role-ignores-peer-msg", "hooks/lib/pm-instructions/role.js");
 R.peerOnly(S);
+caseEnd();
+
+caseBegin("session-start-with-watch-hint", "hooks/session-start-followup.js");
+watchHint.sessionStart(S);
 caseEnd();

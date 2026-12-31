@@ -17,8 +17,12 @@ IFS= read -r -d '' ACT_TABLE <<'TABLE' || true
 completed with a parent update|-|-|do_completed 10 R yes 77|note|>G\+C\+H\+J\+K\+|0;done;K wip-clear;closed=1 skipped=0 partial=0
 completed without a parent update|-|-|do_completed 10 R no|note|>C\+H\+J\+K\+|0;done;K wip-clear;closed=1 skipped=0 partial=0
 completed leaves the parent alone by default|-|-|do_completed 10 R|note|>C\+H\+J\+K\+|0;done;K wip-clear;closed=1 skipped=0 partial=0
-migrated|-|-|do_not_planned 10 migrated 44 R|note|>C\+N\+|0;done;close-not-planned;closed=1 skipped=0 partial=0
-cancelled|-|-|do_not_planned 10 cancelled - R|note|>C\+N\+|0;done;close-not-planned;closed=1 skipped=0 partial=0
+migrated|-|-|do_not_planned 10 migrated 44 R|note|>C\+ECX\+|0;done;close-not-planned;closed=1 skipped=0 partial=0
+cancelled|-|-|do_not_planned 10 cancelled - R|note|>C\+ECX\+|0;done;close-not-planned;closed=1 skipped=0 partial=0
+a meta target is refused|-|-|do_not_planned 10 migrated 46 R|note||1;refused;;closed=0 skipped=1 partial=0
+a closed target is refused|-|-|do_not_planned 10 migrated 45 R|note||1;refused;;closed=0 skipped=1 partial=0
+a closed source is refused|-|-|do_not_planned 45 cancelled - R|note||1;refused;;closed=0 skipped=1 partial=0
+an action after a refusal|-|-|act_after_refusal R|note|>C\+|0;done;rationale comment;closed=0 skipped=1 partial=0
 scope-reduce|-|-|do_scope_reduce 10 R|note|>C\+|0;done;rationale comment;closed=0 skipped=0 partial=0
 rewrite-paths|-|-|do_rewrite_paths 10 TITLE BODY|title|>E\+|0;done;gh issue edit;closed=0 skipped=0 partial=0
 completed stops when write-start is refused|-|refuse-start|do_completed 10 R yes 77|note|>|1;prewrite-failed;;closed=0 skipped=1 partial=0
@@ -39,7 +43,9 @@ the close fails|close-completed|-|do_completed 10 R yes 77|note|>G\+C\+H|1;write
 the sentinel fails|post-close-sentinels|-|do_completed 10 R yes 77|note|>G\+C\+H\+J|1;write-failed;H close-completed;closed=0 skipped=0 partial=1
 only the WIP clear fails|wip-state|-|do_completed 10 R no|note|>C\+H\+J\+K|0;done;J post-close-sentinels;closed=1 skipped=0 partial=0
 the not-planned comment is the first write and fails|issue comment|-|do_not_planned 10 cancelled - R|note|>C|1;write-failed;;closed=0 skipped=0 partial=0
-the not-planned close fails|close-not-planned|-|do_not_planned 10 cancelled - R|note|>C\+N|1;write-failed;rationale comment;closed=0 skipped=0 partial=1
+the not-planned label fails|issue edit|-|do_not_planned 10 migrated 44 R|note|>C\+E|1;write-failed;rationale comment;closed=0 skipped=0 partial=1
+the not-planned close fails|issue close|-|do_not_planned 10 cancelled - R|note|>C\+ECX|1;write-failed;rationale comment;closed=0 skipped=0 partial=1
+the not-planned label is the first write and fails|issue edit|-|do_not_planned 10 cancelled - -|note|>E|1;write-failed;;closed=0 skipped=0 partial=0
 the scope-reduce comment fails|issue comment|-|do_scope_reduce 10 R|note|>C|1;write-failed;;closed=0 skipped=0 partial=0
 the edit fails|issue edit|-|do_rewrite_paths 10 TITLE BODY|title|>E|1;write-failed;;closed=0 skipped=0 partial=0
 a migrated target that is not a number|-|-|do_not_planned 10 migrated --web R|note||1;[a-z-]+;;closed=0 skipped=1 partial=0
@@ -48,16 +54,34 @@ a parent update whose approved parent is a dash|-|-|do_completed 10 R yes -|note
 a parent update whose approved parent is not a bare number|-|-|do_completed 10 R yes 77x|note||1;refused;;closed=0 skipped=1 partial=0
 a dry run of completed|-|dry-run|do_completed 10 R yes 77|note||0;[^;]*;[^;]*;closed=0 skipped=0 partial=0
 a dry run of not-planned|-|dry-run|do_not_planned 10 cancelled - R|note||0;[^;]*;[^;]*;closed=0 skipped=0 partial=0
+a dry run with a meta target|-|dry-run|do_not_planned 10 migrated 46 R|note||0;[^;]*;[^;]*;closed=0 skipped=0 partial=0
 TABLE
+
+# Two actions in one process, as in close-batch.sh; the refusal of the first is kept in $D/first.
+act_after_refusal() {
+  do_not_planned 10 migrated 46 "$1"
+  printf '%s' "${ACTION_REFUSAL:-}" >"$D/first"
+  do_scope_reduce 10 "$1"
+}
 
 # row_dir <row name> — sets D to the directory of that row's run.
 row_dir() { D="$ACT/rows/${1// /-}"; }
 
 act_fixture() {
-  local h name rest dirs=()
-  while IFS='|' read -r name rest; do row_dir "$name"; dirs+=("$D/issues/10/comments"); done <<<"${ACT_TABLE%$'\n'}"
+  local h name rest n state labels dirs=()
+  while IFS='|' read -r name rest; do row_dir "$name"; dirs+=("$D"); done <<<"${ACT_TABLE%$'\n'}"
   mkdir -p "$ACT/helpers" "${dirs[@]}"
-  for h in parent-body-update close-completed post-close-sentinels close-not-planned wip-state; do
+  # Every row gets a copy: 10 is the issue acted on, 44 a normal target, 45 closed, 46 a meta issue.
+  while read -r n state labels; do
+    mkdir -p "$ACT/issues/$n/comments"
+    printf 'a title' >"$ACT/issues/$n/title"; printf 'a body' >"$ACT/issues/$n/body"
+    printf '%s' "$state" >"$ACT/issues/$n/state"; printf '%s' "$labels" >"$ACT/issues/$n/labels"
+    printf '2025-01-10T00:00:00.000Z' >"$ACT/issues/$n/created"
+    : >"$ACT/issues/$n/parent"; : >"$ACT/issues/$n/children"
+  done <<<$'10 OPEN\n44 OPEN\n45 CLOSED\n46 OPEN meta'
+  # The libraries beside the helpers are the real ones; only the helper scripts record.
+  cp -R "$SHADOW/bin/github-issues/lib" "$ACT/helpers/lib"
+  for h in parent-body-update close-completed post-close-sentinels wip-state; do
     cat >"$ACT/helpers/$h.sh" <<STUB
 #!/usr/bin/env bash
 printf 'helper $h %s [GH_REPO=%s]\n' "\$*" "\${GH_REPO:-}" >>"\$F2708_SCN/writes.log"
@@ -94,12 +118,13 @@ run_row() {
   export F2708_SCN="$D"
   : >"$D/writes.log"; : >"$D/fail"
   [ "$failing" = - ] || printf '%s\n' "$failing" >"$D/fail"
-  printf 'a title' >"$D/issues/10/title"; printf 'a body' >"$D/issues/10/body"
+  cp -R "$ACT/issues" "$D/"
   [ "$setting" != owner-block ] || export F2940_GH_SPEC="$ACT/blocked-spec.json"
   # shellcheck disable=SC2034  # read by the sourced file
   [ "$setting" != dry-run ] || DRY_RUN=1
   "${words[@]}" || rc=$?
   printf '%s|%s|%s|closed=%s skipped=%s partial=%s\n' "$rc" "$ACTION_OUTCOME" "$ACTION_LAST_STEP" "$CLOSED" "$SKIPPED" "$PARTIAL" >"$D/result"
+  printf '%s' "${ACTION_REFUSAL:-}" >"$D/refusal"
 }
 
 # act_rows — sources close-actions.sh once, then runs every row in its own subshell, eight at a time.
@@ -125,7 +150,7 @@ act_rows() (
   wait
 )
 
-# act_sequence — sets SEQ to D's log as one line: G C H J K N E for the writes, > for write-start,
+# act_sequence — sets SEQ to D's log as one line: G C H J K E X for the writes, > for write-start,
 # + for a recorded step.
 act_sequence() {
   local line
@@ -139,7 +164,7 @@ act_sequence() {
       "helper close-completed "*) SEQ+=H ;;
       "helper post-close-sentinels "*) SEQ+=J ;;
       "helper wip-state "*) SEQ+=K ;;
-      "helper close-not-planned "*) SEQ+=N ;;
+      "gh issue close "*) SEQ+=X ;;
       "gh issue comment "*) SEQ+=C ;;
       "gh issue edit "*) SEQ+=E ;;
       *) SEQ+="[$line]" ;;
@@ -180,8 +205,28 @@ act_has "the parent helper gets the repo, the child and the approved parent" "$r
 act_has "the sentinel helper gets the number only" "$row" writes.log "^helper post-close-sentinels 10 \[GH_REPO=$SLUG\]"
 act_has "the recorded step names are the contract's" "$row" writes.log '^step J post-close-sentinels$'
 act_has "a completed close is reported" "$row" out '^CLOSED: issue=10 action=completed$'
-act_has "migrated names the target and passes no --repo" migrated writes.log "^helper close-not-planned --type migrated --into 44 10 \[GH_REPO=$SLUG\]"
+act_has "migrated sets its label" migrated writes.log '^gh issue edit 10 --add-label status:migrated$'
+act_has "migrated names the target" migrated writes.log '^gh issue comment 10 --body Closing as migrated .*#44\.$'
+act_has "migrated closes as not planned" migrated writes.log '^gh issue close 10 --reason not planned$'
+act_has "cancelled sets its label" cancelled writes.log '^gh issue edit 10 --add-label status:cancelled$'
 act_has "a migrated close is reported" migrated out '^CLOSED: issue=10 action=migrated$'
+# What the settled record will say about each refusal; empty leaves the reason to the caller.
+while IFS='|' read -r row file want; do
+  row_dir "$row"
+  check_eq "ACTION_REFUSAL ($file): $row" "[$want]" "[$(cat "$D/$file" 2>&1)]"
+done <<'TABLE'
+a meta target is refused|refusal|migrated-target
+a closed target is refused|refusal|precondition
+a closed source is refused|refusal|precondition
+not-planned refuses a user block|refusal|
+an action after a refusal|first|migrated-target
+an action after a refusal|refusal|
+TABLE
+act_has "the refusal line names the meta target" "a meta target is refused" err '^SKIP: issue=10 .*#46'
+row_dir "a meta target is refused"
+ok "gh was asked about the target (control)" grep -q 46 "$D/gh-calls.log"
+row_dir "a dry run with a meta target"
+ok "a dry run asks gh nothing" test ! -s "$D/gh-calls.log"
 # A refusal over the parent number would leave the same result as one by the guards.
 for row in "completed refuses a user block before the parent is touched" "completed refuses a scanned word before the parent is touched"; do
   act_has "the guards are what refused: $row" "$row" err '^SKIP: issue=10 text refused by '

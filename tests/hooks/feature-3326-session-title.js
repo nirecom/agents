@@ -1,5 +1,5 @@
-// Tests: hooks/user-prompt-submit-issue-title/title.js, hooks/user-prompt-submit-issue-title/title-judge.js, hooks/user-prompt-submit-issue-title/title-check.js, hooks/user-prompt-submit-issue-title/publish-name.js, hooks/user-prompt-submit-issue-title/rename-log.js, hooks/user-prompt-submit-issue-title/custom-title.js, hooks/user-prompt-submit-issue-title/record.js, hooks/user-prompt-submit-issue-title/wait-name.js, hooks/user-prompt-submit-issue-title/user-name.js, hooks/user-prompt-submit-issue-title/pm-candidate.js, hooks/user-prompt-submit-issue-title/rename-capable.js, hooks/user-prompt-submit-issue-title/rename-note.js, hooks/lib/session-name.js, hooks/lib/claude-sessions.js, hooks/lib/output-sanitize.js, bin/session-name
-// Tags: TL2, scope:issue-specific, issue-3326, session-title, session-name, user-prompt-submit, pm-session, session-wait
+// Tests: hooks/user-prompt-submit-issue-title/title.js, hooks/user-prompt-submit-issue-title/title-judge.js, hooks/user-prompt-submit-issue-title/title-check.js, hooks/user-prompt-submit-issue-title/publish-name.js, hooks/user-prompt-submit-issue-title/rename-log.js, hooks/user-prompt-submit-issue-title/custom-title.js, hooks/user-prompt-submit-issue-title/record.js, hooks/user-prompt-submit-issue-title/wait-name.js, hooks/user-prompt-submit-issue-title/user-name.js, hooks/user-prompt-submit-issue-title/pm-candidate.js, hooks/user-prompt-submit-issue-title/rename-means.js, hooks/user-prompt-submit-issue-title/rename-note.js, hooks/lib/session-name.js, hooks/lib/claude-sessions.js, hooks/lib/output-sanitize.js, bin/session-name
+// Tags: TL2, scope:issue-specific, issue-3326, issue-3396, session-title, session-name, user-prompt-submit, pm-session, session-wait
 // #3326: whose the current session title is (hook, LLM or user), what the hook names the session, and the note that asks
 // the LLM to run renameSession. Asserted on respond()'s {title, context}, the record files and one hook process.
 // Dispatch only; the parts live in feature-3326-session-title/. The env pins are in its world.js.
@@ -35,6 +35,8 @@ const review = require("./feature-3326-session-title/review-cases.js");
 const decorate = require("./feature-3326-session-title/decorate-cases.js");
 const entry = require("./feature-3326-session-title/entry-cases.js");
 const body = require("./feature-3326-session-title/body-cases.js");
+const means = require("./feature-3326-session-title/means-cases.js");
+const spawnNames = require("./feature-3326-session-title/spawn-name-cases.js");
 
 caseBegin("title-judge-order", "hooks/user-prompt-submit-issue-title/title-judge.js");
 judge.order(W);
@@ -76,7 +78,7 @@ caseBegin("title-launch-name", "hooks/user-prompt-submit-issue-title/title.js");
 start.launchName(W);
 caseEnd();
 
-caseBegin("title-rename-capable", "hooks/user-prompt-submit-issue-title/rename-capable.js");
+caseBegin("title-rename-capable", "hooks/user-prompt-submit-issue-title/rename-means.js");
 note.capable(W);
 caseEnd();
 
@@ -151,4 +153,20 @@ caseEnd();
 
 caseBegin("title-pm-name-body", "hooks/user-prompt-submit-issue-title/pm-candidate.js");
 body.body(W);
+caseEnd();
+
+caseBegin("title-note-by-record-command", "hooks/user-prompt-submit-issue-title/rename-note.js");
+means.notes(W);
+caseEnd();
+
+caseBegin("title-resume-deferral-every-means", "hooks/user-prompt-submit-issue-title/title.js");
+means.deferral(W);
+caseEnd();
+
+caseBegin("title-origin-of-a-blind-tool-run", "hooks/user-prompt-submit-issue-title/title-judge.js");
+means.origins(W);
+caseEnd();
+
+caseBegin("title-spawn-launch-name", "hooks/user-prompt-submit-issue-title/title-judge.js");
+spawnNames.spawnName(W);
 caseEnd();

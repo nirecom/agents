@@ -32,7 +32,7 @@ const CONTRACT = [
 ];
 const TIMING_KEYS = ["session-start", "issue-start", "before-companions", "before-plan-confirm", "before-user-verification", "after-final-report"];
 // #3144 replaced the [interim: #2991] lines with the Review request mechanism; #3056 rewrote its lines per repo.
-const INTERIM_ISSUES = [2943, 2944, 3057, 3118];
+const INTERIM_ISSUES = [2943, 3057, 3118];
 const mark = (c) => `BODY-${c.recipient}-${c.timing}`;
 const byKey = (recipient, timing) => CONTRACT.find((c) => c.recipient === recipient && c.timing === timing);
 // The session-start bundles: pm -> its one section; workflow -> issue-start only (#3144: the two review

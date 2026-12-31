@@ -728,3 +728,15 @@ Changes: The nightly test debt audit no longer passes `.env` settings to the tes
 ### FEATURE: PR #3393 (2026-12-31)
 Background: feat(#3380): start workflow and PM sessions from the CLI with wf-spawn and pm-spawn
 Changes: #3380: Start a workflow or PM session in the background with `wf-spawn 12` or `pm-spawn ops 12` in a terminal, or `/wf-spawn` and `/pm-spawn` inside a session.;#3380: Set the model and effort of these sessions in `.env` with `WORKFLOW_SESSION_MODEL`, `WORKFLOW_SESSION_EFFORT`, `PM_SESSION_MODEL` and `PM_SESSION_EFFORT`.;#3380: Re-run the installer to get the new commands. See `docs/session-spawn.md`.
+
+### FEATURE: PR #3397 (2026-12-31)
+Background: fix(#2960): offer flat in /migrate-tests and rank layouts by fit
+Changes: #2960: `/migrate-tests` now also offers the `flat` layout when tests sit directly under `tests/`, recommends the layout that leaves the fewest tests unplaced, and shows the unplaced tests for each choice. Folders that hold only the parts of a test suite are no longer proposed as categories.
+
+### FEATURE: PR #3400 (2026-12-31)
+Background: feat(#3396): name sessions from the first request outside VS Code
+Changes: Sessions in Claude Desktop and in a terminal are now named after a summary of your first request, as in VS Code; in a terminal the name appears one prompt later.;A session started by `wf-spawn` or `pm-spawn` is renamed once work begins: find it by the issue number or PM name.
+
+### FEATURE: PR #3395 (2026-12-31)
+Background: feat(#2944, #3290): PM dashboard, session watch and migration target ...
+Changes: A PM session can show a dashboard of its issues: one table per wave with the live status of each issue.;A PM session is told when one of its workflow sessions has had no activity for an hour, or when the issues a session waits on are closed.;A PM session now also hears about a merged PR whose issue stays open, and can check which PR delivered an issue and which tasks are left.;`/issue-close-migrated` and `/sweep-issues` refuse to move ordinary work into a meta issue and list the open sub-issues to choose from.;A defect that was hit again can be reported on its existing issue and counted, instead of being filed twice.

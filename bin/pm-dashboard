@@ -1,0 +1,40 @@
+#!/usr/bin/env node
+"use strict";
+// bin/pm-dashboard — the calling PM session's issue sequence as tables, registered for verbatim display (#2944).
+// Prints DISPLAY=registered | DISPLAY=not-registered REASON=<why>, one instruction line, and the text between
+// DASHBOARD_BEGIN and DASHBOARD_END. Read-only on the forge and the board.
+// Exit: 0 printed, 1 DASHBOARD=none REASON=no-pm-state|no-sequence|sequence-unreadable, 2 usage, 3 failed (stderr).
+
+const { readSequence, readIssues } = require("./lib/pm-dashboard/read");
+const { renderDashboard } = require("./lib/pm-dashboard/render");
+const { registerDashboard } = require("./lib/pm-dashboard/register");
+const { resolveOwnerRepoFromOrigin } = require("./lib/forge-issue-links");
+const { resolveConvLang } = require("../hooks/lib/conv-lang");
+
+const INSTRUCTION = "Print the text between DASHBOARD_BEGIN and DASHBOARD_END exactly as it is, alone, as the last message of "
+  + "this turn, without the two marker lines; open no confirmation dialog after it in this turn.";
+
+async function main(argv) {
+  if (argv.length > 0) {
+    process.stderr.write("usage: pm-dashboard (takes no argument; run it in the PM session)\n");
+    return 2;
+  }
+  const seq = readSequence();
+  if (seq.reason) {
+    process.stdout.write(`DASHBOARD=none REASON=${seq.reason}\n`);
+    return 1;
+  }
+  const origin = resolveOwnerRepoFromOrigin();
+  const homeRepo = origin.ok ? origin.ownerRepo : "";
+  const lang = resolveConvLang();
+  const read = await readIssues(seq.tables, { homeRepo, lang });
+  const body = renderDashboard({ tables: seq.tables, homeRepo, lang, ...read });
+  const display = registerDashboard(seq.sid, body);
+  process.stdout.write([display, INSTRUCTION, "DASHBOARD_BEGIN", body, "DASHBOARD_END", ""].join("\n"));
+  return 0;
+}
+
+main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => {
+  process.stderr.write(`pm-dashboard: ${e.message}\n`);
+  process.exitCode = 3;
+});

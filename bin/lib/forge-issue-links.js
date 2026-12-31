@@ -49,9 +49,9 @@ function nodeFields(depth) {
   return depth < MAX_ANCESTOR_DEPTH ? `${own} parent{${nodeFields(depth + 1)}}` : `${own} parent{number}`;
 }
 
-// buildQuery(refs, fields?) -> {query, slots: [{key, path: [repoAlias, issueAlias]}]}; refs are validated
-// already; fields is the issue selection (default: the ancestor chain).
-function buildQuery(refs, fieldsArg) {
+// buildQuery(refs, fields?, node?) -> {query, slots: [{key, path: [repoAlias, nodeAlias]}]}; refs are validated
+// already; fields is the selection (default: the ancestor chain) on node ("issue" or "pullRequest").
+function buildQuery(refs, fieldsArg, node = "issue") {
   const byRepo = new Map();
   for (const r of refs) {
     if (!byRepo.has(r.repoKey)) byRepo.set(r.repoKey, { owner: r.owner, name: r.name, refs: [] });
@@ -64,7 +64,7 @@ function buildQuery(refs, fieldsArg) {
     const issues = g.refs.map((r) => {
       const ia = `i${k++}`;
       slots.push({ key: r.key, path: [`r${ri}`, ia] });
-      return `${ia}: issue(number: ${r.number}) { ${fields} }`;
+      return `${ia}: ${node}(number: ${r.number}) { ${fields} }`;
     });
     return `r${ri}: repository(owner: "${g.owner}", name: "${g.name}") { ${issues.join(" ")} }`;
   });
@@ -132,7 +132,7 @@ function classifyGraphqlResult(r, slots, readNode, tolerate) {
   return { ok: true, results };
 }
 
-// batchedGraphql(refs, {fields, readNode, keyOf?, tolerate?}, {deadlineAt?, timeoutMs?, minCallMs?, chunkSize?,
+// batchedGraphql(refs, {node?, fields, readNode, keyOf?, tolerate?}, {deadlineAt?, timeoutMs?, minCallMs?, chunkSize?,
 // spawnSync?}) -> {ok:true, results: {[key]: readNode(node, key) | {ok:false, reason}}} or a whole-call
 // {ok:false, reason: "gh_exec_failed"|"timeout"|"spawn-failed"|"budget-exhausted"|"parse_failed"}. key is
 // keyOf(repo, N) (default refKey). Refs go chunkSize (50) per gh call; one deadlineAt covers every call (less
@@ -158,7 +158,7 @@ function batchedGraphql(refs, spec, opts) {
     let timeoutMs = Number.isFinite(o.timeoutMs) ? o.timeoutMs : GH_TIMEOUT_MS;
     if (Number.isFinite(o.deadlineAt)) timeoutMs = Math.min(timeoutMs, o.deadlineAt - Date.now());
     if (timeoutMs <= 0 || timeoutMs < minCallMs) return { ok: false, reason: BUDGET_EXHAUSTED };
-    const { query, slots } = buildQuery(list.slice(i, i + chunk), spec.fields);
+    const { query, slots } = buildQuery(list.slice(i, i + chunk), spec.fields, spec.node);
     const [cmd, args, spawnOpts] = buildGhSpawn(["api", "graphql", "--input", "-"]);
     const r = spawn(cmd, args, Object.assign({}, spawnOpts, { input: JSON.stringify({ query }), timeout: timeoutMs }));
     const c = classifyGraphqlResult(r, slots, spec.readNode, spec.tolerate);

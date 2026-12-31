@@ -234,6 +234,8 @@
     {"file":"hooks/rtk-rewrite.js","allow":["AGENTS_MAIN_ROOT"],"forms":[],"reason":"matches the variable name inside command text"},
     {"file":"hooks/show-plan-link.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command the user runs, which names the tool of the agents main worktree"},
     {"file":"hooks/show-plan-link/scan-breadcrumb.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command the user runs, which names the tool of the agents main worktree"},
+    {"file":"hooks/user-prompt-submit-issue-title/rename-note.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command the model runs, which names the tool of the agents main worktree"},
+    {"file":"tests/hooks/feature-3326-session-title/note-text.js","allow":[],"forms":["agents-root-subpath"],"reason":"asserts the command line the title note asks the model to run, which names a tool of the agents main worktree"},
     {"file":"hooks/workflow-gate/code-size-gate.js","allow":["SCRIPT_CHECKOUT_ROOT"],"forms":["own-script-root-form"],"reason":"takes its checkout from the audited resolver instead of the standard form"},
     {"file":"hooks/workflow-gate/prompt-extraction-gate.js","allow":["SCRIPT_CHECKOUT_ROOT"],"forms":["own-script-root-form"],"reason":"takes its checkout from the audited resolver instead of the standard form"},
     {"file":"profile-snippet.ps1","allow":["AGENTS_MAIN_ROOT"],"forms":["set-agents-root"],"reason":"the shell profile is where the variable is exported"},
@@ -343,6 +345,10 @@
     {"file":"bin/lib/procedure-steps/worker-dispatch.js","allow":["TARGET_MAIN_ROOT"],"forms":[],"reason":"reads the target main root that bin/worker-dispatch-paths prints and names it in the lines it prints"},
     {"file":"skills/issue-create/scripts/issue-create-driver/route.js","allow":["AGENTS_MAIN_ROOT"],"forms":[],"reason":"writes the agents_main_root key of the survey worker's payload"},
     {"file":"skills/worktree-start/scripts/worktree-start-driver.js","allow":["TARGET_MAIN_ROOT"],"forms":[],"reason":"handles the main worktree of the repository it works on"},
+    {"file":"bin/lib/pm-watch/hint.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command a PM session runs, which names the tool of the agents main checkout"},
+    {"file":"bin/lib/pm-watch/run.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command a PM session runs, which names the tool of the agents main checkout"},
+    {"file":"tests/lib/pm-watch-fixture.js","allow":[],"forms":["agents-root-subpath"],"reason":"holds the command line the watch prints, which names a tool of the agents main checkout"},
+    {"file":"tests/hooks/feature-2944-dashboard-display.js","allow":[],"forms":["agents-root-subpath"],"reason":"feeds the Stop hook the command line the model runs, which names the tool of the agents main checkout"},
     {"file":"bin/github-issues/sync-labels.sh","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"copied from the agents repository: reaches the forge detector of the agents main worktree","repo":"dotfiles"}
   ]
 }

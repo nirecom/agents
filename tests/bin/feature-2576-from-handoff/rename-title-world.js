@@ -77,8 +77,8 @@ function upstream(titleOf, o = {}) {
   return u;
 }
 
-// downstream(o) -> this session: a state no step was recorded in, and its sessions entry. o: pm, entry (false: none),
-// stateless (no state file; its transcript is found by sid).
+// downstream(o) -> this session: a state no step was recorded in, and its sessions entry. o: pm, entry (false: none; an
+// object: its fields), stateless (no state file; its transcript is found by sid).
 function downstream(o = {}) {
   setup();
   const sid = crypto.randomUUID();
@@ -91,16 +91,16 @@ function downstream(o = {}) {
     });
   }
   if (o.entry !== false) {
-    fs.writeFileSync(path.join(CONFIG, "sessions", `${sid}.json`), JSON.stringify({ pid: 4242, sessionId: sid, name: "x", updatedAt: 1000, entrypoint: "claude-vscode" }));
+    fs.writeFileSync(path.join(CONFIG, "sessions", `${sid}.json`), JSON.stringify(Object.assign({ pid: 4242, sessionId: sid, name: "x", updatedAt: 1000, entrypoint: "claude-vscode" }, o.entry)));
   }
   return d;
 }
 
-// hook(d, prompt) -> the title hook's answer for one prompt of this session, without git or a tracker.
-function hook(d, prompt) {
+// hook(d, prompt, env) -> the title hook's answer for one prompt of this session, without git or a tracker.
+function hook(d, prompt, env) {
   const deps = { now: tick, fetchTitle: () => null, spawnSync: () => ({ status: 1, stdout: "", stderr: "" }) };
   const input = { session_id: d.sid, hook_event_name: "UserPromptSubmit", prompt, cwd: C.SCRATCH, transcript_path: d.tp, __origin: "https://github.com/o/r.git" };
-  return withEnv(CAPABLE, () => C.mod("hooks/user-prompt-submit-issue-title/title.js").respond(input, deps));
+  return withEnv(Object.assign({}, CAPABLE, env), () => C.mod("hooks/user-prompt-submit-issue-title/title.js").respond(input, deps));
 }
 
 // homeRepo() -> a repo in the scratch directory whose origin is o/r: from there, the CLI shows o/r#N as #N.
@@ -134,6 +134,9 @@ function from(u, d, o = {}) {
 // plain(d) -> the whole answer of `resume-session-detect` without arguments.
 const plain = (d) => spawn(d, []);
 
+// is(got, name, asked) — in VS Code, `rename` is the one tool call that gives the title (#3396).
+const is = (got, name, asked) => assert.deepStrictEqual(got, { tool: "mcp__claude-vscode__renameSession", input: { name, isAskedFor: asked } });
+
 const RESUME = PS.wrapped("resume-session", "--from x");
 
-module.exports = { C, SN: C.mod("hooks/lib/session-name.js"), upstream, downstream, located, pmValue, putOwn, homeRepo, hook, from, plain, recordsOf, RESUME, R };
+module.exports = { CAPABLE, tick, control, spawn, is, C, SN: C.mod("hooks/lib/session-name.js"), upstream, downstream, located, pmValue, putOwn, homeRepo, hook, from, plain, recordsOf, RESUME, R };

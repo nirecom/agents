@@ -39,7 +39,7 @@ function rowOf(line) {
 
 // scan(buf, base, log, shown) -> {anchor:{offset, hash, name}|null, end}: the last custom-title among buf's lines (buf
 // starts at file offset base) and where the read ends (the start of a half-written last line, else base + buf.length).
-// The renameSession rows go into log (./rename-log.js) unless it is null; shown is the custom-title before buf, or null.
+// The rename tool runs go into log (./rename-log.js) unless it is null; shown is the custom-title before buf, or null.
 function scan(buf, base, log, shown) {
   let anchor = null;
   let start = 0;
@@ -135,7 +135,7 @@ function latest(rec, transcriptPath, fsDeps, needLog) {
 
 const latestCustomTitleCached = (rec, transcriptPath, fsDeps) => latest(rec, transcriptPath, fsDeps, false);
 
-// readTitle(rec, transcriptPath, fsDeps) -> {title, renames}: latestCustomTitleCached and the renameSession log
+// readTitle(rec, transcriptPath, fsDeps) -> {title, renames}: latestCustomTitleCached and the log of rename tool runs
 // (#3326) of one read; the log stays in rec.manual.renames, and a cache without it is read again in full once.
 function readTitle(rec, transcriptPath, fsDeps) {
   const title = latest(rec, transcriptPath, fsDeps, true);

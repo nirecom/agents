@@ -85,4 +85,4 @@ function pmHolding(name, live) {
 const ownedByLive = (issueKey, live) => [...live.values()]
   .some((k) => standsAsWorkflow(k.kind) && ownerKeys(k.raw).some((key) => key.toLowerCase() === issueKey));
 
-module.exports = { sessionHolding, pmHolding, ownedByLive };
+module.exports = { standsAsWorkflow, sessionHolding, pmHolding, ownedByLive };

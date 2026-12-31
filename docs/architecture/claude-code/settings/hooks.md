@@ -314,11 +314,12 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   `additionalContext` at the top level or in `hookSpecificOutput`) is merged into the display guard's
   answer. A guard that crashes or times out never hides the other one.
 - `stop-verbatim-display-guard.js` (Stop, run by the entry above, #3382) — keeps a body a CLI registered
-  for display (`hooks/lib/verbatim-display/`: the Final Report, the session-close findings) from staying
-  in the tool result only:
+  for display (`hooks/lib/verbatim-display/`: the Final Report, the session-close findings, the PM
+  dashboard) from staying in the tool result only:
   - **Unshown body** — blocks once per turn and registration; the reason carries the body itself to print.
   - **Shown body** — records that the findings were surfaced, and asks once per registration to resume
     `/session-close` while its closing marks are open.
+  - **Undecidable body** — never blocks; writes the kind and the reason on one stderr line (#2944).
   - **Exits** — silent under `WORKFLOW_OFF`, for an aborted workflow (`hooks/lib/workflow-exits.js`, which
     also holds the exit text of every reason), and while a plan presentation awaits approval. When it
     already asked in this turn it lets the Stop pass with a `systemMessage` and a warning finding.
@@ -401,9 +402,9 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   (#299, #2668) built by `composeSessionName` from a typed `/workflow-init` whose arguments are issue tokens (`#N`, or a bare `N` when every word is one) or the intent's `## Issues`; format and
   ` sid-xxxxxxxx` suffix, 200-unit length and `#N` display: [cross-session-messaging.md §2](../../cross-session-messaging.md#2-session-name-format).
   Titles come from the forge tracker (`issueTitle`), cached in `<first_session_id>.control/issue-title.json` (a session
-  without workflow state uses its own control dir) with the home repo (kept while the git config's path, mtime and size match) and the title and `renameSession` calls of the transcript (re-read past a hashed anchor, #3026).
+  without workflow state uses its own control dir) with the home repo (kept while the git config's path, mtime and size match) and the title and rename tool calls of the transcript (re-read past a hashed anchor, #3026).
   A user's name stays; the session's own record, `<sid>.control/issue-title-own.json`, helps tell it from the hook's ([§2](../../cross-session-messaging.md#2-session-name-format)).
-  In an attended VS Code session (#3326) a new name also adds context asking the LLM to call `renameSession`: a summary of the request for a `none` name (once per session), the same name otherwise.
+  Where the session's app has a means (#3326, #3396), a new name also adds context that has the model carry it over: a summary of the request for a `none` name (once per session), the same name otherwise ([session-title.md](../../cross-session-messaging/session-title.md)).
   There, the `none` name waits a prompt when `/resume-session` is typed. Fail-open: errors never stop the prompt.
 - `user-prompt-submit-pm-spawn.js` (UserPromptSubmit, 10 s) — starts a background PM session when the user typed `/pm-spawn`, and passes the result to the model as `[pm-spawn]` context; prints nothing for any other prompt and never blocks one (#3380). See [../session-spawn.md](../session-spawn.md).
 - `pm-duties-slot.js <k>` (SessionStart, UserPromptSubmit; k = 1..3, one registration each) — prints part k of the

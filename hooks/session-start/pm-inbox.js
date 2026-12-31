@@ -7,6 +7,7 @@ const path = require("path");
 const io = require("../workflow-state/state-io");
 const S = require("../pm-session/schema");
 
+const BIN_LIB = path.join(__dirname, "..", "..", "bin", "lib");
 const LATER = "[pm-inbox] skipped at session start; it runs at the next PM command";
 
 // pmInboxLines(sid, budgetMs) -> the lines to add (a leading blank line included), or [].
@@ -16,13 +17,27 @@ function pmInboxLines(sid, budgetMs) {
   } catch (_) {
     return [];
   }
-  if (!(budgetMs > 0)) return ["", LATER];
+  const lines = watchHint(sid).concat(inboxLines(sid, budgetMs));
+  return lines.length > 0 ? [""].concat(lines) : [];
+}
+
+// watchHint(sid) -> the line that tells the PM to start its watch (#2944), or []; an inbox that fails leaves it.
+function watchHint(sid) {
   try {
-    const { runInbox } = require(path.join(__dirname, "..", "..", "bin", "lib", "pm-notify", "inbox"));
-    const text = runInbox(sid, { budgetMs, drift: true });
-    return text ? [""].concat(text.split("\n")) : [];
+    return require(path.join(BIN_LIB, "pm-watch", "hint")).watchLines(sid);
   } catch (_) {
-    return ["", LATER];
+    return [];
+  }
+}
+
+function inboxLines(sid, budgetMs) {
+  if (!(budgetMs > 0)) return [LATER];
+  try {
+    const { runInbox } = require(path.join(BIN_LIB, "pm-notify", "inbox"));
+    const text = runInbox(sid, { budgetMs, drift: true });
+    return text ? text.split("\n") : [];
+  } catch (_) {
+    return [LATER];
   }
 }
 
