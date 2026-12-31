@@ -254,11 +254,9 @@ foreach ($command in @(Read-CommandList $PathExposedList)) {
 
 # --- Terminal commands on the OS's node (.ps1 + .cmd + Git Bash launcher) ---
 # Command set: install/native-path-commands.txt. Each launcher hands its arguments on unchanged, keeps stdin and
-# returns the exit code. __argv: a plain parameter name would swallow any argument that is a prefix of it.
+# returns the exit code. No param block with [Parameter()]: PowerShell would then take -v or -Debug for itself.
 $nativePs1Template = @'
-param([Parameter(ValueFromRemainingArguments = $true)][string[]]$__argv)
-if ($null -eq $__argv) { $__argv = [string[]]@() }
-$json = ConvertTo-Json -Compress -InputObject $__argv
+$json = ConvertTo-Json -Compress -InputObject ([string[]]@($args))
 $global:LASTEXITCODE = 1
 & node '{TARGET}' --argv-b64 ([Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($json)))
 exit $LASTEXITCODE

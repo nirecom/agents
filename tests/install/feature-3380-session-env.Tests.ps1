@@ -243,7 +243,7 @@ process.exit(7);
             Where-Object { $_ -and $_ -notmatch '\\(System32|WindowsApps)\\' -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
 
         $script:QuotedArgs = '調査 & 報告', '^', '!', '/foo', "'", "it's"
-        $script:BareArgs = '007', '1.10', ':', '--local-llm'
+        $script:BareArgs = '007', '1.10', ':', '--local-llm', '-v', '-Debug', '-e'
         $script:NotForCmd = '%PATH%', '"', 'a "b" \'
 
         # Invoke-Launcher <shell> <name> — types the command in that shell; returns what bin/<name> got.
