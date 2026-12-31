@@ -16,6 +16,9 @@
     { "id": "issue-create.body-missing", "level": "high", "reason": "Approval: the bypass is the schema escape hatch." },
     { "id": "issue-create.confirm-gate", "level": "high", "reason": "Publication: the issue content is filed on GitHub." },
     { "id": "make-outline-plan.intent-select", "level": "high", "reason": "Intent: the user picks which intent the outline is built on." },
+    { "id": "make-outline-plan.research-cap", "level": "high", "reason": "Approval: more research beyond the cap, or the user's own answer or scope." },
+    { "id": "make-detail-plan.research-cap", "level": "high", "reason": "Approval: more research beyond the cap, or the user's own answer or scope." },
+    { "id": "make-detail-plan.malformed-cap", "level": "high", "reason": "Recovery: the planner sent a malformed research request twice." },
     { "id": "codex-review-loop.escalate", "level": "high", "reason": "Recovery: the review loop escalated." },
     { "id": "codex-review-loop.high-unresolved-accept", "level": "high", "reason": "Approval: accepting a remaining HIGH finding." },
     { "id": "codex-review-loop.high-reject", "level": "high", "reason": "Approval: rejecting a HIGH concern closes it without a fix." },
@@ -33,6 +36,9 @@
     { "id": "write-code.edit-plan-approve", "level": "high", "reason": "Approval: the pre-action gate before editing." },
     { "id": "update-docs.proposal-approve", "level": "high", "reason": "Approval: the pre-action gate before doc edits." },
     { "id": "write-tests.case-plan-approve", "level": "high", "reason": "Approval: the pre-action gate before writing tests." },
+    { "id": "write-tests.gate-high", "level": "high", "reason": "Approval: accepting a test gap the review-tests gate found." },
+    { "id": "write-tests.unsupported-language", "level": "high", "reason": "Approval: the options include leaving code without a test." },
+    { "id": "review-tests.unsupported-language", "level": "high", "reason": "Approval: the options include leaving code without a test." },
     { "id": "worktree-start.copy-complete", "level": "high", "reason": "Approval: the CONFIRM_WORKTREE gate." },
     { "id": "worktree-start.copy-partial", "level": "high", "reason": "Approval: whether to abort a partial copy." },
     { "id": "run-tests.calibrate", "level": "low", "steps": ["run_tests"], "reason": "Calibrate now or later." },
@@ -73,6 +79,8 @@
     { "id": "notes-promotion.final-list", "level": "high", "reason": "Publication: the user picks which findings are filed as GitHub issues." },
     { "id": "mid-workflow-findings.blocking-file", "level": "low", "steps": ["write_code", "run_tests"], "reason": "File a finding that blocks the work now or keep it for the final list; a Jev answer is never an approval, so the finding falls back to the final list." },
     { "id": "user-verified.tl4-single", "level": "high", "reason": "Approval: TL4 verification." },
-    { "id": "user-verified.tl4-multi", "level": "high", "reason": "Approval: TL4 verification." }
+    { "id": "user-verified.tl4-multi", "level": "high", "reason": "Approval: TL4 verification." },
+    { "id": "diverged-main.rewrite", "level": "high", "reason": "Destructive: rebases or resets the main worktree onto a rewritten remote." },
+    { "id": "diverged-main.old-commit", "level": "high", "reason": "Recovery: the commit of the remote before its history was rewritten is unknown." }
   ]
 }

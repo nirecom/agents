@@ -27,7 +27,7 @@ A top-level integer schema version, the same model as the workflow state file (`
 | `dir` | no (default `tests`) | One path segment: the tests root. |
 | `categorization` | yes | `flat`, `by-target` or `by-type`. |
 | `categories` | not allowed when flat; otherwise at least one | `{ "dir": <segment>, "covers": [<path>...] }`. `covers` is required for `by-target` and not allowed for `by-type`. |
-| `supportDirs` | no (default `[]`) | Path segments under `dir` that hold helpers, not tests (for example `lib`, `_archive`). |
+| `supportDirs` | no (default `[]`) | Path segments under `dir` that hold no test entrypoint: helpers (for example `lib`, `_archive`), or only the parts of a suite whose entrypoint `<name>.<ext>` sits beside its `<name>/` dir. |
 | `testHarness` | yes | `on` / `off`. When `off`, new test files are not required to load the language `helperLibrary`. |
 | `caseMarker` | yes | `on` / `off`. When `off`, the case marker gate and CLI skip the repo. |
 

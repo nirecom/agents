@@ -20,7 +20,7 @@ try {
 }
 
 # The WD-3 canonical dispatch form: bare argv, no redirect / pipe / env prefix.
-WD_COMMAND='node "/srv/checkout/agents/bin/worker-dispatch.js" test-runner "/srv/checkout/agents" "/srv/plans/sid-worker-test-runner.json"'
+WD_COMMAND='node "/srv/checkout/agents/bin/worker-dispatch.js" test-runner "/srv/checkout/agents" "/srv/state/sid.control/worker-test-runner.json"'
 
 run_quoted_arg_and_provenance_tests() {
     echo ""

@@ -18,7 +18,7 @@ bin/check-root-names/script-root-form.js	v.lang !== "sh" && v.lang !== "js" && v
 bin/check-root-names/script-root-form.js	checkNode(file, v, say);	picks the root-form parser for the source language of a scanned file; not a launch per test language
 bin/check-root-names/structural.js	view(file).lang === "js" && file.text.includes(c.token)	asks whether a payload-key reader is JavaScript source before parsing it; not a launch per test language
 bin/check-root-names/structural.js	v.lang !== "sh" && v.lang !== "js" && v.lang !== "ps"	limits the structural check to the source languages it can parse, for every tracked file; not test discovery
-bin/check-root-names/structural.js	JS_ENV_WRITE.test(line) || JS_ENV_KEY.test(line)	picks the env-handover pattern for the source language of a scanned file; not a launch per test language
+bin/check-root-names/structural.js	JS_ENV_WRITE.test(line) || literalKeys(v, i, SCR) > 0	picks the env-handover pattern for the source language of a scanned file; not a launch per test language
 bin/check-root-names/structural.js	if (v.lang === "js") {	applies the JavaScript-only parameter and carrier checks to a scanned source file; not a launch per test language
 tests/lib/root-decoy-build.js	if (ext === ".js" || ext === ".cjs") return "node";	maps a tracked file's extension to the stub body the decoy tree writes for it; every tracked file, not test discovery
 tests/lib/root-decoy-build.js	if (ext === ".sh" || ext === ".bash") return "bash";	maps a tracked file's extension to the stub body the decoy tree writes for it; every tracked file, not test discovery
@@ -42,3 +42,5 @@ tests/lib/tl3-launch-scan.js	const kindOf = (rel) => (rel.endsWith(".js") ? "js"
 bin/workflow/lib/test-diff-scope/profiles.js	const JS_KINDS = new Set([".js", ".cjs", ".mjs"]);	maps a traced file's extension to the dependency parser for its source syntax, for every file the trace reaches; not test discovery
 bin/workflow/lib/test-diff-scope/profiles.js	const BASH_KINDS = new Set([".sh", ".bash"]);	maps a traced file's extension to the dependency parser for its source syntax, for every file the trace reaches; not test discovery
 bin/workflow/lib/test-diff-scope/trace-deps.js	r = kind === "js" ? analyzeJs(text, rel) : analyzeBash(text, rel);	picks the dependency parser for the source syntax of a traced file; not a launch per test language
+bin/lib/procedure-steps/lib/render.js	if (/\.sh$/.test(rel)) return true;	picks the interpreter (bash or node) of a repository tool from its path; not test discovery
+bin/lib/procedure-steps/lib/render.js	if (/\.js$/.test(rel)) return false;	picks the interpreter (bash or node) of a repository tool from its path; not test discovery

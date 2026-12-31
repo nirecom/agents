@@ -7,7 +7,7 @@
 // exists, else removed only after CONTROL_RETENTION_DAYS (30) of mtime. Before #2804 a sidecar
 // (no created_at / events) was age 0 and removed by the next SessionStart of any session.
 // #3205: a `<sid>.json` whose raw parse is not session state shaped (`{}`) is kept, not judged by time.
-// TL3 gap: the real SessionStart call (hooks/session-start.js cleanupZombies(7)); the debris here is
+// TL3 gap: the real SessionStart call (hooks/session-start-followup.js cleanupZombies(7)); the debris here is
 // fabricated with fs + utimes. Mitigation: bin/check-verification-gate.sh category hook-registration.
 "use strict";
 

@@ -128,15 +128,14 @@ require_file() { # <id> <path>
 }
 
 # ---------------------------------------------------------------------------
-# 1. Each SKILL.md references its matching CONFIRM_* flag
+# 1. Each SKILL.md references its matching CONFIRM_* flag. make-detail-plan and
+#    worktree-start leave the flag to `next-step --gate` in their drivers (#3331).
 # ---------------------------------------------------------------------------
 # Ids carry `-` where the flag carries `_`: the id charset is ^[A-Za-z0-9-]+$ so a
 # ledger key can never be confused with the message text next to it.
 echo "=== SKILL.md flag references ==="
 declare -a SKILL_FLAG_PAIRS=(
     "$OUTLINE_SKILL|CONFIRM_OUTLINE"
-    "$DETAIL_SKILL|CONFIRM_DETAIL"
-    "$WORKTREE_SKILL|CONFIRM_WORKTREE"
     "$WRITE_CODE_SKILL|CONFIRM_CODE"
     "$UPDATE_DOCS_SKILL|CONFIRM_DOCS"
 )
@@ -169,34 +168,16 @@ for f in "$OUTLINE_SKILL" "$WORKTREE_SKILL" "$WRITE_CODE_SKILL" "$UPDATE_DOCS_SK
 done
 
 # ---------------------------------------------------------------------------
-# 3. make-outline-plan / make-detail-plan: required new content
+# 3. make-detail-plan: required new content
 # ---------------------------------------------------------------------------
-# `id|needle` pairs rather than a bare needle list: the id must survive editing,
-# reordering, or extending the needles, which an array-index-derived id would not.
-echo "=== make-outline-plan: required content ==="
-if require_file "REQFILE-make-outline-plan" "$OUTLINE_SKILL"; then
-    for entry in "C3-outline-round-n-approved|Round N: APPROVED" "C3-outline-debug-log|outline-debug.log"; do
-        id="${entry%%|*}"
-        needle="${entry#*|}"
-        if has_fixed "$needle" "$OUTLINE_SKILL"; then
-            pass "$id" "outline SKILL.md contains '$needle'"
-        else
-            fail "$id" "outline SKILL.md missing '$needle'"
-        fi
-    done
-fi
-
 echo "=== make-detail-plan: required content ==="
 if require_file "REQFILE-make-detail-plan" "$DETAIL_SKILL"; then
-    for entry in "C3-detail-round-n-approved|Round N: APPROVED" "C3-detail-debug-log|detail-debug.log"; do
-        id="${entry%%|*}"
-        needle="${entry#*|}"
-        if has_fixed "$needle" "$DETAIL_SKILL"; then
-            pass "$id" "detail SKILL.md contains '$needle'"
-        else
-            fail "$id" "detail SKILL.md missing '$needle'"
-        fi
-    done
+    needle="Round N: APPROVED"
+    if has_fixed "$needle" "$DETAIL_SKILL"; then
+        pass "C3-detail-round-n-approved" "detail SKILL.md contains '$needle'"
+    else
+        fail "C3-detail-round-n-approved" "detail SKILL.md missing '$needle'"
+    fi
 fi
 
 # ---------------------------------------------------------------------------
@@ -250,35 +231,16 @@ fi
 # ---------------------------------------------------------------------------
 echo "=== make-detail-plan: preserved instructions ==="
 if require_file "REQFILE-make-detail-plan" "$DETAIL_SKILL"; then
-    for entry in \
-        "C6-detail-preserve-read-intent-outline|Read intent/outline before planning" \
-        "C6-detail-preserve-follow-core-principles|Follow \`rules/core-principles.md\`" \
-        "C6-detail-preserve-one-confirmation-per-run|One user-facing confirmation per run"
-    do
-        id="${entry%%|*}"
-        needle="${entry#*|}"
-        if has_fixed "$needle" "$DETAIL_SKILL"; then
-            pass "$id" "detail SKILL.md preserves: '$needle'"
-        else
-            fail "$id" "detail SKILL.md MUST preserve: '$needle'"
-        fi
-    done
-fi
-
-# ---------------------------------------------------------------------------
-# 7. worktree-start WS-2 must NOT use AskUserQuestion
-# ---------------------------------------------------------------------------
-# Inverted by #1910: WS-2 naming is fully automatic, and the only surviving mentions
-# of AskUserQuestion there are prohibitions, so pin the prohibition itself.
-echo "=== worktree-start: AskUserQuestion prohibited for WS-2 naming ==="
-if require_file "REQFILE-worktree-start" "$WORKTREE_SKILL"; then
-    if has_fixed 'Never call `AskUserQuestion` to choose a task name or branch type' "$WORKTREE_SKILL"; then
-        pass "C7-worktree-askuserquestion-prohibited" "worktree-start/SKILL.md prohibits AskUserQuestion for task name / branch type"
+    needle="One user-facing confirmation per run"
+    if has_fixed "$needle" "$DETAIL_SKILL"; then
+        pass "C6-detail-preserve-one-confirmation-per-run" "detail SKILL.md preserves: '$needle'"
     else
-        fail "C7-worktree-askuserquestion-prohibited" "worktree-start/SKILL.md MUST prohibit AskUserQuestion for task name / branch type (#1910)"
+        fail "C6-detail-preserve-one-confirmation-per-run" "detail SKILL.md MUST preserve: '$needle'"
     fi
 fi
 
+# (7. The worktree name is derived by the worktree-start driver, never asked for (#1910):
+#     tests/skills/feature-3331-worktree-start-driver.js.)
 # ---------------------------------------------------------------------------
 # 8. .env.example has all 6 CONFIRM_* keys
 # ---------------------------------------------------------------------------

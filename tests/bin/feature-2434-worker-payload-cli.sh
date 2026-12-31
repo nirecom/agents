@@ -291,7 +291,7 @@ rm -f "$SYM_LINK"
 
 # == 10. reject: invalid sid (exit 2 — bad argument value, not payload validation) ==
 # Note: ../x contains '/' and fails SESSION_ID_VALID_RE = ^[A-Za-z0-9_-]+$
-# Plan Step 6-1: "引数の誤りは 2" — invalid --session value is an argument error.
+# Step 6-1 of the plan:"argument errors exit 2" — invalid --session value is an argument error.
 printf '%s' '{"phase":"initial","issue_number":1}' > "$P_DIR/test-worker-issue-close-finalize-1.draft.json"
 if [ -f "$CLI" ]; then
     node "$(np "$CLI")" --session "../x" --worker issue-close-finalize --seq 1 --draft "$(np "$P_DIR/test-worker-issue-close-finalize-1.draft.json")" >/dev/null 2>&1 ; RC10=$?
@@ -313,28 +313,23 @@ fi
 rm -f "$P_DIR/unknown-session-worker-issue-close-finalize-1.draft.json"
 rm -rf "$WORKFLOW_STATE_DIR/unknown-session.control"
 
-# == 12. legacy state_file_path: matching PLANS basename → accepted, removed from payload ==
-# Step 5-6 shim: state_file_path == PLANS path with matching basename → strip it, accept.
+# == 12. state_file_path: the old PLANS basename → exit 1, nothing published ==
 LEG_SID="test2434leg"
-LEG_STATE_BASENAME="$LEG_SID-finalize-state-1.json"
-LEG_PAYLOAD_JSON="{\"phase\":\"loop_step\",\"root_issue_number\":1,\"owner_repo\":\"o/r\",\"g5_decision\":\"recurse_done\",\"state_file_path\":\"$P_DIR/$LEG_STATE_BASENAME\"}"
-printf '%s' "$LEG_PAYLOAD_JSON" > "$P_DIR/$LEG_SID-worker-issue-close-finalize-1.draft.json"
-if [ -f "$CLI" ]; then
-    LEG_OUT="$(node "$(np "$CLI")" --session "$LEG_SID" --worker issue-close-finalize --seq 1 --draft "$(np "$P_DIR/$LEG_SID-worker-issue-close-finalize-1.draft.json")" 2>/dev/null)" ; RC12=$?
-    assert_eq "legacy-state-file/exit-0" "0" "$RC12"
-    LEG_PUB="${LEG_OUT#PAYLOAD=}"
-    if [ -f "$LEG_PUB" ]; then
-        HAS_SF="$(node -e "try{const p=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));process.stdout.write(Object.prototype.hasOwnProperty.call(p,'state_file_path')?'yes':'no')}catch(e){process.stdout.write('err')}" "$(np "$LEG_PUB")" 2>/dev/null)"
-        assert_eq "legacy-state-file/removed-from-published-payload" "no" "$HAS_SF"
-    else
-        fail "legacy-state-file/payload-exists" "path: $LEG_PUB"
-    fi
-else
-    fail "legacy-state-file/exit-0" "not implemented"
-    fail "legacy-state-file/removed-from-published-payload" "not implemented"
-fi
+LEG_DRAFT="$P_DIR/$LEG_SID-worker-issue-close-finalize-1.draft.json"
+LEG_PAYLOAD_JSON="{\"phase\":\"loop_step\",\"root_issue_number\":1,\"owner_repo\":\"o/r\",\"g5_decision\":\"recurse_done\",\"state_file_path\":\"$P_DIR/$LEG_SID-finalize-state-1.json\"}"
+printf '%s' "$LEG_PAYLOAD_JSON" > "$LEG_DRAFT"
+snap_draft "$LEG_DRAFT"
+LEG_ERR="$(node "$(np "$CLI")" --session "$LEG_SID" --worker issue-close-finalize --seq 1 --draft "$(np "$LEG_DRAFT")" 2>&1 >/dev/null)" ; RC12=$?
+assert_eq "old-state-file/exit-1" "1" "$RC12"
+case "$LEG_ERR" in
+    *state_file_path*) pass "old-state-file/names-the-field" ;;
+    *) fail "old-state-file/names-the-field" "stderr: $LEG_ERR" ;;
+esac
+draft_unchanged "old-state-file/draft-intact" "$LEG_DRAFT"
+if [ ! -f "$WORKFLOW_STATE_DIR/$LEG_SID.control/worker-issue-close-finalize-1.json" ]; then pass "old-state-file/no-control-payload"
+else fail "old-state-file/no-control-payload" "payload published despite state_file_path"; fi
 
-# == 13. legacy state_file_path: mismatching value → exit 1 ==
+# == 13. state_file_path: any other value → exit 1 ==
 MM_SID="test2434mm"
 printf '%s' "{\"phase\":\"loop_step\",\"root_issue_number\":1,\"owner_repo\":\"o/r\",\"g5_decision\":\"recurse_done\",\"state_file_path\":\"/some/other/path.json\"}" > "$P_DIR/$MM_SID-worker-issue-close-finalize-1.draft.json"
 snap_draft "$P_DIR/$MM_SID-worker-issue-close-finalize-1.draft.json"
@@ -360,7 +355,7 @@ else
 fi
 
 # == seq-edge: --seq zero, negative, nonnumeric, max-boundary ==
-# C10: plan Step 6-1 defines exit 2 for argument errors ("引数の誤りは 2") but
+# C10: step 6-1 of the plan defines exit 2 for argument errors ("argument errors exit 2") but
 # does not define a MAX_SEQ bound. Negative and nonnumeric values are argument
 # errors (exit 2). Zero is treated as valid per the plan's silence; if the
 # implementation rejects it, update this comment and expect exit 2 instead.

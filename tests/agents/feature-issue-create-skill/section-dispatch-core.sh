@@ -1,4 +1,4 @@
-# DV1-DV12, DV2-b, DV2-c, DV-graphql-fail, DV7-DV9, D5-D6: dispatch core tests
+# DV1-DV12, DV2-b, DV2-c, DV-graphql-fail, DV9, D5-D6: dispatch core tests
 # Tests: bin/github-issues/reopen-with-update.sh, bin/github-issues/issue-create-dispatch.sh
 # Tags: scope:issue-specific
 # Each case is a function; run_case backgrounds it, run_case_sync runs a static check in-process.
@@ -244,18 +244,6 @@ case_dv_graphql_fail() {
     teardown_mock
 }
 run_case case_dv_graphql_fail
-
-# DV7: SKILL.md references `is-github-dotcom-remote`
-case_dv7() {
-    if [[ ! -f "$SKILL_MD" ]]; then
-        fail "DV7: skills/issue-create/SKILL.md missing — RED until implementation"
-    elif grep -q "is-github-dotcom-remote" "$SKILL_MD"; then
-        pass "DV7: SKILL.md references is-github-dotcom-remote"
-    else
-        fail "DV7: SKILL.md does not reference is-github-dotcom-remote — RED until implementation"
-    fi
-}
-run_case_sync case_dv7
 
 # DV9: verdict=reopen without --target → exit 2
 case_dv9() {

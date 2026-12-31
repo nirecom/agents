@@ -14,7 +14,7 @@ const fs = require("fs");
 const path = require("path");
 
 const { hasShellMetachar } = require("../../hooks/lib/worktree-notes.js");
-const { controlPath, diagnoseControlMigration } = require("../../hooks/workflow-state/state-io/control-dir");
+const { controlPath } = require("../../hooks/workflow-state/state-io/control-dir");
 
 // SSOT for the callsites allowed to drive the promotion protocol.
 const CALLERS = ["worktree-end", "session-close", "issue-close-finalize"];
@@ -122,8 +122,7 @@ function viaEnvJson(opts) {
   try {
     const envFile = controlPath(opts.sessionId, "final-report-env.json");
     parsed = JSON.parse(fs.readFileSync(envFile, "utf8"));
-  } catch (e) {
-    diagnoseControlMigration(e, "worktree-notes-triage");
+  } catch (_e) {
     return null;
   }
   const candidate = notesFileOf(parsed && parsed.NOTES_BACKUP_PATH);
@@ -213,7 +212,7 @@ function decide(opts) {
     const notesPath = probe();
     if (notesPath !== null && notesPath !== undefined) {
       // notesPath is later interpolated into a shell command by the caller
-      // (skills/_shared/notes-promotion.md NP-5/NP-8) — screen it here once,
+      // (bin/procedure-steps notes-promotion) — screen it here once,
       // covering all five resolution branches, rather than at each callsite.
       if (hasShellMetachar(notesPath)) {
         return { action: "skip", skipReason: "notes-path-unsafe" };

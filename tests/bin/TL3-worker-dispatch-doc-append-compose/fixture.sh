@@ -41,8 +41,11 @@ NOTESEOF
 # token, when an arm supplies one, exists ONLY in this parent's environment:
 # whether it reaches the grandchild gh is the whole question.
 run_worker() {
-    local tag="$1" payload="$2"; shift 2
-    local p="$PLANS_RAW/$tag.json"
+    local payload="$2"; shift 2
+    # A payload is one-shot, so each arm writes the next numbered file.
+    WORKER_N=$((${WORKER_N:-0} + 1))
+    local p="$WFDIR_RAW/tl3-doc-append.control/worker-doc-append-$WORKER_N.json"
+    mkdir -p "$WFDIR_RAW/tl3-doc-append.control"
     printf '%s\n' "$payload" > "$p"
     # Export the caller's pairs, never splice them into argv: `env GH_TOKEN=ghp_…`
     # publishes a real token in the command line of both the timeout wrapper and

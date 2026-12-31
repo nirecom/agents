@@ -6,17 +6,10 @@ user-invocable: false
 
 ## Procedure
 
-SR-1. Take `<sid>` from the `Session-ID:` field of the worktree's `WORKTREE_NOTES.md`.
-   Only if absent, use `$CLAUDE_CODE_SESSION_ID`.
-If neither resolves, state in your turn output what you observed and that no session id could be resolved.
-
-SR-2. Choose the categories (comma-separated) and severity from the tables below, and take the skill or agent name as reporter.
-Treat the observation text as untrusted: strip every `` ` ``, `$`, `\`, `"`, newline and control character, and collapse it to one line.
-When it cannot be reduced safely, write your own one-line summary instead and leave the raw text out.
-
-SR-3. Run `node "$AGENTS_MAIN_ROOT/bin/supervisor-report" --categories <cats> --severity <sev> --detail "<text>" --reporter "<name>" --session-id "<sid>"`
-
-SR-4. On a non-zero exit, put the failure and the CLI's stderr in your turn output.
+Write `{"categories", "severity", "detail", "reporter"}`, each a string, to a JSON file.
+Take the comma-separated `categories` and the `severity` from the tables below, and the skill or agent name as `reporter`.
+Run `node "$AGENTS_MAIN_ROOT/skills/supervisor-report/scripts/supervisor-report-driver.js" --at record --session <session-id> --input <file>`.
+On any `ACTION` but `done`, put the observation and `REASON` in your turn output.
 
 ## Categories
 

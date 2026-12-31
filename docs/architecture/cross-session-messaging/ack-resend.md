@@ -1,7 +1,7 @@
 # Ack, reply classification and resend (#3171)
 
 Detail of [§6 Ack convention](../cross-session-messaging.md#6-ack-convention) and the PM contact of §7.
-The procedure that runs these verbs is [skills/_shared/pm-pre-pr-contact.md](../../../skills/_shared/pm-pre-pr-contact.md) (PPC-3, PPC-4, RR-2 to RR-5).
+The procedure that runs these verbs is [skills/_shared/pm-pre-pr-contact.md](../../../skills/_shared/pm-pre-pr-contact.md), whose steps `bin/procedure-steps pm-pre-pr-contact` prints.
 
 ## Why
 

@@ -141,7 +141,7 @@ function main() {
   let located = null;
   let payload = null;
   try {
-    located = locatePayload(payloadPathArg, { stateRoots: anchors.stateRoots, plansDir: anchors.plansDir });
+    located = locatePayload(payloadPathArg, { stateRoots: anchors.stateRoots });
     payload = loadPayload(located.abs);
   } catch (e) {
     emit.failure(entry, `payload: ${errText(e, "could not be loaded")}`);
@@ -153,18 +153,17 @@ function main() {
     emit.failure(entry, `payload: ${structure.errors.join("; ")}`);
     return;
   }
-  if (located.sid !== null && payload.session_id !== undefined && payload.session_id !== located.sid) {
+  if (payload.session_id !== undefined && payload.session_id !== located.sid) {
     emit.failure(entry, "payload: session_id does not match the session of the payload path");
     return;
   }
 
-  // Step 5 — one-shot dispatch marker, written before any worker code runs. A legacy
-  // PLANS_DIR payload without a <sid>-worker- name has no session to mark (temporary shim).
-  if (located.sid !== null && !claimDispatch(entry, located, payload)) return;
+  // Step 5 — one-shot dispatch marker, written before any worker code runs.
+  if (!claimDispatch(entry, located, payload)) return;
 
   // Every exit after the claim goes through finish(): a recording worker's outcome is
   // written first, and a result no outcome backs is never printed as one (#2544).
-  const records = located.sid !== null && recordsOutcome(workerName);
+  const records = recordsOutcome(workerName);
   let payloadBytes = null;
   try {
     if (records) payloadBytes = fs.readFileSync(located.abs);

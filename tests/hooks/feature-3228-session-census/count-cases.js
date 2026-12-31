@@ -32,9 +32,11 @@ module.exports = function countCases(ctx) {
         assert.strictEqual(r.pm, 1, JSON.stringify(r));
         assert.strictEqual(r.workflow, 0, JSON.stringify(r));
       });
-      test("T-C4 a session with no state or a finished workflow is not counted; a corrupt state counts as workflow", () => {
-        useSessions([["none", true], ["done", true], ["wf", true]]);
+      test("T-C4 a finished workflow is not counted; no state takes a slot as unstated; a corrupt state counts as workflow", () => {
+        useSessions([["done", true], ["wf", true]]);
         assert.deepStrictEqual(C.takeCensus(), count(1, 0, 6));
+        useSessions([["none", true], ["done", true], ["wf", true]]);
+        assert.deepStrictEqual(C.takeCensus(), { ...count(1, 0, 5), unstated: 1 });
         useSessions([["corrupt", true], ["wf", true]]);
         assert.deepStrictEqual(C.takeCensus(), count(2, 0, 5));
       });

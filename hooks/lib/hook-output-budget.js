@@ -52,10 +52,10 @@ function userInstructions(maxBytes) {
   }
 }
 
-// part0Face(sid, pm) -> a fixed-size face whose block is part 0: the split delivery runs once, here. The session wait
-// detail lines (pm.waitLead, #3228) lead the queue ahead of parts 1..n.
-function part0Face(sid, pm) {
-  const text = require("./pm-instructions/delivery").splitDelivery(sid, pm, { lead: pm.waitLead || [] }).text;
+// part0Face(sid, pm, deadlineAt) -> a fixed-size face whose block is part 0: the split delivery runs once, here. The
+// session wait detail lines (pm.waitLead, #3228) lead the queue ahead of parts 1..n.
+function part0Face(sid, pm, deadlineAt) {
+  const text = require("./pm-instructions/delivery").splitDelivery(sid, pm, { lead: pm.waitLead || [], deadlineAt }).text;
   return { minimalBytes: bytes(text), renderWithin: () => text };
 }
 
@@ -64,10 +64,11 @@ function part0Face(sid, pm) {
 // session keeps the plain join, byte for byte. With sid, the cut PM lines replace the session's continuation queue;
 // with opts.split (SessionStart, whose slots print parts 1..n in the same event), the PM block is part 0 and parts
 // 1..n replace the queue instead (delivery.splitDelivery, #3056 p3 S1-3). PostCompact has no slots: no split.
+// opts.deadlineAt (absolute ms) bounds the wait for the queue's lock; on a timeout the block ends with the pointer.
 function finishOutput(lines, anchorCount, pm, sid, opts) {
   if (pm && typeof pm === "object") {
     const split = sid && opts && opts.split && typeof pm.part0 === "function";
-    const face = split ? part0Face(sid, pm) : pm;
+    const face = split ? part0Face(sid, pm, opts.deadlineAt) : pm;
     const arm = sid && !split ? (rest) => require("./pm-instructions/delivery").armRest(sid, rest) : undefined;
     return assembleWithinBudget({ anchor: lines.slice(0, anchorCount), head: lines.slice(anchorCount), pm: face, userText: userInstructions, arm });
   }

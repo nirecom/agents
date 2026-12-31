@@ -1,21 +1,20 @@
 #!/usr/bin/env node
 "use strict";
 // detect(root) — proposes the .agents.json tests section from what <root>/tests already holds.
-// Files directly under tests/ only → categorization flat; any subdirectory → by-target / by-type
-// candidates (by-target first when every subdirectory names a top-level source dir). One existing
-// test without a load statement of the agents test harness (a mention in a comment or string does
-// not count) → testHarness and caseMarker off.
-// Each subdirectory holding tests becomes a category (by-target: covers its same-named source dir);
-// every other directory directly under tests/ becomes a supportDir. `sections[<candidate>]` is the
-// whole tests section ready for `bin/repo-settings --write-tests`. `uncoveredTests` lists the test
-// files that section cannot place (a stray file beside categories, a deep file with no entrypoint).
+// A tests/<name>/ beside a tests/<name>.<ext> the runner launches is a suite part (supportDir); any
+// other dir holding tests is a category. No category → flat. Categories only → by-target / by-type (by-target
+// first when each names a top-level source dir). Direct tests too → those two plus flat, fewest
+// uncovered files first, by-* before flat on a tie. A test without a harness load statement →
+// testHarness and caseMarker off. `sections[<candidate>]` is ready for `bin/repo-settings
+// --write-tests`; `uncoveredByCandidate[<candidate>]` lists the test files it cannot place.
 // CLI: node detect.js [--root <dir>] → the proposal as JSON on stdout.
 
 const fs = require("fs");
 const path = require("path");
 const HOOKS_LIB = path.join(__dirname, "..", "..", "..", "hooks", "lib");
 const { nativePath, placementIn } = require(path.join(HOOKS_LIB, "repo-settings"));
-const { entriesWhere } = require(path.join(HOOKS_LIB, "test-language-registry"));
+const { RUNNER } = require(path.join(HOOKS_LIB, "repo-settings", "placement"));
+const { entriesWhere, matchBasename } = require(path.join(HOOKS_LIB, "test-language-registry"));
 const { translateEre } = require(path.join(HOOKS_LIB, "ere", "translate"));
 
 const TESTS_DIR = "tests";
@@ -58,22 +57,29 @@ function walk(dir, rel, out) {
   }
 }
 
-// A suite subfile `a/x/y` counts as placed when `files` holds an entrypoint `a/x.<ext>` beside its dir.
+// A helper such as x.ps1 is never launched, so it is no entrypoint and must not hide the tests in x/.
+const launchable = (f) => (matchBasename(path.posix.basename(f)) || {}).status === "supported";
+
+// A suite subfile `a/x/y` counts as placed when an entrypoint `a/x.<ext>` beside its dir is itself placed:
+// directly in a category dir, or a suite subfile with an entrypoint of its own.
 function hasEntrypoint(files, f) {
   const segs = f.split("/");
   const prefix = [...segs.slice(0, -2), `${segs[segs.length - 2]}.`].join("/");
-  return files.some((e) => e.startsWith(prefix) && !e.slice(prefix.length).includes("/"));
+  return files.some((e) =>
+    e.startsWith(prefix) && !e.slice(prefix.length).includes("/") && launchable(e) &&
+    (segs.length === 3 || hasEntrypoint(files, e)));
 }
 
 // uncoveredTests(section, files) — the test files no consumer of the proposed section treats as a test.
 function uncoveredTests(section, files) {
-  if (!section) return [];
+  const flat = section.categorization === "flat";
   const out = [];
   for (const f of files) {
     const rel = `${TESTS_DIR}/${f}`;
     const { kind } = placementIn(section, rel);
-    const strayFlat = kind === "flat" && section.categorization !== "flat";
-    if (strayFlat || (kind === "suite-subfile" && !hasEntrypoint(files, f))) out.push({ path: rel, placement: kind });
+    // flat runs only direct files, so no entrypoint rescues a deeper one.
+    const unplaced = kind === "suite-subfile" && (flat || !hasEntrypoint(files, f));
+    if (unplaced || (kind === "flat" && !flat)) out.push({ path: rel, placement: kind });
   }
   return out.sort((a, b) => (a.path < b.path ? -1 : 1));
 }
@@ -83,11 +89,14 @@ function detect(rootArg) {
   const testsRoot = path.join(root, TESTS_DIR);
   const files = [];
   walk(testsRoot, "", files);
+  const direct = files.filter((f) => !f.includes("/") && f !== RUNNER);
   const subdirs = [...new Set(files.filter((f) => f.includes("/")).map((f) => f.split("/")[0]))];
+  const categories = subdirs.filter((d) => !direct.some((f) => f.startsWith(`${d}.`) && launchable(f)));
   let candidates = ["flat"];
-  if (subdirs.length > 0) {
-    const allTargets = subdirs.every((d) => fs.existsSync(path.join(root, d)));
+  if (categories.length > 0) {
+    const allTargets = categories.every((d) => fs.existsSync(path.join(root, d)));
     candidates = allTargets ? ["by-target", "by-type"] : ["by-type", "by-target"];
+    if (direct.length > 0) candidates.push("flat");
   }
   const usesHarness = (f) => {
     try {
@@ -103,23 +112,28 @@ function detect(rootArg) {
   } catch {
     topDirs = [];
   }
-  const supportDirs = topDirs.filter((d) => !subdirs.includes(d)).sort();
+  const supportDirs = topDirs.filter((d) => !categories.includes(d)).sort();
   const sections = {};
+  const uncoveredByCandidate = {};
   for (const c of candidates) {
     const s = { dir: TESTS_DIR, categorization: c };
-    if (c === "by-target") s.categories = subdirs.map((d) => ({ dir: d, covers: [d] }));
-    if (c === "by-type") s.categories = subdirs.map((d) => ({ dir: d }));
+    if (c === "by-target") s.categories = categories.map((d) => ({ dir: d, covers: [d] }));
+    if (c === "by-type") s.categories = categories.map((d) => ({ dir: d }));
     s.supportDirs = supportDirs;
     s.testHarness = harness;
     s.caseMarker = harness;
     sections[c] = s;
+    uncoveredByCandidate[c] = uncoveredTests(s, files);
   }
+  // The sort is stable and flat was added last, so by-* wins a tie.
+  candidates.sort((a, b) => uncoveredByCandidate[a].length - uncoveredByCandidate[b].length);
   return {
     ...sections[candidates[0]],
     candidates,
     sections,
     testFiles: files.length,
-    uncoveredTests: uncoveredTests(sections[candidates[0]], files),
+    uncoveredTests: uncoveredByCandidate[candidates[0]],
+    uncoveredByCandidate,
   };
 }
 

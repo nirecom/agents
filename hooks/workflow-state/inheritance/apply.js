@@ -166,6 +166,9 @@ function planReverts(downstreamSid, copy, projection, degraded) {
 //   { upstream_session_id, granularity, inherited_steps, reverted_steps, supervisor_state }.
 // opts.granularity: "full" (default) | "context-independent-only".
 // opts.precheck(downstreamState): optional; throwing refuses before anything is read from the session-upstream.
+// opts.initialState: the session-downstream state to copy onto when it has no state file yet, so a new session
+// needs no write of its own before the copy (#3380); a state file on disk always wins.
+// opts.deadlineAt: absolute ms bounding every lock wait; a workflow lock not taken by then throws StateLockTimeoutError.
 // Throws (writing nothing) when the session-upstream state is missing or corrupt.
 function applyInheritance(downstreamSid, createdAt, upstreamSid, opts) {
   const o = opts || {};
@@ -176,7 +179,8 @@ function applyInheritance(downstreamSid, createdAt, upstreamSid, opts) {
   let reverted = [];
 
   const written = withStateLock(downstreamSid, () => {
-    const downRaw = core.readRawState(downstreamSid);
+    const onDisk = core.readRawState(downstreamSid);
+    const downRaw = isPlainObject(onDisk) ? onDisk : o.initialState;
     const downstream = isPlainObject(downRaw) ? core.normalizeStateVersion(downRaw) : null;
     if (typeof o.precheck === "function") o.precheck(downstream);
 
@@ -192,7 +196,7 @@ function applyInheritance(downstreamSid, createdAt, upstreamSid, opts) {
     // The single write: the session-downstream is either untouched or fully copied-and-reverted.
     core.writeStateLocked(downstreamSid, next);
     return next;
-  });
+  }, { deadlineAt: o.deadlineAt });
 
   const projection = projectState(written);
   const inherited = core.VALID_STEPS.filter((s) => s !== "cleanup" && statusOf(projection, s) !== "pending");
@@ -201,7 +205,8 @@ function applyInheritance(downstreamSid, createdAt, upstreamSid, opts) {
   // reported, never fatal — the session-downstream merely starts without the audit record.
   let supervisorState = "failed";
   try {
-    supervisorState = require("../../lib/supervisor-state-writer/copy").copySupervisorState(upstreamSid, downstreamSid);
+    supervisorState = require("../../lib/supervisor-state-writer/copy")
+      .copySupervisorState(upstreamSid, downstreamSid, { deadlineAt: o.deadlineAt });
   } catch (_) {
     supervisorState = "failed";
   }

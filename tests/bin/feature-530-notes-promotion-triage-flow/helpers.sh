@@ -39,6 +39,8 @@ mkdir -p "$PLANS_DIR"
 export WORKFLOW_STATE_DIR="$(nodepath "$TMPD/workflow")"
 export WORKFLOW_PLANS_DIR="$(nodepath "$PLANS_DIR")"
 mkdir -p "$TMPD/workflow"
+# env_json_path <sid> — the control file resolve.js reads, with its directory made.
+env_json_path() { mkdir -p "$TMPD/workflow/$1.control" && nodepath "$TMPD/workflow/$1.control/final-report-env.json"; }
 # The parent Claude Code session exports these; inheriting them would resolve the
 # live session's state file.
 unset CLAUDE_CODE_SESSION_ID 2>/dev/null || true

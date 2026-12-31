@@ -72,6 +72,13 @@ const ENV_ENTRY_BLOCKLIST_EXACT = new Set([
   "COMMIT_TIMEOUT_SECS",
   // One session max per host: its reservations file is shared by every repo, so a repo may not raise it.
   "MAX_SESSIONS_PER_HOST",
+  // The session launcher reads these from the global .env only (#3380): a repo may not pick the model, the effort or
+  // the gateway of a session the user starts.
+  "PM_SESSION_MODEL",
+  "PM_SESSION_EFFORT",
+  "WORKFLOW_SESSION_MODEL",
+  "WORKFLOW_SESSION_EFFORT",
+  "LOCAL_LLM_SETTINGS_FILE",
 ]);
 
 // SESSION_ also covers the harness-supplied SESSION_ID; PROPAGATE_ covers the

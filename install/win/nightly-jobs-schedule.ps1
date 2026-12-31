@@ -3,8 +3,8 @@
 # Called by the installer step install/win/audit-test-debt.ps1 (AUDIT_TEST_DEBT_SCHEDULE). The task runs
 # <AgentsDir>/bin/nightly-jobs (default: this script's checkout) by absolute path from <AgentsDir>, so moving
 # or deleting the checkout requires running this script again.
-# The task runs node by the absolute path Resolve-NightlyNode finds (NIGHTLY_JOBS_NODE, else node on PATH, with a
-# per-shell fnm node swapped for FNM_DIR\aliases\default\node.exe), then the --bash path Resolve-NightlyBash finds (#2488);
+# The task runs node by the absolute path Resolve-NightlyNode finds (NIGHTLY_JOBS_NODE, else the node of
+# lib/stable-node.ps1), then the --bash path Resolve-NightlyBash finds (#2488);
 # both resolve before any task is touched. The #2488 task 'audit-test-debt' is removed next; if that fails nothing is registered.
 # After registering, this checkout's bin/nightly-jobs --mark-installed writes the nightly install marker.
 # -Uninstall removes the new and the old task, then the marker (best-effort). POSIX: install/linux/nightly-jobs-schedule.sh.
@@ -17,6 +17,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'lib' 'stable-node.ps1')
 
 $taskName = 'agents-nightly-jobs'
 $oldTaskName = 'audit-test-debt'
@@ -39,39 +40,15 @@ function Remove-NightlyTask([string]$Name) {
     Write-Output "Removed scheduled task: $Name"
 }
 
-# Test-UnderDir <path> <dir> - true when <path> is inside <dir> (case-insensitive).
-function Test-UnderDir([string]$Path, [string]$Dir) {
-    $d = [System.IO.Path]::GetFullPath($Dir).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
-    [System.IO.Path]::GetFullPath($Path).StartsWith($d, [System.StringComparison]::OrdinalIgnoreCase)
-}
-
 # Resolve-NightlyNode - the absolute path of a runnable node for the task; throws naming both ways out.
 function Resolve-NightlyNode {
     $wayOut = 'Set NIGHTLY_JOBS_NODE to the absolute path of node.exe, or set AUDIT_TEST_DEBT_SCHEDULE=off to skip the nightly jobs task.'
-    if ($env:NIGHTLY_JOBS_NODE) {
-        $node = $env:NIGHTLY_JOBS_NODE
-        # IsPathRooted accepts 'C:rel' and '\rel', which still resolve against the current directory or drive.
-        if (-not [System.IO.Path]::IsPathRooted($node) -or $node -match '^[A-Za-z]:(?![\\/])' -or $node -match '^[\\/](?![\\/])') {
-            throw "NIGHTLY_JOBS_NODE '$node' is not an absolute path. Give an absolute path, or unset NIGHTLY_JOBS_NODE to use node on PATH. $wayOut"
-        }
-    } else {
-        $cmd = Get-Command -Name node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        if (-not $cmd) { throw "Cannot find node on PATH for the nightly jobs task. $wayOut" }
-        $node = [string]$cmd.Source
-        # fnm's per-shell dir is gone after reboot; its default alias stays.
-        $perShell = if ($env:FNM_MULTISHELL_PATH) { Test-UnderDir $node $env:FNM_MULTISHELL_PATH }
-            else { $env:FNM_DIR -and (@($node -split '[\\/]') -contains 'fnm_multishells') }
-        if ($perShell) {
-            if (-not $env:FNM_DIR) { throw "node '$node' is fnm's per-shell copy and FNM_DIR is not set. $wayOut" }
-            $node = Join-Path $env:FNM_DIR 'aliases' 'default' 'node.exe'
-        }
+    $node = [string]$env:NIGHTLY_JOBS_NODE
+    # IsPathRooted accepts 'C:rel' and '\rel', which still resolve against the current directory or drive.
+    if ($node -and (-not [System.IO.Path]::IsPathRooted($node) -or $node -match '^[A-Za-z]:(?![\\/])' -or $node -match '^[\\/](?![\\/])')) {
+        throw "NIGHTLY_JOBS_NODE '$node' is not an absolute path. Give an absolute path, or unset NIGHTLY_JOBS_NODE to use node on PATH. $wayOut"
     }
-    if (-not (Test-Path -LiteralPath $node -PathType Leaf)) { throw "node '$node' for the nightly jobs task does not exist. $wayOut" }
-    $global:LASTEXITCODE = 0
-    & $node -e 'process.exit(0)' | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "node '$node' for the nightly jobs task does not run (exit $LASTEXITCODE). $wayOut" }
-    $global:LASTEXITCODE = 0
-    $node
+    try { Resolve-StableNode $node } catch { throw "No node for the nightly jobs task: $($_.Exception.Message) $wayOut" }
 }
 
 # Resolve-NightlyBash <node> - the bash the task hands each job (#2488), from bin/nightly-jobs --resolve-bash

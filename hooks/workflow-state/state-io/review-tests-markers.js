@@ -86,9 +86,8 @@ function unlinkMarkers(ccSid, names) {
     for (const name of names) {
       try {
         fs.unlinkSync(controlMarkerPath(sid, name));
-      } catch (e) {
+      } catch (_) {
         // ENOENT (no marker) and any other failure are non-fatal.
-        try { require("./control-dir").diagnoseControlMigration(e, "review-tests"); } catch (_) { /* fail-open */ }
       }
     }
   }

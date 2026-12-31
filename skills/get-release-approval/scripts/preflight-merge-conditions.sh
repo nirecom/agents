@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# get-release-approval GA-2: the #3229 merge condition, re-checked right before any release route (S10).
+# get-release-approval preflight: the #3229 merge condition, re-checked right before any release route (S10).
 # Usage: bash preflight-merge-conditions.sh --session <sid> [--repo <dir>]
 # Checks that a bug-fix session (an unknown or missing signal is re-fetched once, then still counts
 #   as bug fix) passes bin/workflow/reproduction-evidence check. --repo is accepted for the caller's

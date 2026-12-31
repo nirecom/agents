@@ -12,7 +12,7 @@ run_branch_isolation_tests() {
     echo "=== Section 5: Branch Isolation ==="
 
     # Setup: two states for the same cwd, different branches
-    CWD_5="/users/test/repo-branch-$$"
+    CWD_5="/repo-fixture/repo-branch-$$"
     ENC_5=$(encode_path "$CWD_5")
     HOME_5="$TMPDIR_BASE/home-5"
     mkdir -p "$HOME_5/.claude/projects/$ENC_5"
@@ -88,7 +88,7 @@ EOF
 
     # L5-c: detached HEAD (git_branch=null) query → does NOT match main state (branch mismatch)
     HOME_5C="$TMPDIR_BASE/home-5c"
-    CWD_5C="/users/test/repo-detached-$$"
+    CWD_5C="/repo-fixture/repo-detached-$$"
     ENC_5C=$(encode_path "$CWD_5C")
     mkdir -p "$HOME_5C/.claude/projects/$ENC_5C"
     SID_5C="l5c-$(printf '%04x%04x' $RANDOM $RANDOM)"

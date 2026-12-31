@@ -1,5 +1,5 @@
 "use strict";
-// Tests: hooks/lib/issue-identity.js, hooks/lib/final-report-schema.js, bin/render-final-report.js
+// Tests: hooks/lib/issue-identity.js, hooks/lib/final-report-schema.js, bin/render-final-report.js, bin/lib/session-control-file.js
 // Tags: feature-1889, feature-3043, final-report, issue-identity, outcome, scope:issue-specific, TL1, TL2, pwsh-not-required, issue-3026
 // #1889 / #3043: an outcome entry's identity is (issueNumber, repo normalized by the bag's homeRepo).
 // The pure functions of hooks/lib/issue-identity.js are table-driven (TL1); renderFinalReport takes

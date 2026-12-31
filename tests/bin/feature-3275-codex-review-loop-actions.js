@@ -282,11 +282,5 @@ caseBegin("next-action-grouped-fallback", "bin/lib/codex-review-loop-actions.js"
 groupedFallback(CTX);
 caseEnd();
 
-caseBegin("skill-md-pointer", "bin/codex-review-loop-next-action");
-test("the five SKILL.md exit branches point at codex-review-loop-next-action", () => {
-  for (const stage of Object.keys(STAGES)) {
-    const md = fs.readFileSync(path.join(ROOT, "skills", stage, "SKILL.md"), "utf8");
-    assert.ok(md.includes("codex-review-loop-next-action"), `skills/${stage}/SKILL.md`);
-  }
-});
-caseEnd();
+// Who reaches the CLI: the four drivers relay its real output in tests/skills/feature-3331-*.js (#3331);
+// the review-code-security call is held by bin/check-md-contracts/required-literals.json.

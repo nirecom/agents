@@ -16,7 +16,9 @@ user-invocable: true
 MTS-1. Run `node "$AGENTS_MAIN_ROOT/skills/migrate-tests/scripts/needs.js" --root "<ROOT>"`.
    On exit 0 report "already valid" and end.
 MTS-2. Run `node "$AGENTS_MAIN_ROOT/skills/migrate-tests/scripts/detect.js" --root "<ROOT>"` and read its JSON proposal.
-   When `uncoveredTests` is non-empty, show the user each path and say the current tests section cannot cover it.
+   When any list in `uncoveredByCandidate` is non-empty, before AskUserQuestion:
+   - Show the user each candidate's count and paths, so the candidates can be compared.
+   - Say each listed path is a test that candidate's section cannot place.
    Confirm through AskUserQuestion (`metadata.source=migrate-tests.proposal-confirm`):
    - `categorization`: one of `candidates` (first one recommended), with `categories` / `supportDirs` from `sections[<choice>]`
    - `testHarness` / `caseMarker`: as proposed

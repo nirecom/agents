@@ -61,11 +61,9 @@ arm_clean_push() {
         fail "arm1/push-transport-received-the-parent-socket-verbatim — got=$got_sock want=$AGENT_SOCK"
     fi
 
-    # The other direction of the same call table: the worker's non-push ssh call
-    # (the upload-pack probe on the ref state) takes an empty scope and is
-    # starved. It is observed, not assumed — pinning it means a source change
-    # that starts handing the socket to every network call fails here.
-    expect_canary "arm1/non-push-ssh-call-is-starved-of-the-agent" transport-upload agentrc 2
+    # The bootstrap probe (upload-pack) contacts the remote as well, so it is
+    # handed the socket by design; only the local steps below are starved.
+    expect_canary "arm1/bootstrap-probe-reaches-the-live-agent" transport-upload agentrc 0
 
     # The reject direction, and the whole point of the empty envScope on
     # `git commit`: a repo-planted pre-commit hook is arbitrary code running

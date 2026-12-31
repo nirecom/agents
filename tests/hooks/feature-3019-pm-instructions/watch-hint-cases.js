@@ -1,6 +1,7 @@
 "use strict";
 // Cases of tests/hooks/feature-3019-pm-instructions-role.js (#2944): the real SessionStart output of a PM session
-// carries its duties and the watch's start hint inside the hook output budget, also with long mailbox summaries.
+// carries its duties (session-start.js) and the watch's start hint (session-start-followup.js, #3380), each inside the
+// hook output budget, also with long mailbox summaries.
 const { test } = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
@@ -24,13 +25,16 @@ function sessionStart(S) {
       }));
       fs.mkdirSync(path.join(w.state, "pm-mailbox"), { recursive: true });
       fs.writeFileSync(path.join(w.state, "pm-mailbox", `${id}.jsonl`), box.map((e) => `${JSON.stringify(e)}\n`).join(""));
-      const r = w.hook("session-start.js", sid, "SessionStart", {}, { source: "startup" });
-      assert.strictEqual(r.code, 0, r.err);
-      const size = Buffer.byteLength(r.ctx, "utf8");
-      assert.ok(size <= MAX_BYTES, `${size} bytes`);
-      assert.ok(r.ctx.includes("[pm-instructions role=pm"), "the duties are missing");
-      for (const e of box) assert.ok(r.ctx.includes(e.issue), `the inbox line of ${e.issue} is missing`);
-      assert.ok(r.ctx.includes(HINT), `no start hint: ${r.ctx.slice(-600)}`);
+      const [first, followup] = ["session-start.js", "session-start-followup.js"].map((file) => {
+        const r = w.hook(file, sid, "SessionStart", {}, { source: "startup" });
+        assert.strictEqual(r.code, 0, r.err);
+        const size = Buffer.byteLength(r.ctx, "utf8");
+        assert.ok(size <= MAX_BYTES, `${file}: ${size} bytes`);
+        return r.ctx;
+      });
+      assert.ok(first.includes("[pm-instructions role=pm"), "the duties are missing");
+      for (const e of box) assert.ok(followup.includes(e.issue), `the inbox line of ${e.issue} is missing`);
+      assert.ok(followup.includes(HINT), `no start hint: ${followup.slice(-600)}`);
     });
   });
 }

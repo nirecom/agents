@@ -394,10 +394,10 @@ group_unreadable_target() {
 # ===========================================================================
 # Group G — PLANS_DIR follows the configured value, not a hardcoded default
 #
-# The dispatcher rejects any payload outside PLANS_DIR, so a resolver that
-# ignored the configured directory would make every dispatch unusable in a
-# non-default setup. Both directions are covered: a pinned value is honoured,
-# and a value the config layer must reject is not silently defaulted away.
+# Workers write plan artifacts under PLANS_DIR, so a resolver that ignored the
+# configured directory would misplace them in a non-default setup. Both
+# directions are covered: a pinned value is honoured, and a value the config
+# layer must reject is not silently defaulted away.
 # ===========================================================================
 group_plans_dir_config() {
     local pinned out rc got e

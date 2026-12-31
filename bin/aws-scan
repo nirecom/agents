@@ -1,0 +1,68 @@
+#!/usr/bin/env node
+// bin/aws-scan — one read-only scan of the current AWS account (#3331).
+//   aws-scan apps|cost|resources|security
+// Reads AWS_PROFILE, AWS_STATE_DIR and, except for cost, AWS_DEFAULT_REGION.
+// Saves <verb>-<YYYYMMDD, UTC>.json and .md under AWS_STATE_DIR; prints only counts or ranks, never an identifier.
+// Exit: 0 ok, reused or skipped; 1 missing prerequisite or failure; 2 usage error.
+"use strict";
+
+const path = require("path");
+const LIB = path.join(__dirname, "lib", "aws-scan");
+const { createAws, ScanError } = require(path.join(LIB, "aws.js"));
+const state = require(path.join(LIB, "state.js"));
+
+const VERBS = ["apps", "cost", "resources", "security"];
+const USAGE = `usage: aws-scan ${VERBS.join("|")}`;
+
+const print = (lines) => process.stdout.write(`${lines.join("\n")}\n`);
+
+function required(name) {
+  const value = process.env[name];
+  if (!value) throw new ScanError(`${name} is not set`);
+  return value;
+}
+
+function scan(verb) {
+  const dir = state.openDir(required("AWS_STATE_DIR"));
+  const profile = required("AWS_PROFILE");
+  const region = verb === "cost" ? null : required("AWS_DEFAULT_REGION");
+  const now = new Date();
+  const target = { dir, verb, profile, region, now };
+
+  const recent = state.recentScreen(target);
+  if (recent) {
+    print([`${verb}: reused the result of the same day, less than four hours old`, ...recent]);
+    return;
+  }
+  const aws = createAws({ profile, region });
+  aws.verify();
+  const result = require(path.join(LIB, `${verb}.js`)).scan(aws, target);
+  if (result.skipped) {
+    print([`${verb}: skipped, ${result.skipped}`]);
+    return;
+  }
+  state.save(target, result, aws.failures);
+  print([`${verb}: scan saved under AWS_STATE_DIR`, ...result.screen]);
+}
+
+function main(args) {
+  if (args.length === 1 && ["--help", "-h"].includes(args[0])) {
+    print([USAGE]);
+    return 0;
+  }
+  if (args.length !== 1 || !VERBS.includes(args[0])) {
+    process.stderr.write(`${USAGE}\n`);
+    return 2;
+  }
+  try {
+    scan(args[0]);
+    return 0;
+  } catch (e) {
+    // Any other message may name a resource, so only its code is shown.
+    const reason = e instanceof ScanError ? e.message : `unexpected failure (${e.code || e.name})`;
+    process.stderr.write(`aws-scan ${args[0]}: ${reason}\n`);
+    return 1;
+  }
+}
+
+process.exitCode = main(process.argv.slice(2));

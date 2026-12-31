@@ -83,7 +83,7 @@ check "one uncertain + LLM S2: ADOPTED=mixed" "mixed" "$(kv ADOPTED)"
 check "one uncertain + LLM S2: SIGNALS_CSV is Jev's S3 plus the LLM's S2" "S2-architecture,S3-security" "$(kv SIGNALS_CSV)"
 check "fixed file equals SIGNALS_CSV" "S2-architecture,S3-security" "$(fixed_csv complexity)"
 check "derive --signals SIGNALS_CSV for outline: high" "level=high" \
-  "$(bash "$RWT" 30 node "$DERIVE" --stage outline --signals "$(kv SIGNALS_CSV)" 2>/dev/null | head -1 | tr -d '\r')"
+  "$(srv_node "$DERIVE" --stage outline --signals "$(kv SIGNALS_CSV)" | head -1)"
 case_end
 
 case_begin "jj-no-key-all-delegated" "bin/workflow/jev-judge"

@@ -35,6 +35,9 @@ TMPD="$(make_tmp)"
 trap 'rm -rf "$TMPD"' EXIT
 harness_isolate "$TMPD/isolate"
 PLANS="$(np "$WORKFLOW_PLANS_DIR")"
+CTRL="$WORKFLOW_STATE_DIR/tl3-mixed.control"; mkdir -p "$CTRL"
+# A payload is one-shot, so each dispatch writes the next worker-test-runner-<n>.json.
+DISPATCH_N=0
 
 # --- fixture repo: the branch's runner + libraries, three one-test files ----------
 # The selection is relative to cwd (rel-path-arg[]), so the fixture IS the family
@@ -90,10 +93,10 @@ FIXN="$(np "$FIX")"
 SELECTION='"tests/bin/mixed-bash.sh","tests/bin/mixed.Tests.ps1","tests/bin/mixed.test.js"'
 DOUT=""
 DRC=0
-# dispatch <name> [env-assignment...] — one worker call, 180 s budget.
+# dispatch [env-assignment...] — one worker call, 180 s budget.
 dispatch() {
-  local name="$1" pfile; shift
-  pfile="$WORKFLOW_PLANS_DIR/$name.json"
+  local pfile
+  DISPATCH_N=$((DISPATCH_N + 1)); pfile="$CTRL/worker-test-runner-$DISPATCH_N.json"
   printf '{"cwd":"%s","test_args":[%s],"timeout_seconds":180,"lanes":1}' "$FIXN" "$SELECTION" > "$pfile"
   : > "$RUNNER_LOG"
   DRC=0
@@ -106,7 +109,7 @@ contract_line() { printf '%s\n' "$DOUT" | grep -E '^RUN_CONTRACT: ' | head -1; }
 show_out() { printf '%s\n' "$1" | tail -n 30 | sed 's/^/    | /'; }
 has_line() { grep -qE "$2" "$1" 2>/dev/null && echo 1 || echo 0; }
 
-dispatch full PATH="$PATH"
+dispatch PATH="$PATH"
 
 case_begin "mixed-run-passes-through-worker" "bin/worker-dispatch/workers/test-runner.js"
 assert_eq "status=$(yaml_field status) rc=$DRC" "status=pass rc=0"
@@ -149,7 +152,7 @@ done
 
 case_begin "missing-pwsh-reports-unrunnable" "bin/worker-dispatch/workers/test-runner.js"
 if [ "$STRIP_OK" = "1" ]; then
-  dispatch nopwsh PATH="$STRIPPED"
+  dispatch PATH="$STRIPPED"
   assert_eq "nopwsh-status=$(yaml_field status)" "nopwsh-status=unrunnable"
   CL="$(contract_line)"
   assert_eq "nopwsh-contract=${CL#RUN_CONTRACT: }" "nopwsh-contract=PASS=2 FAIL=0 SKIP=0 EXECUTED=2 UNRUNNABLE=1 TIMEOUT=0"
@@ -186,10 +189,10 @@ tgt_repo() {
   git -C "$d" -c user.name=t -c user.email=t@example.com commit -q --no-verify -m fixture >/dev/null 2>&1
   np "$d"
 }
-# dispatch_at <name> <cwd> — one worker call against <cwd> with no selection (the --all path).
+# dispatch_at <cwd> — one worker call against <cwd> with no selection (the --all path).
 dispatch_at() {
-  local name="$1" cwd="$2" pfile
-  pfile="$WORKFLOW_PLANS_DIR/$name.json"
+  local cwd="$1" pfile
+  DISPATCH_N=$((DISPATCH_N + 1)); pfile="$CTRL/worker-test-runner-$DISPATCH_N.json"
   printf '{"cwd":"%s","test_args":[],"timeout_seconds":180,"lanes":1}' "$cwd" > "$pfile"
   rm -f "$TGT_MARK"
   DRC=0
@@ -204,7 +207,7 @@ case_begin "target-without-runner-copy-runs-its-own-tests" "tests/run-all.sh"
 if [ -e "$TGT_OK/tests/run-all.sh" ]; then
   fail "target-without-runner-copy/premise" "the fixture target holds a runner copy"
 else
-  dispatch_at target-ok "$TGT_OK"
+  dispatch_at "$TGT_OK"
   assert_eq "target-status=$(yaml_field status) rc=$DRC" "target-status=pass rc=0"
   assert_eq "target-test-ran=$(marker_seen)" "target-test-ran=1"
   # Exactly the target's one file: the agents suite itself running here would show more.
@@ -217,7 +220,7 @@ fi
 case_end
 
 case_begin "target-without-tests-section-is-runner-error" "tests/run-all.sh"
-dispatch_at target-none "$TGT_NONE"
+dispatch_at "$TGT_NONE"
 assert_eq "nosettings-status=$(yaml_field status)" "nosettings-status=runner-error"
 MG=0
 printf '%s\n' "$(yaml_field summary)" | grep -q '/migrate' && MG=1

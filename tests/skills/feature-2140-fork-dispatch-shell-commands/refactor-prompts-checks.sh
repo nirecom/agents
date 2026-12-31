@@ -43,7 +43,7 @@ f1_directive_precedes_action() { # <file> -> yes|no
 
 # F1b: the prepended line must BE the Read directive, not merely occupy the slot. F1 alone
 # checks position, so any unrelated sentence landing there would pass it while missing the fix
-# entirely -- this is refactor-prompts' counterpart to review-tests' R4 content check.
+# entirely -- this is refactor-prompts' counterpart to review-tests' R1 content check.
 # (#2140/#2141 review finding C5): refactor-prompts' step 2 DOES issue a file write of its own
 # (the scratchpad script, created via the Write tool) -- the old justification here claiming
 # otherwise was factually wrong. The real fix line ("before the first Bash command, or before

@@ -304,6 +304,7 @@ function writeStateLocked(sessionId, state) {
 //   opts.sanctioned : one of completion-approval.SANCTIONED_SOURCES. Bypasses the
 //                     approval invariant and stamps an audit record instead.
 //   opts.reason     : free text recorded on a stamped audit record.
+//   opts.deadlineAt : absolute ms bounding the lock wait.
 //
 // Failure contract: readState stays FAIL-OPEN, but writeState is FAIL-CLOSED —
 // a mutated projection, an unknown top-level key, or an unapproved completion of
@@ -323,7 +324,7 @@ function writeState(sessionId, state, opts = {}) {
       if (norm && Array.isArray(norm.events)) record.events = norm.events;
     }
     writeStateLocked(sessionId, record);
-  });
+  }, { deadlineAt: opts.deadlineAt });
 }
 
 // updateTopLevel(sessionId, patchFn): read-modify-write of the non-derived top

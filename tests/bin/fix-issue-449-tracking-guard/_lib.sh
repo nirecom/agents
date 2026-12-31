@@ -71,6 +71,9 @@ rm_state_check_mock() {
 
 setup_tmp() {
     TMP="$(mktemp -d)"
+    export WORKFLOW_STATE_DIR="$TMP/wf" WORKFLOW_PLANS_DIR="$TMP"
+    CONTROL_DIR="$WORKFLOW_STATE_DIR/test-sid.control"
+    mkdir -p "$CONTROL_DIR"
 }
 
 teardown_tmp() {

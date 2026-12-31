@@ -18,103 +18,93 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 command -v git >/dev/null 2>&1 || exit 77
 command -v node >/dev/null 2>&1 || exit 77
 
+# shellcheck source=../lib/harness.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+# shellcheck source=../lib/glossary-check-record.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/glossary-check-record.sh"
+
 DISPATCH="$SCRIPT_CHECKOUT_ROOT/bin/worker-dispatch.js"
 GATE="$SCRIPT_CHECKOUT_ROOT/hooks/workflow-gate.js"
 WORKER="$SCRIPT_CHECKOUT_ROOT/bin/worker-dispatch/workers/commit-push.js"
 
-PASS=0
-FAIL=0
-pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
-fail() { echo "FAIL: $1"; [ -n "${2:-}" ] && echo "    detail: $2"; FAIL=$((FAIL + 1)); }
-assert_eq() {
+# expect_eq <name> <want> <got>
+expect_eq() {
     local name="$1" want="$2" got="$3"
     if [ "$want" = "$got" ]; then pass "$name"
     else fail "$name" "want=$(printf '%q' "$want") got=$(printf '%q' "$got")"; fi
 }
-run_with_timeout() {
-    local secs="$1"; shift
-    if command -v timeout >/dev/null 2>&1; then timeout "$secs" "$@"
-    else perl -e 'alarm shift; exec @ARGV' "$secs" "$@"; fi
-}
-nodepath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
 
-for f in "$DISPATCH" "$GATE"; do
+for f in "$DISPATCH" "$GATE" "$WORKER"; do
     [ -f "$f" ] || { fail "prerequisite" "missing $f"; echo "Total: PASS=$PASS FAIL=$FAIL"; exit 1; }
 done
-if [ ! -f "$WORKER" ]; then
-    fail "prerequisite/worker-module" "implementation missing: bin/worker-dispatch/workers/commit-push.js (#1673 not yet implemented)"
-    echo ""
-    echo "Total: PASS=$PASS FAIL=$FAIL"
-    exit 1
-fi
 
-TMPD="$(mktemp -d 2>/dev/null || echo "${TMPDIR:-/tmp}/tl3-cp1673-$$")"
-mkdir -p "$TMPD"
+TMPD="$(make_tmp)"
 trap 'rm -rf "$TMPD" 2>/dev/null || true' EXIT
+harness_isolate "$TMPD/isolate"
+PLANS="$(np "$WORKFLOW_PLANS_DIR")"
 
 BRANCH="feature/1673-tl3"
 
 # --- real repo family: bare remote + main worktree + linked worktree ---------
 git init -q --bare "$TMPD/remote.git"
-git -C "$TMPD/remote.git" config core.hooksPath /dev/null 2>/dev/null || true
+git -C "${TMPD:?}/remote.git" config core.hooksPath /dev/null
 git init -q -b main "$TMPD/main"
-git -C "$TMPD/main" config core.hooksPath /dev/null 2>/dev/null || true
-git -C "$TMPD/main" config user.email "tl3@example.com"
-git -C "$TMPD/main" config user.name "TL3"
-git -C "$TMPD/main" config commit.gpgsign false
-git -C "$TMPD/main" remote add origin "$TMPD/remote.git"
+git -C "${TMPD:?}/main" config core.hooksPath /dev/null
+git -C "${TMPD:?}/main" config user.email "tl3@example.com"
+git -C "${TMPD:?}/main" config user.name "TL3"
+git -C "${TMPD:?}/main" config commit.gpgsign false
+git -C "${TMPD:?}/main" remote add origin "$TMPD/remote.git"
 printf 'seed\n' > "$TMPD/main/README.md"
-git -C "$TMPD/main" add README.md
-git -C "$TMPD/main" commit -q --no-verify -m "seed"
-git -C "$TMPD/main" push -q -u origin main
-git -C "$TMPD/main" worktree add -q -b "$BRANCH" "$TMPD/wt" main
-git -C "$TMPD/wt" config user.email "tl3@example.com"
-git -C "$TMPD/wt" config user.name "TL3"
-git -C "$TMPD/wt" config commit.gpgsign false
+git -C "${TMPD:?}/main" add README.md
+git -C "${TMPD:?}/main" commit -q --no-verify -m "seed"
+git -C "${TMPD:?}/main" push -q -u origin main
+git -C "${TMPD:?}/main" worktree add -q -b "$BRANCH" "$TMPD/wt" main
 
-TARGET_MAIN_ROOT="$(cd "$TMPD/main" && pwd)"
-WT="$(cd "$TMPD/wt" && pwd)"
+TARGET_MAIN_ROOT="$(np "$(cd "$TMPD/main" && pwd)")"
+WT="$(np "$(cd "$TMPD/wt" && pwd)")"
 
-# stage_change <text> — a real staged edit for the worker to commit
+# stage_change <text> — a real staged edit for the worker to commit; not a docs
+# file, or the gate's docs-only shortcut would skip run_tests
 stage_change() {
-    printf '%s\n' "$1" >> "$WT/README.md"
-    git -C "$WT" add README.md
+    printf '# %s\n' "$1" >> "$WT/probe.sh"
+    git -C "${WT:?}" add probe.sh
 }
 
-# write_state <dir> <sid> <verification-status>
+# use_home <home> — the worker ignores an inherited WORKFLOW_STATE_DIR and hands
+# the gate <HOME>/.workflow-state, so HOME decides which state is judged.
+use_home() {
+    mkdir -p "$1/.workflow-state"
+    export HOME="$(np "$1")" USERPROFILE="$(np "$1")"
+    export WORKFLOW_STATE_DIR="$HOME/.workflow-state"
+}
+
+# write_state <sid> <run_tests-status> — call it after stage_change: the records
+# the gate asks of a complete step cover the staged set
 write_state() {
-    mkdir -p "$1"
+    local file="$WORKFLOW_STATE_DIR/$1.json"
+    mkdir -p "$WORKFLOW_STATE_DIR/$1.control"
     node -e '
       const fs = require("fs");
       const [, file, status] = process.argv;
       const step = { status: "complete" };
       fs.writeFileSync(file, JSON.stringify({
         steps: {
-          workflow_init: step, clarify_intent: step, make_outline_plan: step,
-          make_detail_plan: step, write_tests: step, review_tests: step,
-          write_code: step, run_tests: step, review_security: step,
-          docs: step, user_verification: { status },
+          workflow_init: step, clarify_intent: step, outline: step, detail: step,
+          branching_complete: step, write_tests: step, review_tests: step,
+          write_code: step, run_tests: { status }, review_security: step,
+          docs: step, review_docs: step, user_verification: step,
         },
       }));
-    ' "$(nodepath "$1/$2.json")" "$3"
+    ' "$file" "$2"
+    node "$(np "$SCRIPT_CHECKOUT_ROOT/tests/lib/plan-approval-fixture.js")" inject-complete \
+        "$file" clarify_intent outline detail >/dev/null
+    glossary_check_record "$1" "$WT"
+    node "$(np "$SCRIPT_CHECKOUT_ROOT/tests/lib/review-scope-fixture.js")" inject "$file" "$WT" >/dev/null
 }
 
-PLANS="$TMPD/plans"
-mkdir -p "$PLANS"
-
-# run_worker <payload-json-file> <state-dir> — echoes "<exit-code>|<stdout>"
+# run_worker <sid> <commit-message> — sets RC and OUT
 run_worker() {
-    local out rc=0
-    out="$(run_with_timeout 120 env \
-        "WORKFLOW_STATE_DIR=$(nodepath "$2")" \
-        "WORKFLOW_PLANS_DIR=$(nodepath "$PLANS")" \
-        "ENFORCE_WORKTREE=off" \
-        node "$(nodepath "$DISPATCH")" commit-push "$(nodepath "$TARGET_MAIN_ROOT")" \
-        "$(nodepath "$1")" 2>&1)" || rc=$?
-    printf '%s|%s' "$rc" "$out"
-}
-
-write_payload() {
+    local payload="$WORKFLOW_STATE_DIR/$1.control/worker-commit-push.json"
     node -e '
       const fs = require("fs");
       const [, file, wt, branch, sid, msg] = process.argv;
@@ -126,62 +116,49 @@ write_payload() {
         enforce_worktree: "off",
         closes_issues: [],
       }));
-    ' "$(nodepath "$1")" "$WT" "$BRANCH" "$2" "$3"
+    ' "$payload" "$WT" "$BRANCH" "$1" "$2"
+    RC=0
+    OUT="$(run_with_timeout 120 env "WORKFLOW_PLANS_DIR=$PLANS" "ENFORCE_WORKTREE=off" \
+        node "$(np "$DISPATCH")" commit-push "$TARGET_MAIN_ROOT" "$payload" 2>&1)" || RC=$?
 }
 
 status_of() { printf '%s' "$1" | grep -oE '"?status"?[": ]+[a-z_]+' | head -1 | grep -oE '[a-z_]+$'; }
+incomplete_of() { printf '%s' "$1" | grep -oE 'not complete: [a-z_, ]+' | head -1; }
+remote_branch() { git -C "$TMPD/remote.git" rev-parse --verify -q "refs/heads/$BRANCH" 2>/dev/null || true; }
 
-# ===========================================================================
-# Scenario 1 — the gate really blocks: begun workflow, user_verification pending
-#
-# workflow-gate.js blocks commits when the workflow has begun but is incomplete.
-# Before #1633, an absent state file caused a fail-closed block; since #1633 the
-# gate approves when the WF has not begun (no state). Scenario 1 must therefore
-# use a state that is begun but incomplete so the gate still blocks.
-# ===========================================================================
-scenario_blocked() {
-    local before after res rc out
-    mkdir -p "$TMPD/state-blocked"
-    write_state "$TMPD/state-blocked" "tl3sidblocked" "pending"
-    stage_change "blocked-run"
-    before="$(git -C "$WT" rev-parse HEAD)"
-    write_payload "$TMPD/pay-blocked.json" "tl3sidblocked" "test: must not be committed"
-    res="$(run_worker "$TMPD/pay-blocked.json" "$TMPD/state-blocked")"
-    rc="${res%%|*}"; out="${res#*|}"
-    assert_eq "blocked/status" "gate_blocked" "$(status_of "$out")"
-    after="$(git -C "$WT" rev-parse HEAD)"
-    assert_eq "blocked/head-unchanged" "$before" "$after"
-    assert_eq "blocked/remote-has-no-branch" "" \
-        "$(git -C "$TMPD/remote.git" rev-parse --verify -q "refs/heads/$BRANCH" 2>/dev/null || true)"
-    [ "$rc" != "0" ] && pass "blocked/nonzero-exit" || fail "blocked/nonzero-exit" "exit code was 0"
-    # Leave the tree clean for scenario 2.
-    git -C "$WT" reset -q --hard HEAD
-}
+# The state must be begun (no state approves, #1633), and the pending step one
+# the gate judges inside a worktree: user_verification is deferred there.
+case_begin "pending-run_tests-blocks-the-commit" "hooks/workflow-gate.js"
+use_home "$TMPD/home-blocked"
+stage_change "blocked-run"
+write_state "tl3sidblocked" "pending"
+BEFORE="$(git -C "$WT" rev-parse HEAD)"
+run_worker "tl3sidblocked" "test: must not be committed"
+expect_eq "blocked/status" "gate_blocked" "$(status_of "$OUT")"
+expect_eq "blocked/reason-names-run_tests-only" "not complete: run_tests" "$(incomplete_of "$OUT")"
+expect_eq "blocked/exit0-for-a-reported-status" "0" "$RC"
+expect_eq "blocked/head-unchanged" "$BEFORE" "$(git -C "$WT" rev-parse HEAD)"
+expect_eq "blocked/remote-has-no-branch" "" "$(remote_branch)"
+case_end
 
-# ===========================================================================
-# Scenario 2 — the gate really allows: a complete state file for this session
-# ===========================================================================
-scenario_allowed() {
-    local before after res rc out
-    write_state "$TMPD/state-ok" "tl3sidok" "complete"
-    stage_change "allowed-run"
-    before="$(git -C "$WT" rev-parse HEAD)"
-    write_payload "$TMPD/pay-ok.json" "tl3sidok" "test: real commit through the dispatcher"
-    res="$(run_worker "$TMPD/pay-ok.json" "$TMPD/state-ok")"
-    rc="${res%%|*}"; out="${res#*|}"
-    assert_eq "allowed/status" "pushed" "$(status_of "$out")"
-    assert_eq "allowed/exit0" "0" "$rc"
-    after="$(git -C "$WT" rev-parse HEAD)"
-    if [ "$before" != "$after" ]; then pass "allowed/commit-landed"
-    else fail "allowed/commit-landed" "HEAD did not move: $after"; fi
-    assert_eq "allowed/commit-message" "test: real commit through the dispatcher" \
-        "$(git -C "$WT" log -1 --pretty=%s)"
-    assert_eq "allowed/remote-received-branch" "$after" \
-        "$(git -C "$TMPD/remote.git" rev-parse --verify -q "refs/heads/$BRANCH" 2>/dev/null || true)"
-}
+git -C "${WT:?}" reset -q --hard HEAD
 
-scenario_blocked
-scenario_allowed
+# Same staged file and state; only the run_tests status differs.
+case_begin "complete-run_tests-lets-the-commit-through" "bin/worker-dispatch/workers/commit-push.js"
+use_home "$TMPD/home-ok"
+stage_change "allowed-run"
+write_state "tl3sidok" "complete"
+BEFORE="$(git -C "$WT" rev-parse HEAD)"
+run_worker "tl3sidok" "test: real commit through the dispatcher"
+expect_eq "allowed/status" "pushed" "$(status_of "$OUT")"
+expect_eq "allowed/exit0" "0" "$RC"
+AFTER="$(git -C "$WT" rev-parse HEAD)"
+if [ "$BEFORE" != "$AFTER" ]; then pass "allowed/commit-landed"
+else fail "allowed/commit-landed" "HEAD did not move: $AFTER"; fi
+expect_eq "allowed/commit-message" "test: real commit through the dispatcher" \
+    "$(git -C "$WT" log -1 --pretty=%s)"
+expect_eq "allowed/remote-received-branch" "$AFTER" "$(remote_branch)"
+case_end
 
 echo ""
 echo "Total: PASS=$PASS FAIL=$FAIL"

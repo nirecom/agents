@@ -1,5 +1,5 @@
 "use strict";
-// Temporary (#1091): deleted with its migration block in hooks/session-start.js.
+// Temporary (#1091): deleted with its migration block in hooks/session-start-followup.js.
 // Removes the lines the retired relay appended (exact shape `CLAUDE_SESSION_ID=<id>`)
 // from THIS session's CLAUDE_ENV_FILE; never creates, never touches other lines.
 const fs = require("fs");

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/skills/feat-2490-gate-trigger-uniformity.sh
-# Tests: skills/_shared/confirm-plan.md, skills/clarify-intent/SKILL.md, skills/make-outline-plan/SKILL.md, skills/make-detail-plan/SKILL.md, skills/write-code/SKILL.md, skills/update-docs/SKILL.md, skills/worktree-start/SKILL.md
+# Tests: skills/_shared/confirm-plan.md, skills/update-docs/SKILL.md
 # Tags: tl2, static, confirm-gate, skill-prompt, scope:issue-specific, pwsh-not-required
 # #2490 (c): the gate sections share one trigger line and no longer probe bin/confirm-off.
 
@@ -17,13 +17,13 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # Worktree copies (LOCAL_SKILL_MD semantics): the state under test, never ~/.claude.
 SK="$SCRIPT_CHECKOUT_ROOT/skills"
 CPA="$SK/_shared/confirm-plan.md"
-CI="$SK/clarify-intent/SKILL.md"; MOP="$SK/make-outline-plan/SKILL.md"; MDP="$SK/make-detail-plan/SKILL.md"
-WCD="$SK/write-code/SKILL.md"; UD="$SK/update-docs/SKILL.md"; WS="$SK/worktree-start/SKILL.md"
+UD="$SK/update-docs/SKILL.md"
+# The drivers of clarify-intent, make-outline-plan, make-detail-plan, worktree-start and write-code take each GATE_ACTION themselves:
+# tests/skills/feature-3331-{clarify-intent-driver-completion,drivers-workflow-outline-gate,make-detail-plan-driver-review,worktree-start-driver,drivers-workflow-write-code}.js.
 # The reference to CPA-3, backticked or bare; the sentence around it is not pinned.
 TRIGGER_RE='skills/_shared/confirm-plan\.md`? CPA-3'
 
 check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "expected [$2] got [$3]"; fi; }
-count_fixed() { grep -cF -- "$1" "$2" 2>/dev/null || true; }
 sec_triggers() { printf '%s\n' "$1" | grep -cE -- "$TRIGGER_RE" || true; }
 
 # section <file> <ID>: from the first line whose head (after blanks, ** or #) is
@@ -45,36 +45,14 @@ check "CPA-3 has a display-only GATE_CONFIRM_ line" yes \
 case_end
 
 echo "=== gate sections: non-empty, carry the trigger, zero bin/confirm-off ==="
-case_begin "gate-sections-no-confirm-off" "skills/write-code/SKILL.md"
-for pair in "$MOP:MOP-8" "$MDP:MDP-7" "$WCD:WCD-6" "$UD:UD-5" "$WS:WS-7" "$CPA:CPA-3"; do
+case_begin "gate-sections-no-confirm-off" "skills/update-docs/SKILL.md"
+for pair in "$UD:UD-5" "$CPA:CPA-3"; do
   f="${pair%:*}"; id="${pair##*:}"; S="$(section "$f" "$id")"
   check "$id: section extracted (non-empty)" yes "$([ -n "$S" ] && echo yes || echo no)"
   if [ "$id" = "CPA-3" ]; then n="$(sec_count "$S" '--gate')"; else n="$(sec_triggers "$S")"; fi
   check "$id: section carries the trigger" yes "$([ "$n" -ge 1 ] && echo yes || echo no)"
   check "$id: zero bin/confirm-off" 0 "$(sec_count "$S" 'bin/confirm-off')"
 done
-case_end
-
-echo "=== make-detail-plan: gate before CONV_LANG, detector folded into --gate ==="
-case_begin "mdp7-order-and-scope-change" "skills/make-detail-plan/SKILL.md"
-T_LN="$(grep -nE -- "$TRIGGER_RE" "$MDP" | head -n 1 | cut -d: -f1)"
-C_LN="$(grep -nF 'CONV_LANG' "$MDP" | head -n 1 | cut -d: -f1)"
-check "trigger line found" yes "$([ -n "$T_LN" ] && echo yes || echo no)"
-check "CONV_LANG line found" yes "$([ -n "$C_LN" ] && echo yes || echo no)"
-check "trigger line precedes the first CONV_LANG line" yes \
-  "$([ -n "$T_LN" ] && [ -n "$C_LN" ] && [ "$T_LN" -lt "$C_LN" ] && echo yes || echo no)"
-check "no direct detect-scope-change call" 0 "$(count_fixed 'detect-scope-change' "$MDP")"
-check "MDP-7 names --scope-change-approved" yes \
-  "$([ "$(sec_count "$(section "$MDP" MDP-7)" '--scope-change-approved')" -ge 1 ] && echo yes || echo no)"
-case_end
-
-echo "=== worktree-start: --headless exception line ==="
-case_begin "worktree-start-headless-exception" "skills/worktree-start/SKILL.md"
-S="$(section "$WS" WS-7)"
-check "WS-7 has the --headless skip-the-gate-check line" yes \
-  "$(printf '%s\n' "$S" | grep -F -- '--headless' | grep -qF 'skip the gate check' && echo yes || echo no)"
-check "the --headless line resolves to proceed" yes \
-  "$(printf '%s\n' "$S" | grep -F 'skip the gate check' | grep -qF 'proceed' && echo yes || echo no)"
 case_end
 
 # branch <section-text> <value>: from the line naming `GATE_ACTION=<value>` up to the next
@@ -88,13 +66,12 @@ branch_ok() {
 }
 file_of() {
   case "$1" in
-    MOP-8) echo "$MOP" ;; MDP-7) echo "$MDP" ;;
-    WCD-6) echo "$WCD" ;; UD-5) echo "$UD" ;; WS-7) echo "$WS" ;; *) echo "" ;;
+    UD-5) echo "$UD" ;; *) echo "" ;;
   esac
 }
 
 echo "=== each gate section names both the proceed (OFF) and the ask (ON) branch ==="
-case_begin "gate-sections-name-both-branches" "skills/make-outline-plan/SKILL.md"
+case_begin "gate-sections-name-both-branches" "skills/update-docs/SKILL.md"
 # Rows: id|proceed marker|ask marker — the marker is what makes each branch the OFF / ON one.
 while IFS='|' read -r id pm am; do
   f="$(file_of "$id")"
@@ -102,28 +79,19 @@ while IFS='|' read -r id pm am; do
   check "$id: proceed branch carries its OFF marker" yes "$(branch_ok "$f" "$id" proceed "$pm")"
   check "$id: ask branch carries its ON marker" yes "$(branch_ok "$f" "$id" ask "$am")"
 done <<'ROWS'
-MOP-8|without `<<WORKFLOW_CONFIRM_OUTLINE>>`|WORKFLOW_CONFIRM_OUTLINE: {
-MDP-7|WORKFLOW_MARK_STEP_detail_complete|WORKFLOW_CONFIRM_DETAIL: {
-WCD-6|Completion|--step write_code
 UD-5|without waiting|AskUserQuestion
-WS-7|surface summary, proceed.|AskUserQuestion
 ROWS
 case_end
 
-# CI-5 ask emits the CONFIRM_INTENT sentinel that hooks/lib/sentinel-patterns.js reads.
-case_begin "ci5-emits-confirm-intent" "skills/clarify-intent/SKILL.md"
-check "CI-5: ask branch carries its ON marker" yes "$(branch_ok "$CI" CI-5 ask 'WORKFLOW_CONFIRM_INTENT: {')"
-case_end
-
 echo "=== mutation probe: the branch assertions can fail (temp copies only) ==="
-case_begin "branch-assertion-mutation-probe" "skills/write-code/SKILL.md"
+case_begin "branch-assertion-mutation-probe" "skills/update-docs/SKILL.md"
 MUT="$(make_tmp)"; trap 'rm -rf "$MUT"' EXIT
-sed -e 's/GATE_ACTION=proceed/GATE_ACTION=TMPSWAP/' -e 's/GATE_ACTION=ask/GATE_ACTION=proceed/' -e 's/GATE_ACTION=TMPSWAP/GATE_ACTION=ask/' "$WCD" > "$MUT/wcd-swapped.md"
-grep -vF '`GATE_ACTION=ask`' "$WCD" > "$MUT/wcd-no-ask.md"
-check "control: the unmutated copy passes" yes "$(cp "$WCD" "$MUT/wcd-orig.md"; branch_ok "$MUT/wcd-orig.md" WCD-6 proceed "Completion")"
-check "swapped branches: proceed marker check fails" no "$(branch_ok "$MUT/wcd-swapped.md" WCD-6 proceed "Completion")"
-check "swapped branches: ask marker check fails" no "$(branch_ok "$MUT/wcd-swapped.md" WCD-6 ask "--step write_code")"
-check "removed ask branch: ask check fails" no "$(branch_ok "$MUT/wcd-no-ask.md" WCD-6 ask "--step write_code")"
+sed -e 's/GATE_ACTION=proceed/GATE_ACTION=TMPSWAP/' -e 's/GATE_ACTION=ask/GATE_ACTION=proceed/' -e 's/GATE_ACTION=TMPSWAP/GATE_ACTION=ask/' "$UD" > "$MUT/ud-swapped.md"
+grep -vF '`GATE_ACTION=ask`' "$UD" > "$MUT/ud-no-ask.md"
+check "control: the unmutated copy passes" yes "$(cp "$UD" "$MUT/ud-orig.md"; branch_ok "$MUT/ud-orig.md" UD-5 proceed "without waiting")"
+check "swapped branches: proceed marker check fails" no "$(branch_ok "$MUT/ud-swapped.md" UD-5 proceed "without waiting")"
+check "swapped branches: ask marker check fails" no "$(branch_ok "$MUT/ud-swapped.md" UD-5 ask "AskUserQuestion")"
+check "removed ask branch: ask check fails" no "$(branch_ok "$MUT/ud-no-ask.md" UD-5 ask "AskUserQuestion")"
 case_end
 
 echo ""

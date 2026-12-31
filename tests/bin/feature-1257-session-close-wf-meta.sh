@@ -61,19 +61,12 @@ run_with_timeout() {
     fi
 }
 
-# ============ T1: --wf-meta <outfile> → exit 0, valid JSON, PR fields empty, stdout ENV_FILE= ============
+# ============ T1: --wf-meta --session <sid> → exit 0, valid JSON, PR fields empty, stdout ENV_FILE= ============
 
 test_T1_build_env_wf_meta_exit0_and_json() {
-    # #2434: the legacy argument must name the derived control path (legacy shim).
     local outfile="$SC_DERIVED_ENV"
-    local node_outfile
-    if command -v cygpath >/dev/null 2>&1; then
-        node_outfile="$(cygpath -m "$outfile")"
-    else
-        node_outfile="$outfile"
-    fi
     local stdout_out
-    stdout_out="$(run_with_timeout 30 node "$BUILD_ENV_JS" --wf-meta "$node_outfile" 2>/dev/null)"
+    stdout_out="$(run_with_timeout 30 node "$BUILD_ENV_JS" --wf-meta --session "$SC_SID" 2>/dev/null)"
     local exit_code=$?
     if [ "$exit_code" != "0" ]; then
         fail "T1_build_env_wf_meta: expected exit 0, got $exit_code"
@@ -104,7 +97,7 @@ test_T1_build_env_wf_meta_exit0_and_json() {
     fi
 }
 
-# ============ T2: --wf-meta (no outfile) → exit 1 + stderr usage message ============
+# ============ T2: --wf-meta (no --session) → exit 1 + stderr usage message ============
 
 test_T2_build_env_wf_meta_no_outfile_exit1() {
     local stderr_out
@@ -237,16 +230,9 @@ test_T5_write_outcome_wf_meta_empty() {
 # ============ T6: env JSON from --wf-meta has BRANCH/PR_NUMBER/PR_TITLE/PR_URL/PR_STATE all empty string ============
 
 test_T6_build_env_wf_meta_pr_fields_empty() {
-    # #2434: the legacy argument must name the derived control path (legacy shim).
     local outfile="$SC_DERIVED_ENV"
     rm -f "$outfile"
-    local node_outfile
-    if command -v cygpath >/dev/null 2>&1; then
-        node_outfile="$(cygpath -m "$outfile")"
-    else
-        node_outfile="$outfile"
-    fi
-    run_with_timeout 30 node "$BUILD_ENV_JS" --wf-meta "$node_outfile" >/dev/null 2>&1
+    run_with_timeout 30 node "$BUILD_ENV_JS" --wf-meta --session "$SC_SID" >/dev/null 2>&1
     local exit_code=$?
     if [ "$exit_code" != "0" ]; then
         fail "T6_build_env_wf_meta_pr_fields_empty: build-env --wf-meta exited $exit_code (not yet implemented?)"
@@ -274,29 +260,23 @@ test_T6_build_env_wf_meta_pr_fields_empty() {
 }
 
 # ============ T7: regression guard — normal mode (no --wf-meta) still dispatches correctly ============
-# Source not yet modified, so T7 tests existing behavior which should PASS.
 # In the test environment, `gh pr list` may fail (no PR or not in git repo).
-# We verify: argv[2] is treated as outfile (not --wf-meta), exit is 0 or 1,
+# We verify: the arguments are accepted (no usage error), exit is 0 or 1,
 # and the script doesn't crash with an unhandled exception trace.
 
 test_T7_build_env_normal_mode_regression() {
-    # #2434: the legacy argument must name the derived control path (legacy shim).
-    local outfile="$SC_DERIVED_ENV"
-    local node_outfile
-    if command -v cygpath >/dev/null 2>&1; then
-        node_outfile="$(cygpath -m "$outfile")"
-    else
-        node_outfile="$outfile"
-    fi
-
     local stdout_out stderr_out
     # Capture stderr separately; redirect stdout for later inspection
-    stderr_out="$(run_with_timeout 30 node "$BUILD_ENV_JS" "$node_outfile" 2>&1 >/dev/null)"
+    stderr_out="$(run_with_timeout 30 node "$BUILD_ENV_JS" --session "$SC_SID" 2>&1 >/dev/null)"
     local exit_code=$?
 
+    if printf '%s' "$stderr_out" | grep -qi "usage"; then
+        fail "T7_build_env_normal_mode_regression: --session alone was refused as a usage error: $stderr_out"
+        return
+    fi
     if [ "$exit_code" = "0" ]; then
         # gh succeeded; run again to capture stdout
-        stdout_out="$(run_with_timeout 30 node "$BUILD_ENV_JS" "$node_outfile" 2>/dev/null)"
+        stdout_out="$(run_with_timeout 30 node "$BUILD_ENV_JS" --session "$SC_SID" 2>/dev/null)"
         if echo "$stdout_out" | grep -q "^ENV_FILE="; then
             pass "T7_build_env_normal_mode_regression: exit 0, ENV_FILE= on stdout (normal mode intact)"
         else
@@ -350,27 +330,23 @@ test_N1_build_env_wf_meta_session_derives_control_path() {
     pass "N1_wf_meta_session: --wf-meta --session writes <wf>/<sid>.control/final-report-env.json only"
 }
 
-test_N2_build_env_legacy_derived_path_accepted() {
-    sc_reset
-    sc_build_env --wf-meta "$SC_DERIVED_ENV"
-    if [ "$SC_RC" = "0" ] && [ -f "$SC_DERIVED_ENV" ] && ! sc_plans_has_control; then
-        pass "N2_legacy_derived_path: the derived control path is accepted as a legacy argument"
-    else
-        fail "N2_legacy_derived_path: rc=$SC_RC derived_exists=$([ -f "$SC_DERIVED_ENV" ] && echo y || echo n)"
-    fi
+# A path argument is never accepted, whichever file it names: --session is the only way in.
+test_N2_N3_build_env_path_argument_refused() {
+    local label arg
+    for label in derived plans; do
+        sc_reset
+        arg="$SC_DERIVED_ENV"
+        [ "$label" = "plans" ] && arg="${PLANS_DIR}/${SC_SID}-final-report-env.json"
+        sc_build_env --wf-meta "$arg"
+        if [ "$SC_RC" != "0" ] && [ ! -e "$SC_DERIVED_ENV" ] && ! sc_plans_has_control; then
+            pass "N2_N3_path_argument[$label]: refused with rc=$SC_RC and nothing written"
+        else
+            fail "N2_N3_path_argument[$label]: rc=$SC_RC derived_exists=$([ -f "$SC_DERIVED_ENV" ] && echo y || echo n)"
+        fi
+    done
 }
 
-test_N3_build_env_legacy_plans_basename_redirected() {
-    sc_reset
-    local legacy="${PLANS_DIR}/${SC_SID}-final-report-env.json"
-    sc_build_env --wf-meta "$legacy"
-    if [ "$SC_RC" != "0" ]; then fail "N3_legacy_plans_basename: expected exit 0, got $SC_RC"; return; fi
-    if [ -e "$legacy" ]; then fail "N3_legacy_plans_basename: the control file was written into PLANS_DIR ($legacy)"; return; fi
-    if [ ! -f "$SC_DERIVED_ENV" ]; then fail "N3_legacy_plans_basename: result did not land at the derived path"; return; fi
-    pass "N3_legacy_plans_basename: <plans>/<sid>-final-report-env.json is redirected to the derived path"
-}
-
-# name | legacy argument (relative names are made absolute below) — every row must be refused.
+# name | path argument (relative names are made absolute below) — every row must be refused.
 test_N4_build_env_rejects_foreign_paths() {
     local name arg
     while IFS='|' read -r name arg; do
@@ -445,8 +421,7 @@ test_T5_write_outcome_wf_meta_empty
 test_T6_build_env_wf_meta_pr_fields_empty
 test_T7_build_env_normal_mode_regression
 test_N1_build_env_wf_meta_session_derives_control_path
-test_N2_build_env_legacy_derived_path_accepted
-test_N3_build_env_legacy_plans_basename_redirected
+test_N2_N3_build_env_path_argument_refused
 test_N4_build_env_rejects_foreign_paths
 test_N5_build_env_session_with_other_sid_path_rejected
 test_N6_build_env_invalid_or_missing_sid_rejected

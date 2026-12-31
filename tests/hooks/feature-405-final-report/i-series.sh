@@ -3,8 +3,8 @@
 # Tests: skills/worktree-end/SKILL.md, skills/worktree-end/scripts/detect-restart.sh
 # Tags: scope:common
 #
-# (R/T renderer tests removed in #771; I3–I6 kept since they test SKILL.md
-# structural invariants that are still relevant.)
+# R/T renderer tests were removed in #771. The capture step's order and command:
+# tests/skills/feature-3331-drivers-release-worktree-end.js (#3331).
 #
 # Sourced helpers: feature-405-final-report/helpers.sh
 
@@ -18,38 +18,6 @@ test_I3_skill_md_grep_invariant() {
         pass "I3: SKILL.md Step 7 Final report heading correctly absent (moved to /session-close)"
     else
         fail "I3: expected 0 occurrences of '7. **Final report' (Step 7 removed in #608), got $count"
-    fi
-}
-
-test_I4_skill_md_has_step_5_5() {
-    require_skill_md "I4_skill_md_has_step_5_5" || return
-    local ln7 ln8 ln9
-    ln7="$(grep -n '^### WE-7 ' "$SKILL_MD" | head -1 | cut -d: -f1)"
-    ln8="$(grep -n '^### WE-8 ' "$SKILL_MD" | head -1 | cut -d: -f1)"
-    ln9="$(grep -n '^### WE-9 ' "$SKILL_MD" | head -1 | cut -d: -f1)"
-    if [ -n "$ln7" ] && [ -n "$ln8" ] && [ -n "$ln9" ] \
-       && [ "$ln7" -lt "$ln8" ] && [ "$ln8" -lt "$ln9" ]; then
-        pass "I4: WE-8 (capture) sits between WE-7 (line $ln7) and WE-9 (line $ln9) at line $ln8"
-    else
-        fail "I4: ordering wrong (WE-7=$ln7 WE-8=$ln8 WE-9=$ln9)"
-    fi
-}
-
-test_I5_no_eval_in_skill_md() {
-    require_skill_md "I5_no_eval_in_skill_md" || return
-    local ln8 ln9
-    ln8="$(grep -n '^### WE-8 ' "$SKILL_MD" | head -1 | cut -d: -f1)"
-    ln9="$(grep -n '^### WE-9 ' "$SKILL_MD" | head -1 | cut -d: -f1)"
-    if [ -z "$ln8" ] || [ -z "$ln9" ]; then
-        fail "I5: could not locate WE-8 or WE-9 in SKILL.md"
-        return
-    fi
-    local region
-    region="$(awk -v a="$ln8" -v b="$ln9" 'NR>=a && NR<b' "$SKILL_MD")"
-    if echo "$region" | grep -qE '\beval\b'; then
-        fail "I5: WE-8 region contains 'eval' (unsafe pattern)"
-    else
-        pass "I5: no 'eval' in WE-8 region"
     fi
 }
 
@@ -172,32 +140,14 @@ $out"
     pass "I14: dispatcher exits nonzero and reports a FAIL: line when a child crashes with no output (rc=$rc)"
 }
 
-test_I11_skill_md_step5_5_node_json_write() {
-    require_skill_md "I11_skill_md_step5_5_node_json_write" || return
-    local region
-    region="$(awk '/^### WE-8 /{found=1;next} found{if(/^### /){exit}print}' "$SKILL_MD")"
-    if [ -z "$region" ]; then
-        fail "I11: WE-8 region not found in SKILL.md"
-        return
-    fi
-    if echo "$region" | grep -qF "capture-env.sh"; then
-        pass "I11: SKILL.md WE-8 invokes capture-env.sh"
-    else
-        fail "I11: WE-8 missing capture-env.sh"
-    fi
-}
-
 # ============ Run all ============
 
 test_I3_skill_md_grep_invariant
-test_I4_skill_md_has_step_5_5
-test_I5_no_eval_in_skill_md
 
 test_I12_detect_restart_failsafe
 test_I13_detect_restart_rules_reason
 test_I13b_detect_restart_rules_and_claude_priority
 
-test_I11_skill_md_step5_5_node_json_write
 test_I14_dispatcher_propagates_crashed_child_exit_code
 
 echo ""

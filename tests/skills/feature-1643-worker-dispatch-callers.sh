@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/skills/feature-1643-worker-dispatch-callers.sh
-# Tests: skills/_shared/worker-dispatch.md, hooks/lib/worker-dispatch-registry.js, skills/run-tests/SKILL.md, skills/worktree-start/SKILL.md, skills/worktree-end/SKILL.md, skills/worktree-end/scripts/cleanup-cascade.md, skills/update-docs/SKILL.md, skills/issue-reconcile/SKILL.md, skills/session-close/SKILL.md, skills/_shared/commit-push-dispatch.md, skills/issue-close-stage/SKILL.md, skills/issue-close-finalize/SKILL.md
+# Tests: skills/_shared/worker-dispatch.md, hooks/lib/worker-dispatch-registry.js, skills/run-tests/SKILL.md, skills/worktree-start/SKILL.md, skills/worktree-end/SKILL.md,skills/update-docs/SKILL.md, skills/issue-reconcile/SKILL.md, skills/session-close/SKILL.md, skills/_shared/commit-push-dispatch.md, skills/issue-close-stage/SKILL.md, skills/issue-close-finalize/SKILL.md
 # Tags: worker-dispatch, callers, skill-orchestration, static, regression, TL1, scope:issue-specific, commit-timeout, wd-cp, background-dispatch
 #
 # Issue #1643/#1673 caller-side contract: every calling skill dispatches its worker per
@@ -42,12 +42,12 @@ trap 'rm -rf "$TMPD"' EXIT
 # finalize_terminal); the row anchors the initial pass, and the whole-file check
 # in Group B plus the Group C negatives cover the other two.
 CALLER_TABLE='skills/run-tests/SKILL.md|test-runner|RNT-7|RNT-7.|RNT-8.
-skills/worktree-start/SKILL.md|worktree-copy|WS-7|WS-7.|WS-8.
-skills/worktree-end/SKILL.md|worktree-backup|WE-5|### WE-5|### WE-6
+skills/worktree-start/SKILL.md|worktree-copy|WS-7|- WS-7:|- WS-8:
+skills/worktree-end/SKILL.md|worktree-backup|WE-5|### WE-5|### Before the removal
 skills/update-docs/SKILL.md|doc-append|UD-9a/UD-9b|UD-9a.|UD-9c.
-skills/worktree-end/scripts/cleanup-cascade.md|doc-append|WE-17|## WE-17|## WE-18
+skills/worktree-end/SKILL.md|doc-append|WE-17|- WE-17:|## Rules
 skills/issue-reconcile/SKILL.md|issue-reconcile|IRC-2|## IRC-2:|## IRC-3:
-skills/session-close/SKILL.md|session-close-gate|SC-4+SC-5|## SC-4+SC-5|## SC-6
+skills/session-close/SKILL.md|session-close-gate|SC-4+SC-5|- SC-4+SC-5:|- SC-6:
 skills/_shared/commit-push-dispatch.md|commit-push|CP-2-dispatch|## Dispatch|## Outcomes
 skills/issue-close-stage/SKILL.md|issue-close-stage|Delegation|## Delegation|## End
 skills/issue-close-finalize/SKILL.md|issue-close-finalize|Delegation-initial|## Delegation — initial pass|## ICF-D..ICF-G loop'
@@ -300,38 +300,7 @@ group_shared_command_purity() {
     fi
 }
 
-group_shared_exit_codes() {
-    if [ ! -f "$SHARED_MD" ]; then
-        fail "D2: $SHARED_REL missing"
-        return
-    fi
-    local has_zero has_failed has_two
-    has_zero=0; has_failed=0; has_two=0
-    grep -qE 'Exit 0' "$SHARED_MD" && has_zero=1
-    grep -qF 'status: failed' "$SHARED_MD" && has_failed=1
-    grep -qE 'Exit 2' "$SHARED_MD" && has_two=1
-    if [ "$has_zero" -eq 1 ] && [ "$has_failed" -eq 1 ] && [ "$has_two" -eq 1 ]; then
-        pass "D2: $SHARED_REL documents exit 0 (rendered output incl. status: failed) and exit 2 (unusable invocation)"
-    else
-        fail "D2: exit-code contract incomplete" "exit0=$has_zero status-failed=$has_failed exit2=$has_two"
-    fi
-}
-
-group_shared_payload_location() {
-    if [ ! -f "$SHARED_MD" ]; then
-        fail "D3: $SHARED_REL missing"
-        return
-    fi
-    local uses_cli refuses_direct
-    uses_cli=0; refuses_direct=0
-    grep -qE 'bin/worker-dispatch-payload' "$SHARED_MD" && uses_cli=1
-    grep -qE 'Never write the payload directly' "$SHARED_MD" && refuses_direct=1
-    if [ "$uses_cli" -eq 1 ] && [ "$refuses_direct" -eq 1 ]; then
-        pass "D3: $SHARED_REL routes payload writes through bin/worker-dispatch-payload"
-    else
-        fail "D3: payload-location rule incomplete" "cli-rule=$uses_cli never-direct=$refuses_direct"
-    fi
-}
+# The exit codes and the payload location are printed by `bin/procedure-steps worker-dispatch` (#3331).
 
 case_begin "registry-coverage" "hooks/lib/worker-dispatch-registry.js"
 group_table_covers_registry
@@ -346,8 +315,6 @@ group_no_caller_references_legacy
 group_no_task_tool_dispatch
 group_negative_detector_probe
 group_shared_command_purity
-group_shared_exit_codes
-group_shared_payload_location
 case_end
 
 echo ""

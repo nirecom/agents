@@ -83,13 +83,16 @@ mk() {
 }
 
 DOUT=""; DRC=0
-# dispatch <payload-json> [ENV=VAL ...] — run the backup worker.
+CTRL_RAW="$TMPD/wf/wt-1937.control"; mkdir -p "$CTRL_RAW"
+# dispatch <payload-json> [ENV=VAL ...] — run the backup worker; a payload is one-shot.
+SEQ=0
 dispatch() {
-    local payload="$1"; shift
-    printf '%s' "$payload" > "$PLANS_RAW/p.json"
+    local payload="$1" pfile; shift
+    SEQ=$((SEQ + 1)); pfile="$CTRL_RAW/worker-worktree-backup-$SEQ.json"
+    printf '%s' "$payload" > "$pfile"
     DRC=0
     DOUT="$(run_with_timeout 90 env -u CLAUDE_CODE_SESSION_ID "WORKFLOW_PLANS_DIR=$PLANS" "WORKFLOW_STATE_DIR=$WF_PIN" "$@" \
-        node "$(nodepath "$DISPATCH_JS")" worktree-backup "$MAIN" "$(nodepath "$PLANS_RAW/p.json")" 2>/dev/null)" || DRC=$?
+        node "$(nodepath "$DISPATCH_JS")" worktree-backup "$MAIN" "$(nodepath "$pfile")" 2>/dev/null)" || DRC=$?
 }
 field_of() {
     local v

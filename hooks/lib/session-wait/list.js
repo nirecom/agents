@@ -100,10 +100,11 @@ function namesOf() {
 
 const stateKey = (ref) => `${String(ref.repo).toLowerCase()}#${ref.number}`;
 
-// describe(sessions, {home, deadlineAt}) -> each session with name, own and refs [{ref, text, state}] for display.
+// describe(sessions, {home, deadlineAt, local}) -> each session with name, own and refs [{ref, text, state}] for
+// display; local: true skips the forge read, so every ref shows (?) (#3380).
 function describe(sessions, opts) {
   const o = opts || {};
-  const states = statesOf(sessions, Number.isFinite(o.deadlineAt) ? o.deadlineAt : Date.now() + FORGE_CAP_MS);
+  const states = o.local === true ? new Map() : statesOf(sessions, Number.isFinite(o.deadlineAt) ? o.deadlineAt : Date.now() + FORGE_CAP_MS);
   const names = namesOf();
   return sessions.map((s) => ({
     sid: s.sid, name: names.get(s.sid) || null, own: s.own, by: s.wait.by,
@@ -115,7 +116,7 @@ function describe(sessions, opts) {
   }));
 }
 
-// waitLinesOf(role, {censusHolder, deadline, reserveMs, pml2Of}) -> {summary, lines}: the injection's summary line
+// waitLinesOf(role, {censusHolder, deadline, reserveMs, pml2Of, local}) -> {summary, lines}: the injection's summary line
 // (null when no wait) and its detail lines. Never throws (fail-open: an unknown summary).
 function waitLinesOf(role, opts) {
   const o = opts || {};
@@ -125,7 +126,7 @@ function waitLinesOf(role, opts) {
     if (w.unknown) return unknown;
     if (w.sessions.length === 0) return { summary: null, lines: [] };
     const room = o.deadline ? Math.floor(o.deadline.sliceMs(FORGE_CAP_MS, o.reserveMs || 0)) : FORGE_CAP_MS;
-    const shown = describe(w.sessions, { home: role.home, deadlineAt: Date.now() + Math.max(0, room) });
+    const shown = describe(w.sessions, { home: role.home, deadlineAt: Date.now() + Math.max(0, room), local: o.local });
     const lines = shown.slice(0, WAIT_LINES_MAX).map((s) => `Waiting: ${s.name || s.sid.slice(0, 8)}${s.own ? ` (${refDisplay(s.own, role.home)})` : ""} on ${s.refs.map((r) => r.text).join(", ")}`);
     if (shown.length > WAIT_LINES_MAX) lines.push(`… +${shown.length - WAIT_LINES_MAX} more: ${LIST_CMD}`);
     return { summary: `Waiting sessions: ${shown.length}; list: ${LIST_CMD}`, lines };

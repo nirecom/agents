@@ -23,7 +23,7 @@ A snapshot in this state is called a **Windows-form snapshot**.
 
 Two triggers share that library, both fail-open (never block a tool call, always exit 0):
 
-- **SessionStart** (`hooks/session-start.js`) scans every snapshot and injects `WARNING (shell snapshot): ...` lines into `additionalContext`.
+- **SessionStart** (`hooks/session-start-followup.js`) scans every snapshot and injects `WARNING (shell snapshot): ...` lines into `additionalContext`.
 - **PostToolUse / PostToolUseFailure, matcher `Bash`** (`hooks/postuse-shell-snapshot-repair.js`, decision logic in `hooks/postuse-shell-snapshot-repair/session-check.js`). The first Bash call of a session scans once and leaves a per-session marker; afterwards only an `Exit code 127` failure rescans. Only snapshots created since the session began are considered, so other live sessions' files are left to SessionStart. The hook never re-runs the failed command; the notice tells the model to check for side effects before re-running it.
 
 The repair takes effect for the next Bash call. When `cygpath` cannot be found, or the value cannot be converted safely, the snapshot is left alone and the notice says `not rewritten (windows-form, cygpath-unavailable)` or `windows-unrepairable`.

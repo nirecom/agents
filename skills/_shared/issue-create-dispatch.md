@@ -1,6 +1,6 @@
 # Issue Create Dispatch (Phase 4)
 
-`skills/issue-create/SKILL.md` owns the dispatch call, the parent vetting, the stdout contract, the bulk manifest path and Phase 5.
+`skills/issue-create/SKILL.md` owns the parent vetting and the stdout contract; its driver prints the dispatch call, the bulk manifest path and the record call.
 
 ## Final artifact
 

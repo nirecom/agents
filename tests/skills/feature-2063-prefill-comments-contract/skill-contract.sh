@@ -1,25 +1,24 @@
 #!/usr/bin/env bash
 # tests/skills/feature-2063-prefill-comments-contract/skill-contract.sh
 # Tests: skills/workflow-init/SKILL.md, bin/workflow/render-issue-comments
-# Tags: workflow-init, prompt-contract, static-grep, issue-comments, tl2, scope:issue-specific
+# Tags: workflow-init, issue-comments, tl2, scope:issue-specific
 
-# W3b, W4, W7, W8 (#2063): the B1 command WI-12 Path B carries, executed against a real two-issue driver session and a degraded checkpoint, and the degraded-checkpoint exit contract.
+# W3b (#2063): the render command the workflow-init driver prints, executed against a real two-issue driver session.
 
-# TL3 gap: whether the agent performs the documented steps is not observable — only
+# TL3 gap: whether the agent performs the printed steps is not observable — only
 # the command it is told to run is. Mitigated at WORKFLOW_USER_VERIFIED
 # preflight via bin/check-verification-gate.sh category: skill-orchestration.
 
 set -u
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_lib.sh"
 
-# --- W3b: the B1 instruction, resolved against a REAL multi-issue session ---------
+# --- W3b: the printed command against a REAL multi-issue session ------------------
 # P26 (feature-2063-render-issue-comments/render-contract.sh) proves `--issue` selects,
-# but from a hand-built checkpoint with no driver and no SKILL.md in the loop. Nothing
-# there covers the failure that actually damages a session: two issues on one
-# workflow-init run, and the prefill seeded from the wrong one.
-# So a REAL two-issue driver session is built, ISSUES[0] is read off its own
-# checkpoint, and the extracted B1 command plus the writer step's own component list
-# are executed against it with that real number substituted for `<N>`.
+# but from a hand-built checkpoint with no driver in the loop. Nothing there covers the
+# failure that actually damages a session: two issues on one workflow-init run, and the
+# prefill seeded from the wrong one.
+# So a REAL two-issue session is built, and its checkpoint goes through the
+# workflow-init driver, whose command and prefill lines are executed and assembled.
 W3B_SH="$TMPD/w3b-session.sh"
 W3B_CKPT="$TMPD/w3b-ckpt.json"
 # A subprocess on purpose: the driver harness defines its own pass/fail/__LIB_SCRIPT_CHECKOUT_ROOT and
@@ -80,61 +79,45 @@ else
             fail "W3b: the sibling issue never reached the checkpoint cache, so a leak could not show: '$(printf '%s' "$W3B_SIB" | head -c 200)'" ;;
     esac
 fi
-if [ "$W3B_READY" != "1" ] || [ -z "$CMD_TEMPLATE" ]; then
-    fail "W3b(i): the B1 command's exit status against a real multi-issue session is not observable"
+W3B_CMD=""
+if [ "$W3B_READY" = "1" ]; then
+    run_path_b "$(nodepath "$W3B_CKPT")"
+    W3B_CMD="$(b1_cmd)"
+fi
+if [ -z "$W3B_CMD" ]; then
+    fail "W3b(i): the printed command's exit status against a real multi-issue session is not observable"
     fail "W3b(ii): ISSUES[0]'s own comment reaching the prefill is not observable"
     fail "W3b(iii): the sibling issue's comment staying OUT of the prefill is not observable"
     fail "W3b(iii): the sibling issue's title staying OUT of the prefill is not observable"
     fail "W3b(iii): the sibling issue's body staying OUT of the prefill is not observable"
 else
-    # The REAL number, read off the driver's own checkpoint — not the `<N>` placeholder.
-    W3B_CMD="$(subst_raw "$CMD_TEMPLATE" "$W3B_CKPT" "$W3B_FIRST")"
     W3B_SECTION="$(bash -c "$W3B_CMD" 2>"$TMPD/w3b.err")"
     W3B_RC=$?
-    assert_eq "W3b(i): the extracted B1 command exits 0 for ISSUES[0] of a two-issue session" "0" "$W3B_RC"
+    assert_eq "W3b(i): the printed command exits 0 for ISSUES[0] of a two-issue session" "0" "$W3B_RC"
     W3B_FILE="$TMPD/issue-prefill-multi.md"
-    W3B_COMPONENTS="$(writer_components "$(writer_line)")"
-    if [ -z "$W3B_COMPONENTS" ]; then
-        fail "W3b(ii): SKILL.md names no writer components — the assembled prefill is not observable"
-        fail "W3b(iii): SKILL.md names no writer components — the sibling-absence hunt is not observable"
-    else
-        assemble_prefill "$W3B_FILE" "$W3B_COMPONENTS" "$W3B_FIRST" \
-            "$(ckpt_field "$W3B_CKPT" "state.issue_json_cache.$W3B_FIRST.title")" \
-            "$(ckpt_field "$W3B_CKPT" "state.issue_json_cache.$W3B_FIRST.body")" \
-            "$W3B_SECTION"
-        # Positive first: every absence assertion below is gated on it, so a prefill that
-        # rendered nothing at all is reported unmet rather than trivially clean.
-        W3B_LIVE=0
-        if grep -qF -- 'PRIMARY-COMMENT-4310' "$W3B_FILE" 2>/dev/null; then
-            W3B_LIVE=1
-            pass "W3b(ii): ISSUES[0]'s own comment is in the assembled prefill"
+    write_prefill "$W3B_FILE" "$W3B_SECTION"
+    # Positive first: every absence assertion below is gated on it, so a prefill that
+    # rendered nothing at all is reported unmet rather than trivially clean.
+    W3B_LIVE=1
+    for W3B_NEEDLE in PRIMARY-COMMENT-4310 PRIMARY-TITLE-4310 PRIMARY-BODY-4310; do
+        if grep -qF -- "$W3B_NEEDLE" "$W3B_FILE" 2>/dev/null; then
+            pass "W3b(ii): ISSUES[0]'s own '$W3B_NEEDLE' is in the assembled prefill"
         else
-            fail "W3b(ii): ISSUES[0]'s comment never reached the prefill: '$(head -c 200 "$W3B_FILE" 2>/dev/null)' err='$(head -c 160 "$TMPD/w3b.err")'"
+            W3B_LIVE=0
+            fail "W3b(ii): '$W3B_NEEDLE' never reached the prefill: '$(head -c 200 "$W3B_FILE" 2>/dev/null)' err='$(head -c 160 "$TMPD/w3b.err")'"
         fi
-        for W3B_NEEDLE in SIBLING-COMMENT-4311 SIBLING-TITLE-4311 SIBLING-BODY-4311; do
-            if [ "$W3B_LIVE" != "1" ]; then
-                fail "W3b(iii): '$W3B_NEEDLE' absence is unfalsifiable — nothing of ISSUES[0] was assembled either"
-            elif ! printf '%s' "$W3B_SIB" | grep -qF -- "$W3B_NEEDLE"; then
-                fail "W3b(iii): '$W3B_NEEDLE' is not in the sibling's own cache entry — its absence from the prefill proves nothing"
-            elif grep -qF -- "$W3B_NEEDLE" "$W3B_FILE" 2>/dev/null; then
-                fail "W3b(iii): the sibling issue's '$W3B_NEEDLE' leaked into ISSUES[0]'s prefill"
-            else
-                pass "W3b(iii): the sibling issue's '$W3B_NEEDLE' is absent from ISSUES[0]'s prefill"
-            fi
-        done
-    fi
-fi
-
-# --- W4: the non-zero-rc contract is observable ----------------------------------
-if [ -z "$CMD_TEMPLATE" ]; then
-    fail "W4: degraded-run exit code not observable (no command to execute)"
-    fail "W4: degraded-run stdout not observable (no command to execute)"
-else
-    CMD_BROKEN="$(subst_raw "$CMD_TEMPLATE" "$CKPT_BROKEN" "$N")"
-    W4_OUT="$(bash -c "$CMD_BROKEN" 2>"$TMPD/w4.err")"
-    W4_RC=$?
-    assert_eq "W4: a state-less checkpoint exits 3 through the B1 command" "3" "$W4_RC"
-    assert_eq "W4: the degraded run writes nothing to stdout" "" "$W4_OUT"
+    done
+    for W3B_NEEDLE in SIBLING-COMMENT-4311 SIBLING-TITLE-4311 SIBLING-BODY-4311; do
+        if [ "$W3B_LIVE" != "1" ]; then
+            fail "W3b(iii): '$W3B_NEEDLE' absence is unfalsifiable — ISSUES[0] was not assembled in full either"
+        elif ! printf '%s' "$W3B_SIB" | grep -qF -- "$W3B_NEEDLE"; then
+            fail "W3b(iii): '$W3B_NEEDLE' is not in the sibling's own cache entry — its absence from the prefill proves nothing"
+        elif grep -qF -- "$W3B_NEEDLE" "$W3B_FILE" 2>/dev/null; then
+            fail "W3b(iii): the sibling issue's '$W3B_NEEDLE' leaked into ISSUES[0]'s prefill"
+        else
+            pass "W3b(iii): the sibling issue's '$W3B_NEEDLE' is absent from ISSUES[0]'s prefill"
+        fi
+    done
 fi
 
 finish

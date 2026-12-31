@@ -109,7 +109,7 @@ test("the real checkout: pm-pre-pr-contact.md has no violation at all (askuser-n
   const pm = realViolations().filter((v) => fwd(v.file) === PM);
   assert.deepStrictEqual(pm.map((v) => `${fwd(v.file)}:${v.line}:${v.code}`), [], "pm-pre-pr-contact.md violations");
 });
-// #3275: MOP-1's intent choice is decided by scripts/mop-entry-driver.js (ACTION=ask_user), but the
+// #3275: the intent choice is decided by scripts/make-outline-plan-driver.js (ACTION=ask_user), but the
 // checker reads only *.md and scripts/*.sh, so the dialog line itself must stay in SKILL.md.
 test("the real checkout: make-outline-plan.intent-select is raised from a line the checker scans", () => {
   const ID = "make-outline-plan.intent-select";

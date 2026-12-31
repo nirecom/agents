@@ -128,8 +128,8 @@ case_p5b_4() {
 run_case case_p5b_4
 
 # P5B-5: script-level flag contract only — the script deletes a conforming manifest when the caller passes
-# --remove-manifest; without the flag it stays. WHEN to pass the flag (dispatch exited 0) is the SKILL.md
-# procedure's policy, pinned in section-scripts-existence.sh (IC-3013-6) and BMP-7, not decided here.
+# --remove-manifest; without the flag it stays. WHEN to pass the flag (dispatch exited 0) is the
+# policy of issue-create-driver.js, pinned in tests/skills/feature-3331-issue-create-driver/dispatch-to-record.js.
 case_p5b_5() {
     local RC ERR NOTES M1 M2 gone kept
     setup_mock; _p5_fixture

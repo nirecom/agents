@@ -2,27 +2,27 @@
 
 ## Deterministic check
 
-- Get `<sid>` from the standalone command `bash "$AGENTS_MAIN_ROOT/bin/resolve-session-id"`.
-- Run `node "$AGENTS_MAIN_ROOT/bin/check-glossary-drift" --session <sid> --step <step> --record` as a standalone command.
+Run `node "$AGENTS_MAIN_ROOT/bin/procedure-steps" glossary-drift --at start --session <sid> --result <step>` and follow each printed `NEXT_HINT` until it says the procedure ends.
+
 - `clarify_intent` / `outline` / `detail`: run it before the CPA-3 gate check of `skills/_shared/confirm-plan.md`.
 - `review_tests` / `review_security` / `review_docs`: stage the targets first, and rerun it on every later commit that stages targets of the same step.
 - Rerun it after any change to the artifact, the combined glossary, the intent glossary rows, or the check rules.
-- On a `DRIFT` line, fix the artifact and rerun, or add the term to the intent glossary; no approval passes an unfixed finding.
-- After changing the intent glossary, take the `clarify_intent` record and `CONFIRM_INTENT` again before rerunning the stopped check.
-- After that approval, retake the `outline` and `detail` records already taken.
-- Fix an `identifier context` finding by correcting the spelling, and a split identifier in prose by writing it as spelled, in backticks.
 
 ## Reviewer-raised drift
 
-- Reviewers tag judgement drift per `skills/_shared/combined-glossary.md` (reviewer directives).
+Reviewers tag judgement drift per `skills/_shared/combined-glossary.md` (reviewer directives).
+
 - Resolve a tagged concern by fixing the artifact or recording the term in the intent glossary.
 - When the deterministic check finds no drift of the term, a tagged concern may close without a text change; give the reason.
+- To close it, write `{"id": "C<N>", "term": "<term>", "reason": "<reason>"}` to a scratchpad file, then run the command below.
+  - `node "$AGENTS_MAIN_ROOT/bin/procedure-steps" glossary-drift --at reviewer --session <sid> --result <stage> --input <that file>`
+  - `<stage>`: `code`, `tests`, `outline`, `detail`, `intent` or `docs`.
+
+How each stage counts it:
+
 - tests / code: count a concern holding `[glossary-drift ` as a gap / unresolved, never as rejected, whatever `concern-ledger reject` returns.
 - tests: put it in the RT-5c warnings.
 - code: keep it out of the all-rejected path.
-- tests / code: stage the fix, then close the concern with `concern-ledger accept --id C<N> --reason R` while the ledger still exists.
-- On `accept` exit 4, follow the cause it prints and rerun it.
-- outline / detail: the planner closes it with `accepted(glossary-drift): <reason>`; the ledger rescans the draft and refuses while the term drifts.
 - intent / docs: the user decides from the approval list.
 
 ## Approval list

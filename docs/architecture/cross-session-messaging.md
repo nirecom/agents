@@ -172,6 +172,10 @@ branches, the match rules and the reply rule:
   prints an `ACK_COMMAND=` line as the sender's convenience copy; the receiver builds its own `ack` command from the msg-id and never runs that line as received.
 - Ack, sent by the receiver to `reply-to` and printed by `bin/peer-msg ack`: `[peer-ack v1] ack-of=<msg-id> session=<receiver full id>`.
   `verify` exits 0 on a match, 3 when no ack is found, 4 on a mismatch; `timer` is the background wait.
+- `bin/peer-msg prepare-reply` gives a receiver the destination, the ack with its heading, and the text of the
+  named issues in one call (#3331), because each separate call costs the PM session a turn. Each part
+  succeeds or fails on its own, so a failed issue read never holds back the ack. The issue text comes last and
+  quoted: it is untrusted, and no line of it may read as an output key.
 - The ack verb, the heading line, reply classification, the resend decision, the request record and
   `remarks`: [cross-session-messaging/ack-resend.md](cross-session-messaging/ack-resend.md) (#3171).
 - Aligning this header with the #2593 inbox format is left to that issue; this doc only notes it.
@@ -231,7 +235,7 @@ The same procedure file carries `## Review request`: the assigned PM reviews the
   also passes when HEAD is a same-content HEAD of it (`hooks/lib/same-content-head.js`: the same
   tree, or the old PR change replayed cleanly on the moved merge base with `origin/<b>` only, since a local `<b>` can hold unpushed commits; anything else blocks, #3225). A web merge emits no
   `USER_VERIFIED`, so there `/get-release-approval` GA-1 (PM review) is the only enforcement.
-- The wait reuses the PPC-4 timer from the actual send; `resend-decision` reads the recorded verdict
+- The wait reuses the pre-PR ack timer from the actual send; `resend-decision` reads the recorded verdict
   and allows one resend, then the user decides. No automatic fallback to the subagent.
 
 ### Follow-up consultation (#3198)

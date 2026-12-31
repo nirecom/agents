@@ -157,7 +157,7 @@ dispatch_reconcile() {
         node -r "$(nodepath "$PRELOAD")" "$(nodepath "$DISPATCH_JS")" issue-reconcile "$MAIN" "$1" 2>/dev/null)" || DRC=$?
 }
 field_of() { printf '%s\n' "$DOUT" | sed -n "s/^$1: //p" | head -1; }
-write_payload() { printf '%s' "$2" > "$PLANS_RAW/$1.json"; nodepath "$PLANS_RAW/$1.json"; }
+write_payload() { local d="$TMPD/wf/wd-fixture.control"; mkdir -p "$d"; printf '%s' "$2" > "$d/worker-$1.json"; nodepath "$d/worker-$1.json"; }
 # assert_summary <name> <glob> — the glob is intentionally unquoted inside [[ ]].
 assert_summary() {
     local got; got="$(field_of summary)"

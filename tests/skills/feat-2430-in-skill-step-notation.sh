@@ -43,7 +43,6 @@ STEP_RE='(^|[^-A-Za-z_])[Ss]teps? [0-9]+[a-z]?([^A-Za-z0-9_]|$)'
 # Occurrences that are not in-skill step references. file|occurrence substring|reason
 # A row covers only the occurrences lying inside its substring, never the rest of the line.
 ALLOWLIST="$(cat <<'ALLOW'
-skills/migrate-issues/SKILL.md|Steps 4–6|bin/migrate-issues tool stage numbering (--from-step table)
 skills/migrate-issues/SKILL.md|Step 2 skipped (idempotency)|bin/migrate-issues tool stage numbering (sample output)
 skills/migrate-issues/SKILL.md|Steps 3–6 run|bin/migrate-issues tool stage numbering (sample output)
 ALLOW
@@ -135,10 +134,10 @@ while IFS='|' read -r name file content want; do
     got="$(allowed "$file" "$content")"
     if [[ "$got" == "$want" ]]; then pass "N6 allow-$name"; else fail "N6 allow-$name" "want=$want got=$got"; fi
 done <<'TABLE'
-listed-file-and-text|skills/migrate-issues/SKILL.md|MI-10 row: Steps 4–6 done|yes
-same-text-other-file|skills/resume-session/SKILL.md|MI-10 row: Steps 4–6 done|no
+listed-file-and-text|skills/migrate-issues/SKILL.md|MI-10 row: Steps 3–6 run|yes
+same-text-other-file|skills/resume-session/SKILL.md|MI-10 row: Steps 3–6 run|no
 listed-file-other-text|skills/migrate-issues/SKILL.md|see Step 3 below|no
-allowlisted-plus-forbidden-same-line|skills/migrate-issues/SKILL.md|MI-10 row: Steps 4–6 done, then see Step 3 below|no
+allowlisted-plus-forbidden-same-line|skills/migrate-issues/SKILL.md|MI-10 row: Steps 3–6 run, then see Step 3 below|no
 forbidden-before-allowlisted-same-line|skills/migrate-issues/SKILL.md|After Step 2, Steps 3–6 run|no
 two-allowlisted-occurrences-same-line|skills/migrate-issues/SKILL.md|→ Step 2 skipped (idempotency). Steps 3–6 run.|yes
 TABLE

@@ -74,11 +74,11 @@ module.exports = function workflowListCases(ctx) {
     },
 
     unchanged() {
-      test("#2944 the counts and the takeCensus shape stay as they were over every kind of session", () => {
+      test("#2944 the list changes neither the counts nor the takeCensus shape over every kind of session", () => {
         const w = waiting();
         const list = ["wf", "wf", "corrupt", "pm", "merged", "done", "aborted", "pending", "none"].map((k) => [k, true]);
         useSessions([[{ sid: w }, true], ...list]);
-        const expected = { qcdMaxFixerSessions: 3, max: 7, workflow: 3, pm: 1, reserved: 0, waiting: 1 };
+        const expected = { qcdMaxFixerSessions: 2, max: 7, workflow: 3, pm: 1, reserved: 0, waiting: 1, unstated: 1 };
         assert.deepStrictEqual(CRAW.takeCensus(), expected);
         const d = CRAW.takeCensusDetail();
         assert.deepStrictEqual(CRAW.summaryOf(d), expected);

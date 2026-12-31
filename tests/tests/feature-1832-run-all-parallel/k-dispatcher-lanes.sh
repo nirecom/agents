@@ -117,10 +117,13 @@ TEST_ARGS='"tests/d1.sh","tests/d2.sh","tests/d3.sh","tests/d4.sh"'
 # --- drivers ----------------------------------------------------------------
 DOUT=""
 DRC=0
-# dispatch <payload-basename> <payload-json>
+DISPATCH_N=0
+# dispatch <label> <payload-json> — a payload is one-shot, so each call writes a new file.
 dispatch() {
-    local base="$1" json="$2" pfile
-    pfile="$WORKFLOW_PLANS_DIR/$base.json"
+    local json="$2" pfile
+    DISPATCH_N=$((DISPATCH_N + 1))
+    pfile="$WORKFLOW_STATE_DIR/k-lanes.control/worker-test-runner-$DISPATCH_N.json"
+    mkdir -p "$WORKFLOW_STATE_DIR/k-lanes.control"
     printf '%s' "$json" > "$pfile"
     : > "$ARGV_LOG"
     : > "$RUN_LOG"

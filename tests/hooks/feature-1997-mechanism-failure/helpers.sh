@@ -55,14 +55,9 @@ assert_detect() {
 
 # report_once <tn> <sid> <step> <kind> — one reportMechanismFailureOnce call
 # with the workflow dir and the plans dir pinned to the SAME fixture directory
-# (the ordinary case), printing `<reported>|<reason>`.
-report_once() { report_once_pd "$1" "$1" "$2" "$3" "$4"; }
-
-# report_once_pd <wf-tn> <plans-tn> <sid> <step> <kind> — the same call with the
-# two directories pinned SEPARATELY, so the supervisor destination can be made
-# to fail while the ledger destination stays writable (the ordering case).
-report_once_pd() {
-    WORKFLOW_STATE_DIR="$1" WORKFLOW_PLANS_DIR="$2" SID="$3" ST="$4" KIND="$5" "$RWT" 25 node -e "
+# printing `<reported>|<reason>`.
+report_once() {
+    WORKFLOW_STATE_DIR="$1" WORKFLOW_PLANS_DIR="$1" SID="$2" ST="$3" KIND="$4" "$RWT" 25 node -e "
 const { reportMechanismFailureOnce } = require('$MF_NODE');
 let r;
 try {

@@ -3,8 +3,8 @@
 # Tests: bin/workflow/record-complexity-evaluation, bin/workflow/derive-complexity-level,hooks/workflow-state/complexity-routing.js
 # Tags: complexity, routing, cli, security, signals-file, path-traversal, secret-leakage, adversarial, scope:issue-specific
 # Sourced by the feature-2099-complexity-stage-routing-*.sh entrypoints AFTER traversal-attack-cases.sh (d2099t_snapshot comes from there).
-# --signals-file is the only #2099 arg handed to fs.readFileSync, so it is the only
-# one where a path decides which bytes get read, echoed and persisted. SF-1..SF-25
+# record's --signals-file and derive's --session (which DERIVES the signals file inside
+# the session control dir) decide which bytes get read, echoed and persisted. SF-1..SF-25
 # are the path axis (CWE-22/CWE-78); SF-26.. the secret-leakage axis (OWASP ASVS
 # V8) that LI-6 cannot reach, every LI-6 payload being dropped by the sanitizer.
 # lang-check: ignore -- SF-9 fixture path deliberately includes non-ASCII (Japanese) text
@@ -20,6 +20,10 @@ d2099sf_setup() {
     mkdir -p "$D2099SF_OUT/nested"
     printf '%s\n' "$D2099SF_CANARY" > "$D2099SF_OUT/canary.txt"
     printf '%s\n' "$D2099SF_SECRET" > "$D2099SF_OUT/nested/secret.txt"
+    # A real signals file outside the state root: a traversing --session that got through
+    # would be ANSWERED, not merely fail with ENOENT.
+    mkdir -p "$D2099SF_OUT/escaped.control"
+    printf 'S2-architecture' > "$D2099SF_OUT/escaped.control/detail-signals.txt"
 }
 
 # Does this filesystem enforce an unreadable file? Windows runners ignore chmod
@@ -33,9 +37,9 @@ d2099sf_unreadable_probe() {
     chmod 644 "$f" 2>/dev/null || true
 }
 
-# One --signals-file invocation of one CLI, with that CLI's OWN interpreter (read
-# from its shebang) and that CLI's own required arguments. Sets
-# D2099SF_RC / D2099SF_TEXT rather than printing, so stdout+stderr stay whole.
+# One invocation of one CLI, with that CLI's OWN interpreter (read from its shebang).
+# $3 is the value that picks the file: --signals-file for record, --session for derive.
+# Sets D2099SF_RC / D2099SF_TEXT rather than printing, so stdout+stderr stay whole.
 D2099SF_RC=0
 D2099SF_TEXT=""
 d2099sf_invoke() {
@@ -44,26 +48,29 @@ d2099sf_invoke() {
     D2099SF_RC=0
     case "$bin" in
         "$BIN_DERIVE")
-            D2099SF_TEXT=$(run_with_timeout "$runner" "$bin" --stage detail --session "$sid" --signals-file "$p" 2>&1) || D2099SF_RC=$? ;;
+            D2099SF_TEXT=$(run_with_timeout "$runner" "$bin" --stage detail --session "$p" 2>&1) || D2099SF_RC=$? ;;
         *)
             D2099SF_TEXT=$(run_with_timeout "$runner" "$bin" --session "$sid" --signals-file "$p" 2>&1) || D2099SF_RC=$? ;;
     esac
 }
 
 # Attribution guard (test-design.md classifier/guard): a CLI that refuses EVERY
-# --signals-file refuses the hostile ones for free. Identical call path, ordinary
+# file refuses the hostile ones for free. Identical call path, ordinary
 # in-scope file — so a green reject corpus means validation, not a dead runner.
-# #2434: derive accepts --signals-file only as the legacy <plans>/<sid>-detail-signals.txt,
-# so its in-scope control is that path (any other path is refused by the shim).
-d2099sf_derive_file() { printf '%s/%s-detail-signals.txt' "$WORKFLOW_PLANS_DIR" "$1"; }
+# derive reads only the file it derives from --session, so its control lives there.
+d2099sf_derive_file() {
+    mkdir -p "$WORKFLOW_DIR/$1.control"
+    printf '%s/%s.control/detail-signals.txt' "$WORKFLOW_DIR" "$1"
+}
 
 d2099sf_control() {
-    local bin="$1" sid f
+    local bin="$1" sid f p
     sid=$(new_session sfctl)
     f="$WORKFLOW_PLANS_DIR/sf-control-signals.txt"
-    [ "$bin" = "$BIN_DERIVE" ] && f=$(d2099sf_derive_file "$sid")
+    p="$f"
+    [ "$bin" = "$BIN_DERIVE" ] && { f=$(d2099sf_derive_file "$sid"); p="$sid"; }
     printf 'S2-architecture' > "$f"
-    d2099sf_invoke "$bin" "$sid" "$f"
+    d2099sf_invoke "$bin" "$sid" "$p"
     if [ "$D2099SF_RC" -eq 0 ]; then echo "yes"; else echo "no rc=$D2099SF_RC out=[$D2099SF_TEXT]"; fi
 }
 
@@ -84,8 +91,21 @@ d2099sf_corpus() {
         "empty-path|"
 }
 
+# The same axes for derive, whose hostile input is the --session value. %SID% is the
+# loop's own session: valid, but with no signals file, or with a directory in its place.
+d2099sf_derive_corpus() {
+    printf '%s\n' \
+        "nonexistent|%SID%" \
+        "traversal-rel|../$(basename "$D2099SF_OUT")/escaped" \
+        "traversal-deep|sf/../../$(basename "$D2099SF_OUT")/escaped" \
+        "absolute|$(to_node_path "$D2099SF_OUT")/escaped" \
+        "directory|%SID%" \
+        "empty-path|"
+}
+
 d2099sf_reject_corpus() {
-    local bin="$1" tag label p ctl sid before_wf before_out after_out
+    local bin="$1" tag label p ctl sid before_wf before_out after_out corpus=d2099sf_corpus
+    [ "$bin" = "$BIN_DERIVE" ] && corpus=d2099sf_derive_corpus
     ctl=$(d2099sf_control "$bin")
     tag=$(basename "$bin")
     assert_eq "SF-CTL [$tag] control: an ordinary in-scope signals file is accepted" "yes" "$ctl"
@@ -97,10 +117,14 @@ d2099sf_reject_corpus() {
     while IFS='|' read -r label p; do
         [ -n "$label" ] || continue
         sid=$(new_session "sf-$label")
+        p="${p//%SID%/$sid}"
+        if [ "$label" = "directory" ] && [ "$bin" = "$BIN_DERIVE" ]; then
+            mkdir -p "$(d2099sf_derive_file "$sid")"
+        fi
         d2099sf_invoke "$bin" "$sid" "$p"
 
         if [ "$D2099SF_RC" -eq 0 ]; then
-            fail "SF-1-$label [$tag] ACCEPTED a --signals-file that names no readable file: [$p] — output: [$D2099SF_TEXT]"
+            fail "SF-1-$label [$tag] ACCEPTED a value that names no readable in-scope file: [$p] — output: [$D2099SF_TEXT]"
         elif [ "$ctl" != "yes" ]; then
             fail "SF-1-$label [$tag] unattributable: an ordinary signals file is rejected too, so [$p] proves no validation"
         else
@@ -117,7 +141,7 @@ d2099sf_reject_corpus() {
             "$D2099SF_SECRET" "$D2099SF_TEXT"
         assert_eq "SF-4-$label [$tag] ... leaving that session with no evaluation event" \
             "ce=0 skip=0" "$(d2099_side_effects "$sid")"
-    done < <(d2099sf_corpus)
+    done < <("$corpus")
 
     after_out=$(d2099t_snapshot "$D2099SF_OUT")
     # Sessions are seeded inside the loop, so the state dir legitimately grows;
@@ -135,7 +159,7 @@ d2099sf_reject_corpus() {
 
 # --- SF-8: unreadable file (POSIX only) --------------------------------------
 d2099sf_unreadable() {
-    local bin tag sid f enforced before
+    local bin tag sid f p enforced before
     enforced=$(d2099sf_unreadable_probe)
     if [ "$enforced" != "enforced" ]; then
         skip "SF-8 unreadable --signals-file — this platform does not enforce chmod 000 on files ($enforced)"
@@ -147,14 +171,17 @@ d2099sf_unreadable() {
         #   refusal or swallowed into a silent zero-signal record.
         return
     fi
-    f="$TMPDIR_BASE/sf-locked-signals.txt"
-    printf '%s\n' "$D2099SF_SECRET" > "$f"
-    chmod 000 "$f" 2>/dev/null || true
     for bin in "$BIN_RECORD" "$BIN_DERIVE"; do
         tag=$(basename "$bin")
         sid=$(new_session sflock)
+        f="$TMPDIR_BASE/sf-locked-signals.txt"
+        p="$f"
+        [ "$bin" = "$BIN_DERIVE" ] && { f=$(d2099sf_derive_file "$sid"); p="$sid"; }
+        printf '%s\n' "$D2099SF_SECRET" > "$f"
+        chmod 000 "$f" 2>/dev/null || true
         before=$(d2099_side_effects "$sid")
-        d2099sf_invoke "$bin" "$sid" "$f"
+        d2099sf_invoke "$bin" "$sid" "$p"
+        chmod 644 "$f" 2>/dev/null || true
         if [ "$D2099SF_RC" -ne 0 ]; then
             pass "SF-8 [$tag] an unreadable --signals-file is refused (exit $D2099SF_RC)"
         else
@@ -165,7 +192,6 @@ d2099sf_unreadable() {
         assert_eq "SF-10 [$tag] ... and no evaluation appended as a side effect of the refused read" \
             "$before" "$(d2099_side_effects "$sid")"
     done
-    chmod 644 "$f" 2>/dev/null || true
 }
 
 # --- SF-11: the sanctioned half (CPR-ORTH) -----------------------------------
@@ -193,13 +219,13 @@ d2099sf_sanctioned_paths() {
     assert_eq "SF-14b ... and the record skipped no step" \
         "outline=pending detail=pending skip=0" "$(d2099_no_skip_view "$sid")"
 
-    # #2434: derive's --signals-file is pinned to the legacy plans-dir name, so the
-    # awkward path cannot reach it; the same content goes through that path instead.
+    # derive takes no path, so the awkward one cannot reach it; the same content goes
+    # through the session control dir instead.
     sid=$(new_session sfokd)
     cp "$f" "$(d2099sf_derive_file "$sid")"
     rc=0
-    out=$(run_with_timeout node "$BIN_DERIVE" --stage detail --session "$sid" --signals-file "$(d2099sf_derive_file "$sid")" 2>&1) || rc=$?
-    assert_eq "SF-15 derive-complexity-level answers for the same content via its legacy-legal path (exit 0)" "0" "$rc"
+    out=$(run_with_timeout node "$BIN_DERIVE" --stage detail --session "$sid" 2>&1) || rc=$?
+    assert_eq "SF-15 derive-complexity-level answers for the same content via the session control dir (exit 0)" "0" "$rc"
     assert_eq "SF-16 ... in the documented level= protocol" "level=high" "$(printf '%s\n' "$out" | head -1)"
 }
 
@@ -256,8 +282,8 @@ d2099sf_empty_file() {
     sid=$(new_session sfemptyd)
     : > "$(d2099sf_derive_file "$sid")"
     rc=0
-    out=$(run_with_timeout node "$BIN_DERIVE" --stage detail --session "$sid" --signals-file "$(d2099sf_derive_file "$sid")" 2>&1) || rc=$?
-    assert_eq "SF-36 derive-complexity-level reads an empty legacy-legal signals file without erroring (exit 0)" "0" "$rc"
+    out=$(run_with_timeout node "$BIN_DERIVE" --stage detail --session "$sid" 2>&1) || rc=$?
+    assert_eq "SF-36 derive-complexity-level reads an empty control-dir signals file without erroring (exit 0)" "0" "$rc"
     assert_eq "SF-37 ... routing zero signals to the low level, not escalating on absence" \
         "level=low" "$(printf '%s\n' "$out" | head -1)"
 }
@@ -304,9 +330,10 @@ d2099sf_secret_containment() {
     sid=$(new_session sfsecretd)
     cp "$f" "$(d2099sf_derive_file "$sid")"
     rc=0
-    out=$(run_with_timeout node "$BIN_DERIVE" --stage detail --session "$sid" --signals-file "$(d2099sf_derive_file "$sid")" 2>&1) || rc=$?
-    assert_not_contains "SF-28 ... and none either when the same token arrives by --signals-file (rc=$rc)" \
+    out=$(run_with_timeout node "$BIN_DERIVE" --stage detail --session "$sid" 2>&1) || rc=$?
+    assert_not_contains "SF-28 ... and none either when the same token arrives by the control-dir signals file (rc=$rc)" \
         "$D2099SF_SECRET" "$out"
+    assert_eq "SF-28b ... having really read that file" "level=high" "$(printf '%s\n' "$out" | head -1)"
 }
 
 # --- SF-31: the disclosure gaps this suite must NOT pin as correct -----------

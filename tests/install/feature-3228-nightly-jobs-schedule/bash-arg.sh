@@ -38,7 +38,7 @@ polyglot_checkout() {
   mkdir -p "$1/bin" "$1/install/linux" || return 1
   printf '#!/usr/bin/env bash\ntrue //; printf "%%s\\n" "$@" >"$CRON_RUN_MARK"; exit 0\nif (process.argv.includes("--resolve-bash")) console.log(process.env.NIGHTLY_JOBS_BASH);\n' >"$1/bin/nightly-jobs"
   chmod +x "$1/bin/nightly-jobs"
-  cp "$SCHED" "$1/$SCHED_REL"
+  copy_sched "$1"
 }
 
 body_bash_path_with_a_quote_and_a_space() {

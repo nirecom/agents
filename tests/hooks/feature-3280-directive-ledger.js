@@ -205,3 +205,33 @@ caseEnd();
 caseBegin("update-sidecar-contract", "hooks/lib/control-sidecar.js");
 OS.updateSidecarContract(ctx);
 caseEnd();
+
+caseBegin("caller-bounds-the-lock-wait", "hooks/lib/directive-ledger.js");
+// #3380: SessionStart shares one deadline over its locks; a caller that passes no option keeps LOCK_WAIT_MS.
+const WAITERS = [
+  ["resetCount", (sid, ...o) => L().resetCount(sid, ...o), []],
+  ["armOnce", (sid, ...o) => L().armOnce(sid, ["pm"], ...o), ["pm"]],
+];
+for (const [name, call, pending] of WAITERS) {
+  for (const [label, opts, min, max] of [["lockWaitMs 150", [{ lockWaitMs: 150 }], 100, 800], ["no option", [], 900, 3000]]) {
+    test(`${name}, ${label}: the wait on a held lock is ${min}..${max} ms and the sidecar is unchanged`, () => {
+      const sid = X.newSid("wait");
+      X.seedCar(sid, { count: 7, epoch: 3, calls: [], pendingOnce: [] });
+      const before = X.readCar(sid);
+      const release = X.holdLock(sid);
+      const t0 = Date.now();
+      try { call(sid, ...opts); } finally { release(); }
+      const took = Date.now() - t0;
+      assert.ok(took >= min && took <= max, `waited ${took} ms`);
+      assert.deepStrictEqual(X.readCar(sid), before);
+    });
+  }
+  test(`${name}, lockWaitMs with a free lock: the count restarts as before`, () => {
+    const sid = X.newSid("free");
+    X.seedCar(sid, { count: 7, epoch: 3, calls: [], pendingOnce: [] });
+    call(sid, { lockWaitMs: 150 });
+    const c = X.readCar(sid);
+    assert.deepStrictEqual([c.count, c.epoch, c.pendingOnce || []], [0, 4, pending]);
+  });
+}
+caseEnd();

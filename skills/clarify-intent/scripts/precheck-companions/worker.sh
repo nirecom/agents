@@ -17,19 +17,17 @@ RUN_ID=""
 SEED=""
 EXCLUDE_CSV=""
 SESSION=""
-LEGACY_OUTPUT=""
 OUTPUT_FILE=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --run-id|--seed|--exclude|--session|--output-file)
+        --run-id|--seed|--exclude|--session)
             [[ $# -ge 2 ]] || { echo "[precheck-companions] $1 needs a value" >&2; exit 2; }
             case "$1" in
                 --run-id)      RUN_ID="$2" ;;
                 --seed)        SEED="$2" ;;
                 --exclude)     EXCLUDE_CSV="$2" ;;
                 --session)     SESSION="$2" ;;
-                --output-file) LEGACY_OUTPUT="$2" ;;
             esac
             shift 2
             ;;
@@ -49,17 +47,6 @@ if [[ ! "$SEED" =~ ^[0-9]+$ ]]; then
     echo "[precheck-companions] --seed must be a positive integer" >&2
     exit 2
 fi
-
-# --- BEGIN temporary: plans-dir control files -> workflow control dir migration added 2026-09-28 ---
-# deletion-condition: remove after 2026-12-28 (release + 3 months) together with hooks/lib/temporary-migrations/control-dir-split/, bin/migrate-control-dir and the legacy-argument shims; keep guard (c) until then
-if [[ -n "$LEGACY_OUTPUT" ]]; then
-    if ! LEGACY_HIT="$(bash "$LAUNCH" worker.node node "${SCRIPT_CHECKOUT_ROOT}/hooks/lib/temporary-migrations/control-dir-split/legacy-arg.js" "$LEGACY_OUTPUT" "$SESSION" companion-precheck.json)"; then
-        echo "[precheck-companions] --output-file is accepted only as the legacy session-prefixed companion-precheck.json path in the plans dir" >&2
-        exit 2
-    fi
-    SESSION="${LEGACY_HIT%%$'\t'*}"
-fi
-# --- END temporary: plans-dir control files -> workflow control dir migration ---
 
 # finish <status> <exit code> [lines]
 finish() {

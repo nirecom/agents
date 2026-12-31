@@ -125,6 +125,8 @@ if [[ -n "$_current_node" && -n "$_default_after" && "$_default_after" != "N/A" 
     fi
 fi
 
+run_step "Recording the session environment" "$SCRIPT_CHECKOUT_ROOT/install/linux/session-env.sh"
+
 echo ""
 printf -- "${C_BOLD}--- Installing Claude Code ---${C_RESET}\n"
 "$SCRIPT_CHECKOUT_ROOT/install/linux/claude-code.sh"

@@ -67,7 +67,7 @@ tests/bin/fix-gh-native-path.sh	CASE	native-path-table	bin/lib/native-path.sh	60
 tests/bin/fix-gh-native-path.sh	CASE	issue-create-body-file	bin/github-issues/issue-create.sh	152	160	gh_check	
 tests/bin/fix-gh-native-path.sh	CASE	issue-body-append-body-file	bin/github-issues/issue-body-append.sh	162	175	is_abs_path,recorded_body_file,gh_check	
 tests/bin/fix-gh-native-path.sh	CASE	sibling-gh-file-args	bin/lib/native-path.sh	179	203		
-tests/bin/feature-2434-control-migration.sh	FILE	none		
+tests/bin/docs-2340-feat-update-docs-readme-md-gates.sh	FILE	none		
 tests/bin/get-config-var-checkout-only.sh	FILE	conforming		
 tests/bin/get-config-var-checkout-only.sh	CASE	rtk-cmd-uses-only-its-own-checkout-copy	bin/rtk-cmd	73	80	make_checkout,check_row	
 tests/bin/get-config-var-checkout-only.sh	CASE	codex-timeout-uses-only-its-own-checkout-copy	bin/lib/codex-timeout.sh	82	89	make_checkout,check_row	

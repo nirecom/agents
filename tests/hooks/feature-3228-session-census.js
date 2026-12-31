@@ -11,7 +11,7 @@
 // TL3 gap: a real host with many concurrent Claude Code sessions (pid reuse, Windows EPERM) is not exercised.
 
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
-const { test, after, beforeEach } = require("node:test");
+const { after, beforeEach } = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -43,10 +43,10 @@ beforeEach(() => {
 });
 const CRAW = P.load("hooks/lib/session-census.js");
 // #3228 wait state: takeCensus gains a waiting count; the cases written before it pin the other keys, so C drops a zero
-// (or absent) waiting. The waiting cases use CRAW and pin waiting themselves.
+// (or absent) waiting. The waiting cases use CRAW and pin waiting themselves. #3380: the same for a zero unstated.
 const C = {
   get CENSUS_BUDGET_MS() { return CRAW.CENSUS_BUDGET_MS; },
-  takeCensus(opts) { const r = CRAW.takeCensus(opts); if (r && !r.unknown && !r.waiting) delete r.waiting; return r; },
+  takeCensus(opts) { const r = CRAW.takeCensus(opts); for (const k of ["waiting", "unstated"]) if (r && !r.unknown && !r[k]) delete r[k]; return r; },
 };
 const Q = P.load("hooks/lib/qcd-kpi/inject.js");
 // Above every pid an OS hands out: the pid of an exited child can be reused while the test runs.
@@ -176,4 +176,9 @@ caseEnd();
 
 caseBegin("session-census-list-leaves-counts", "hooks/lib/session-census.js");
 WL.unchanged();
+caseEnd();
+
+const U = require("./feature-3228-session-census/unstated-cases")(ctx);
+caseBegin("session-census-unstated", "hooks/lib/session-census.js");
+U.unstated();
 caseEnd();

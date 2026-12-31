@@ -38,10 +38,10 @@ Session start → session-start.js (SessionStart hook)
       explicit adoption path below, never auto-inherited
     if no match found: creates fresh state with all steps pending
   writes ~/.workflow-state/<sid>.json (includes cwd, git_branch)
-  calls bin/workflow/next-step --session <sid> → injects every step status
-    + "NEXT ACTION: <next-step NEXT_HINT>" into additionalContext (fail-open)
-  outputs additionalContext: "Current workflow session_id: <sid>\nState file: ..."
+  outputs additionalContext: "Current workflow session_id: <sid>\nState file: ..." + step statuses
     (→ recorded in transcript for future sessions to find via the scan above)
+In parallel → session-start-followup.js (waits for that state, never creates it)
+  calls next-step → "NEXT ACTION: <NEXT_HINT>" and derived statuses in additionalContext (fail-open)
   runs zombie cleanup (deletes state files inactive for 30 days, markers older than 7 days)
 
 Compaction → post-compact.js (PostCompact hook)
@@ -190,7 +190,7 @@ A session can inherit from a session-upstream it has no transcript lineage to, v
   enter the worktree first. State copy, per-stage approval revert, and overwrite protection:
   [workflow.md](workflow.md).
 - **Evidence class** — what the session-upstream actually left behind. The state file (30-day retention),
-  the plan artifacts and, during the migration, a legacy `handoff.md` expire independently, so
+  the plan artifacts and a leftover `handoff.md` expire independently, so
   availability degrades through `state-and-artifacts` → `state-only` → `artifacts-only` → `none`
   rather than failing outright. The session-upstream's state handoff records are read through the state
   handoff reader: [state-handoff-record.md](state-handoff-record.md); aborts: [workflow-abort.md](workflow-abort.md).
@@ -224,7 +224,7 @@ When the invoked step has a `CONFIRM_*` gate (step→gate map: `hooks/lib/confir
 
 `--list` mode renders the full step plan with per-step status markers (`[x]` complete, `[-]` skipped, `[*]` current, `[!]` current with missing prereq, `[ ]` pending).
 
-`session-start.js` also calls next-step on every session start and injects `NEXT ACTION: <hint>` into `additionalContext`, so resumed sessions recover orientation automatically without user action.
+`session-start-followup.js` also calls next-step on every session start that has a workflow state and injects `NEXT ACTION: <hint>` into `additionalContext`, so resumed sessions recover orientation automatically without user action.
 
 ### `--gate` (confirm gate check, #2490)
 
@@ -251,7 +251,7 @@ Example: `echo "<<WORKFLOW_RESET_FROM_write_tests: user requested re-plan>>"`
 `reset-handler.js` (PostToolUse, via `workflow-mark.js`) marks all prior steps `complete` and resets the target step and all subsequent steps to `pending`. The resulting state is consistent and immediately queryable by next-step. Use `--list` to verify before proceeding.
 
 Priority order for recovery:
-1. **Session resume**: `session-start.js` re-injects next-step verdict automatically — no action needed.
+1. **Session resume**: `session-start-followup.js` re-injects next-step verdict automatically — no action needed.
 2. **Orientation check**: `node bin/workflow/next-step --session $CLAUDE_CODE_SESSION_ID` for an in-session verdict.
 3. **Auto-repair**: next-step calls `hasCompletionEvidence()` for evidence-backed steps and self-corrects — no action needed.
 4. **`--mark <step>`**: `node bin/workflow/next-step --session $CLAUDE_CODE_SESSION_ID --mark <step>` marks one step complete without touching others (session-global; run from any directory). Use when next-step's scoped hint names a specific step to mark.

@@ -139,8 +139,8 @@ try {
 # Every path is a REAL file in THIS repo, so round 2 / round 3's filesystem
 # identity check verifies it. Nothing here attacks identity or emitter spelling:
 # the ONLY attacker-controlled ingredient is an extra stdout-producing segment.
-DISPATCH_CMD="node $AGENTS_WIN/bin/worker-dispatch.js test-runner $AGENTS_WIN $TMPD/s-worker-test-runner.json"
-DISPATCH_B_CMD="node $AGENTS_WIN/bin/worker-dispatch.js test-runner $AGENTS_WIN $TMPD/s-worker-test-runner-b.json"
+DISPATCH_CMD="node $AGENTS_WIN/bin/worker-dispatch.js test-runner $AGENTS_WIN $TMPD/s.control/worker-test-runner.json"
+DISPATCH_B_CMD="node $AGENTS_WIN/bin/worker-dispatch.js test-runner $AGENTS_WIN $TMPD/s.control/worker-test-runner-2.json"
 RUNALL_CMD="bash $AGENTS_WIN/tests/run-all.sh"
 
 # H1a: a printf whose text ENDS with a log_tail marker. `printf` has no execution

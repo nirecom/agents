@@ -62,4 +62,23 @@ function formatRunLine(cmd) {
 // How the model runs RUN= lines; drivers put it in NEXT_HINT (no "'", no newline).
 const RUN_LINES_RULE = "Run the RUN lines in order, top-down, each as its own standalone Bash call; stop at the first one that fails.";
 
-module.exports = { ACTION_MEANINGS, RUN_LINES_RULE, withMeaning, formatContract, formatAskUser, formatLines, formatRunLine, percentEncode };
+// Added after RUN_LINES_RULE by a driver that prints a RUN_CONTINUE= line (no "'", no newline).
+const RUN_CONTINUE_RULE = "Run a RUN_CONTINUE line in its place among the RUN lines, but go on to the next line even when it fails.";
+
+function formatRunContinueLine(cmd) {
+  if (/[\r\n]/.test(cmd)) throw new Error("formatRunContinueLine: command holds a line break");
+  return "RUN_CONTINUE=" + cmd + "\n";
+}
+
+// The steps the model carries out itself, numbered from 1.
+function formatSteps(steps) {
+  return steps.map((text, i) => {
+    if (/[\r\n]/.test(text)) throw new Error("formatSteps: step " + (i + 1) + " holds a line break");
+    return "STEP=" + (i + 1) + " " + text + "\n";
+  }).join("");
+}
+
+module.exports = {
+  ACTION_MEANINGS, RUN_LINES_RULE, RUN_CONTINUE_RULE, withMeaning, formatContract, formatAskUser, formatLines,
+  formatRunLine, formatRunContinueLine, formatSteps, percentEncode,
+};

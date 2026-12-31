@@ -154,14 +154,14 @@ assert_file_not_contains "PG-NO-ALLOW-PREMISE-ACK" \
 echo ""
 echo "=== Section B — make-outline-plan SKILL.md ==="
 
-# PG-STEP0-DOC (#3275): the MOP-0 premise gate moved into scripts/mop-entry-driver.js,
+# PG-STEP0-DOC (#3275, #3331): the MOP-0 premise gate lives in scripts/make-outline-plan-driver.js,
 # so SKILL.md only points at it. The gate itself (missing artifacts warn, a contradicted
 # claim aborts with a /clarify-intent re-run, no AskUserQuestion branch) is pinned on the
-# driver by tests/skills/feature-3275-entry-completion-drivers.js (mop-entry-premise-gate).
+# driver by tests/skills/feature-3331-drivers-workflow-outline-plan.js.
 assert_file_contains "PG-STEP0-DOC" \
-    "make-outline-plan SKILL.md points at scripts/mop-entry-driver.js" \
+    "make-outline-plan SKILL.md points at scripts/make-outline-plan-driver.js" \
     "$OUTLINE_SKILL" \
-    "scripts/mop-entry-driver.js"
+    "scripts/make-outline-plan-driver.js"
 
 # PG-NO-PREMISE-FAIL: SKILL.md no longer references WORKFLOW_PREMISE_FAIL literal
 assert_file_not_contains "PG-NO-PREMISE-FAIL" \

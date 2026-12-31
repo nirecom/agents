@@ -92,4 +92,4 @@ function record(argv) {
   });
 }
 
-module.exports = { record, recordFor, recordSessionIssues, keep, keepFor };
+module.exports = { record, recordFor, recordSessionIssues, sessionIssues, keep, keepFor };

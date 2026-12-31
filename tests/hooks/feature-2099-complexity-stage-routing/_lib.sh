@@ -164,27 +164,8 @@ d2099_csv_for_cli() {
 }
 
 # --- bounded skill-section extraction ---------------------------------------
-# Every cross-module wiring case pulls a command line out of a SKILL.md. An
-# unbounded whole-file grep takes the FIRST match ANYWHERE (round-10 C1), so
-# these helpers bound every extraction to the named step's OWN section, and
-# d2099_assert_section_cli_unique makes zero-or-duplicate a named failure.
-
-# Which step OWNS a given CLI inside a given skill (detail.md P4/P5).
-d2099_section_step() {
-    case "$1:$2" in
-        make-detail-plan:read-complexity-evaluation|make-detail-plan:derive-complexity-level) echo "MDP-3" ;;
-        # #2102 moved write-tests' and write-code's stored-evaluation read OUT of
-        # the level step: WT-0 / WCD-0 now make ONE bundled `read-session-facts`
-        # call whose record carries COMPLEXITY_LEVEL_<stage> / COMPLEXITY_SIGNALS.
-        # The NONE-fallback `derive-complexity-level` call stays in WT-6 / WCD-3,
-        # so the two CLIs now own two DIFFERENT sections in those two skills.
-        write-tests:read-session-facts) echo "WT-0" ;;
-        write-code:read-session-facts) echo "WCD-0" ;;
-        write-tests:derive-complexity-level) echo "WT-6" ;;
-        write-code:derive-complexity-level) echo "WCD-3" ;;
-        *) echo "" ;;
-    esac
-}
+# An unbounded whole-file grep takes the FIRST match ANYWHERE (round-10 C1), so
+# these helpers bound every extraction to the named step's OWN section.
 
 # d2099_step_anchors, d2099_skill_section and the other SKILL.md section readers
 # are shared with feature-2460-jev-call-sites-static.sh.
@@ -193,54 +174,8 @@ d2099_section_step() {
 
 d2099_skill_dir_name() { basename "$(dirname "$1")"; }
 
-d2099_section_for_cli() {
-    local step
-    step=$(d2099_section_step "$(d2099_skill_dir_name "$1")" "$2")
-    [ -n "$step" ] || return 0
-    d2099_skill_section "$1" "$step"
-}
-
-d2099_section_cli_count() {
-    local sec
-    sec=$(d2099_section_for_cli "$1" "$2")
-    [ -n "$sec" ] || { echo 0; return; }
-    printf '%s\n' "$sec" | grep -cF -- "$2"
-}
-
-# The ONE command line, or "" when the section holds none or several — no caller
-# may extract an arbitrary one out of many.
-d2099_section_cli_line() {
-    [ "$(d2099_section_cli_count "$1" "$2")" = "1" ] || return 0
-    d2099_section_for_cli "$1" "$2" | grep -m1 -F -- "$2"
-}
-
 d2099_section_has_re() {
     if d2099_skill_section "$1" "$2" | grep -qE -- "$3"; then echo "yes"; else echo "no"; fi
-}
-
-# The named failures C1 asks for: unregistered anchor, anchor that matches
-# nothing, zero commands in the section, duplicates in the section.
-d2099_assert_section_cli_unique() {
-    local id="$1" label="$2" f="$3" cli="$4" skill step sec n
-    skill=$(d2099_skill_dir_name "$f")
-    step=$(d2099_section_step "$skill" "$cli")
-    if [ -z "$step" ]; then
-        fail "$id $label: no section anchor is registered for [$cli] in $skill/SKILL.md — the wiring cases cannot bound their extraction"
-        return 1
-    fi
-    sec=$(d2099_skill_section "$f" "$step")
-    if [ -z "$sec" ]; then
-        fail "$id $label: the $step section anchor matched nothing in $skill/SKILL.md — the step was renamed or removed, so any extraction would read some other part of the file"
-        return 1
-    fi
-    n=$(printf '%s\n' "$sec" | grep -cF -- "$cli")
-    case "$n" in
-        1) pass "$id $label names [$cli] exactly once inside its own $step section" ;;
-        0) fail "$id $label: the $step section carries NO [$cli] command line — the required step is unwired, and a match elsewhere in the file is not this step"
-           return 1 ;;
-        *) fail "$id $label: the $step section carries $n [$cli] lines — a bounded extraction cannot choose between them, so one of them is stale"
-           return 1 ;;
-    esac
 }
 
 # State probes shared by the record/read, hardening, traversal and signals-file suites.

@@ -111,7 +111,7 @@ FAKE_SSH_SOCK="/tmp/fake-1812-agent.sock"
 FAKE_AWS_SECRET="AKIAFAKE1812-not-a-real-secret"
 
 DOUT=""; DRC=0
-write_payload() { printf '%s' "$2" > "$PLANS_RAW/$1.json"; nodepath "$PLANS_RAW/$1.json"; }
+write_payload() { local d="$WFDIR_RAW/$SID.control"; mkdir -p "$d"; printf '%s' "$2" > "$d/worker-$1.json"; nodepath "$d/worker-$1.json"; }
 field_of() {
     local v
     v="$(printf '%s\n' "$DOUT" | sed -n "s/^$1: //p" | head -1)"

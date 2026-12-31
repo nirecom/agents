@@ -3,7 +3,7 @@
 // Tests: bin/workflow/lib/directive-args.js
 // Tags: TL1, unit, directive-args, parse-flags, session-id, feature-3275, scope:issue-specific, pwsh-not-required
 // #3275: direct cases for the argument layer the drivers (review-tests gate.js, run-tests scripts,
-// mop-entry-driver.js) share. isSession guards the id a driver pastes into a RUN= line, so the
+// make-outline-plan-driver.js) share. isSession guards the id a driver pastes into a RUN= line, so the
 // metacharacter rows are the injection boundary; parseFlags returns null on every malformed argv.
 
 const { test } = require("node:test");

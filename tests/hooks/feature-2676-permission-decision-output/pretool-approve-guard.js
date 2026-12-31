@@ -24,7 +24,7 @@ const SETTINGS = JSON.parse(fs.readFileSync(path.join(ROOT, "settings.json"), "u
 
 // The inventory the detail plan audited (## PreToolUse hook inventory); a new registration must be audited.
 const INVENTORY = [
-  "block-case-markers", "block-clearance-token-write", "block-history-direct", "block-main-audit-verdict",
+  "block-case-markers", "block-clearance-token-write", "block-direct-session-spawn", "block-history-direct", "block-main-audit-verdict",
   "block-memory-direct", "block-pm-state-write", "block-post-edit-size", "block-send-user-file",
   "block-session-wait-write", "block-shell-config", "block-subagent-sentinels", "block-sweep-issues-auditor-write", "block-tests-direct", "check-cross-platform",
   "check-japanese-in-docs", "confirm-checkpoint", "confirm-forge-target-ownership", "deny-llm-pm-command",

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# get-release-approval GA-2: release preflight before the USER_VERIFIED sentinel (#2527).
+# get-release-approval: release preflight, run by its driver before the USER_VERIFIED sentinel (#2527).
 # Usage: bash preflight.sh --session <sid> [--repo <dir>]
 # Stdout, in order: RUN_TL4=ON|OFF|ERROR, GATE_RC=<rc>, the check-verification-gate.sh
 #   CATEGORY lines, [PREFLIGHT_NOTE=reproduction: <result> for a bug-fix session,] [PR_URL=<url>,]

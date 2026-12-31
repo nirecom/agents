@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/agents/feature-clarify-intent/static-series.sh
-# Tests: skills/_shared/triage-legacy-compat.md, skills/clarify-intent/SKILL.md, skills/clarify-intent/reference/aggregate-class-members.md, skills/clarify-intent/reference/class-members-proposal.md
+# Tests: skills/_shared/triage-legacy-compat.md, skills/clarify-intent/SKILL.md, skills/clarify-intent/reference/class-members-proposal.md
 # Tags: workflow, clarify-intent, planning, intent, plans, scope:common
 # L3 gap (what this test does NOT catch):
 # - None: these are static SKILL.md content assertions; no real claude -p session needed.
@@ -39,12 +39,8 @@ assert_contains "$LOCAL_REPO_ROOT/skills/clarify-intent/reference/intent-md-sche
 assert_contains "$LOCAL_REPO_ROOT/skills/clarify-intent/reference/intent-md-schema.md" "triage: OPTIONAL" "N12b: triage: OPTIONAL literal present in schema enum"
 assert_contains "$LOCAL_REPO_ROOT/skills/clarify-intent/reference/intent-md-schema.md" 'triage: <MUST | OPTIONAL | NA>' "N12c: schema line shows full enum"
 assert_contains "$LOCAL_REPO_ROOT/skills/clarify-intent/reference/intent-md-schema.md" "triage: NA" "N12d: triage: NA literal present in schema enum"
-# N14–N16: triage schema additions (#555/#556/#557/#582)
-
-# N15: aggregation procedure in lib file
-assert_contains "$LOCAL_REPO_ROOT/skills/clarify-intent/reference/aggregate-class-members.md" \
-    "Deduplicate by" \
-    "N15: aggregate-class-members.md contains dedup step"
+# N16: triage schema additions (#555/#556/#557/#582); the aggregation is the driver's
+# (tests/skills/feature-3331-clarify-intent-driver.js).
 
 # N16: shared triage compat reference exists (SSOT for legacy disposition mapping)
 assert_contains "$LOCAL_REPO_ROOT/skills/_shared/triage-legacy-compat.md" \

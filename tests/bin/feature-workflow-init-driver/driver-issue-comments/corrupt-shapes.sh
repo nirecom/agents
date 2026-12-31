@@ -175,7 +175,7 @@ setup_case wid-c2063-c15
 mock_issue 940 OPEN "type:task"
 mock_issue_comments 940 '[{"author":{"login":"erin"},"body":"comment the v2 checkpoint could never hold","createdAt":"2026-07-08T00:00:00Z"}]'
 set_wip 940 same
-C15_OLD="$PLANS/wid-c2063-c15-wi-checkpoint.json"
+C15_OLD="$(ctrl_file wi-checkpoint.json)"; mkdir -p "${C15_OLD%/*}"
 # Hand-written, not tampered: the SHAPE is the point. Every field makeInitialState()
 # produced at version 2 is present, and the cache entry is the pre-#2063 projection —
 # `gh issue view --json number,title,body,labels,state,createdAt` with no `comments`.
@@ -265,7 +265,7 @@ check_c19() {  # <id> <issue> <container-json-or-__DELETE__> <what>
     mock_issue "$n" OPEN "type:task"
     mock_issue_comments "$n" "[{\"author\":{\"login\":\"erin\"},\"body\":\"REFETCHED-AFTER-C19$id\",\"createdAt\":\"2026-07-09T00:00:00Z\"}]"
     set_wip "$n" same
-    ck="$PLANS/wid-c2063-c19$id-wi-checkpoint.json"
+    ck="$(ctrl_file wi-checkpoint.json)"; mkdir -p "${ck%/*}"
     node -e '
 const fs = require("fs");
 const [p, n, sid, raw, ver] = process.argv.slice(1);

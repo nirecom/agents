@@ -87,17 +87,21 @@ fi
 case_end
 
 # ==========================================================================
-case_begin "legacy-plans-dispatch" "bin/worker-dispatch.js"
-# PLANS-dir payload still accepted (shim must not break existing behaviour).
-# Passes today and must keep passing after the fix.
+case_begin "plans-dispatch-is-refused" "bin/worker-dispatch.js"
+# #3380: a payload in PLANS_DIR is refused before any child runs; the control-dir case above
+# is the positive control.
 SID_LP="test2434lp"
 LP_PAYLOAD="$P_DIR/$SID_LP-worker-issue-close-finalize-1.json"
 printf '%s' "{\"phase\":\"initial\",\"issue_number\":1,\"root_issue_number\":1,\"owner_repo\":\"o/r\",\"target_main_root\":\"$MAIN\",\"session_id\":\"$SID_LP\",\"artifact_dir\":\"$(np "$P_DIR")\"}" > "$LP_PAYLOAD"
 if [ -f "$DISPATCH_JS" ] && [ -f "$PRELOAD" ]; then
     dispatch "$(np "$LP_PAYLOAD")" "$INIT_CANNED"
-    assert_eq "legacy-plans-dispatch/exit-0" "0" "$DRC"
+    case "$DOUT" in
+        *"session control directory"*) pass "plans-dispatch-is-refused/reason" ;;
+        *) fail "plans-dispatch-is-refused/reason" "rc=$DRC out=$DOUT" ;;
+    esac
+    assert_eq "plans-dispatch-is-refused/no-child" "" "$(cat "$CALLLOG")"
 else
-    fail "legacy-plans-dispatch/exit-0" "dispatcher or spawn-stub absent"
+    fail "plans-dispatch-is-refused/reason" "dispatcher or spawn-stub absent"
 fi
 case_end
 

@@ -1,5 +1,5 @@
 "use strict";
-// Tests: hooks/pm-session/routes.js, hooks/pm-session/writer.js, hooks/pm-session/writer-common.js, hooks/pm-session/inherit.js, hooks/pm-session/promote.js, hooks/lib/pm-instructions/delivery.js, hooks/pm-duties-slot.js, hooks/pm-duties-slot/gate.js, hooks/pm-duties-slot/emit.js, hooks/lib/pm-instructions/parts.js, hooks/conv-lang-reinject.js, hooks/session-start.js, hooks/post-compact.js
+// Tests: hooks/pm-session/routes.js, hooks/pm-session/writer.js, hooks/pm-session/writer-common.js, hooks/pm-session/inherit.js, hooks/pm-session/promote.js, hooks/lib/pm-instructions/delivery.js, hooks/pm-duties-slot.js, hooks/pm-duties-slot/gate.js, hooks/pm-duties-slot/emit.js, hooks/lib/pm-instructions/parts.js, hooks/conv-lang-reinject.js, hooks/session-start.js, hooks/session-start-followup.js, hooks/post-compact.js
 // Tags: TL2, scope:issue-specific, pm-level, pm-session, pm-instructions, hook-output-budget, pm-duties-delivery, pm-duties-slot, route-table, coverage, issue-3056
 // #3056 p3 Step 7 / S2: one case per route-table row (feature-3056-pm-level/route-table.js) x timing. A row whose event
 // delivers the duties runs the body hook and slots 1..N on the same input and asserts the full duties from that one

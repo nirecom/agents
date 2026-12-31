@@ -212,7 +212,7 @@ silently turned into a two-hour benchmark would be a far worse failure than a
 slightly suboptimal width.
 
 Two paths surface calibration: the runner's hint (the whole command) and the /run-tests
-consent dialog (`skills/run-tests` RNT-6a). Only an explicit "calibrate now" starts it, and
+consent dialog (`skills/run-tests` RNT-6). Only an explicit "calibrate now" starts it, and
 `run-all.sh` still has no path to the calibrator, so invariant 4 holds. The load sample
 taken during a run (`test-host-lanes.md`) is not a calibration and writes no record.
 There is no "never ask again" choice: a value in `TEST_MAX_LANES_PER_HOST` stops

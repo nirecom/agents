@@ -81,10 +81,6 @@ if (process.env.MODE === 'inventory') {
     if (!line) { problems.push('no-CP-2-line-for:' + outcome); continue; }
     if (line.toLowerCase().indexOf('record ' + cls) === -1) problems.push(outcome + '-line-records-no-' + cls);
   }
-  // The class-to-key mapping is stated once (CPR-SSOT) on the Outcomes lead line.
-  const mapLine = outcomeLines.find((l) => /handoff-append/.test(l)) || '';
-  if (!/blocked[^;]*--class D[^;]*--key commit-push:blocked/.test(mapLine)) problems.push('no-blocked->D/commit-push:blocked-mapping');
-  if (!/landed[^;]*--class E[^;]*--key commit-push:pushed/.test(mapLine)) problems.push('no-landed->E/commit-push:pushed-mapping');
 } else if (process.env.MODE === 'size') {
   const n = lines[lines.length - 1] === '' ? lines.length - 1 : lines.length;
   if (n > $CP2_BASELINE_LINES) problems.push('grew-to:' + n + ' baseline:$CP2_BASELINE_LINES');
@@ -106,15 +102,14 @@ run_G1() {
     fi
 }
 
-# G2 — the recording itself, table driven over the same ten rows: the seven
-# stopping outcomes are recorded under commit-push:blocked (class D), the three
-# landing ones under commit-push:pushed (class E). Assertion is on the line that
-# already handles the outcome, which is what makes "no new lines" achievable.
+# G2 — the class of each outcome, table driven over the same rows. The recording
+# call, its class and its key are printed by `bin/procedure-steps commit-push-dispatch`
+# (#3331) and are owned by that CLI's tests.
 run_G2() {
     local out
     out="$(probe keys)"
     if [ "$out" = "OK" ]; then
-        pass "G2: every outcome line names its class, and the class line maps blocked/landed to commit-push:blocked/commit-push:pushed"
+        pass "G2: every outcome line names its class"
     else
         fail "G2: —$out"
     fi

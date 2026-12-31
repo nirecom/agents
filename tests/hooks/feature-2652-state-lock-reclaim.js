@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 "use strict";
-// Tests: hooks/workflow-state/state-io/state-lock.js
+// Tests: hooks/workflow-state/state-io/state-lock.js, hooks/workflow-state/state-io/session-fields.js
 // Tags: TL1, workflow-state, state-lock, stale-lock-reclaim, regression-2652, scope:issue-specific, pwsh-not-required
 // #2652: acquire() reclaims only a lock judged stale on an unchanged snapshot, never a vanished or replaced one.
 // The races are driven in-process by stubbing fs / process.platform around withStateLockAt.
@@ -258,5 +258,63 @@ check("the timeout message names the waited ms and the lock path", () => {
   seed(lock, payload());
   const e = expectThrow(() => L.withStateLockAt(lock, () => 1, { timeoutMs: SHORT }), isTimeout);
   eq([e.name, e.message.includes(`${SHORT}ms`), e.message.includes(lock)], ["StateLockTimeoutError", true, true], show(e.message));
+});
+caseEnd();
+
+// --- 7. #3380: deadlineAt bounds the whole wait ---
+caseBegin("deadline-bounds-the-whole-wait", "hooks/workflow-state/state-io/state-lock.js");
+const core = require(path.join(ROOT, "hooks", "workflow-state", "state-io", "core"));
+const fields = require(path.join(ROOT, "hooks", "workflow-state", "state-io", "session-fields"));
+function heldSession(sid) {
+  const lock = `${core.getStatePath(sid)}.lock`;
+  seed(lock, payload());
+  return lock;
+}
+// timedOut(fn) -> the ms fn waited before its StateLockTimeoutError.
+function timedOut(fn) {
+  const t0 = Date.now();
+  expectThrow(fn, isTimeout);
+  return Date.now() - t0;
+}
+const initial = (sid) => core.createInitialState(sid, { cwd: "/fixture/w", git_branch: "b", transcript_path: null });
+const users = [
+  ["withStateLock", (sid, o) => L.withStateLock(sid, () => 1, o)],
+  ["writeState", (sid, o) => core.writeState(sid, initial(sid), o)],
+  ["recordSessionModel", (sid, o) => fields.recordSessionModel(sid, { id: "fixture-model", source: "transcript" }, o)],
+];
+users.forEach(([name, call], i) => {
+  check(`${name}: a held lock is given up at deadlineAt; nothing is written and the lock stays`, () => {
+    const sid = `f3380-deadline-${i}`;
+    const lock = heldSession(sid);
+    const took = timedOut(() => call(sid, { deadlineAt: Date.now() + 200 }));
+    if (took < 150 || took > 1500) throw new Error(`waited ${took}ms for a 200ms deadline`);
+    eq([fs.existsSync(core.getStatePath(sid)), fs.existsSync(lock)], [false, true], "state / lock");
+  });
+  check(`${name}: without deadlineAt the 3000ms default holds`, () => {
+    const sid = `f3380-default-${i}`;
+    heldSession(sid);
+    const took = timedOut(() => call(sid));
+    if (took < 2900) throw new Error(`gave up after ${took}ms`);
+  });
+});
+check("deadlineAt: a free lock is taken as before", () => {
+  eq(L.withStateLock("f3380-free", () => "ran", { deadlineAt: Date.now() + 1000 }), "ran", "result");
+});
+check("deadlineAt: taking the lock again at a moved path does not start a new wait", () => {
+  const sid = "f3380-moved";
+  const [before, moved] = [path.join(SCRATCH, "before", `${sid}.json`), path.join(SCRATCH, "moved", `${sid}.json`)];
+  seed(`${moved}.lock`, payload());
+  const real = core.getStatePath;
+  let calls = 0;
+  let took;
+  core.getStatePath = () => {
+    calls += 1;
+    if (calls === 1) return before;
+    if (calls === 2) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 700);
+    return moved;
+  };
+  try { took = timedOut(() => L.withStateLock(sid, () => 1, { deadlineAt: Date.now() + 900 })); } finally { core.getStatePath = real; }
+  if (took < 850 || took > 1400) throw new Error(`waited ${took}ms in all for a 900ms deadline`);
+  eq(fs.existsSync(`${before}.lock`), false, "the first lock is released");
 });
 caseEnd();

@@ -97,14 +97,14 @@ The index lives at `<worktree>/.codegraph/codegraph.db` — a **per-worktree fil
 per-session state. Two mechanisms normally keep it current, and neither covers a worktree that
 predates the flag:
 
-- `/worktree-start` (WS-7a) builds the index for worktrees **it creates**. Yours was not created
+- `/worktree-start` builds the index for worktrees **it creates**. Yours was not created
   by it, or was created before the flag went on.
 - `hooks/post-checkout` and `hooks/post-merge` **refresh an index that already exists**. They
   deliberately never build one from scratch, because they fire on every checkout and merge where
   a wrong guess must cost nothing.
 
 So the very first build is the one thing left to do by hand. It is a one-time migration —
-worktrees created from here on are covered by WS-7a.
+worktrees created from here on are covered by `/worktree-start`.
 
 ### The command
 
@@ -152,7 +152,7 @@ Any warning on stderr is explained under [Troubleshooting](#troubleshooting).
 
 ### When you do *not* need this
 
-- Your worktree was created by `/worktree-start` after the flag went on — WS-7a already did it.
+- Your worktree was created by `/worktree-start` after the flag went on; it built the index already.
 - A worktree you are not actively working in. A stale entry in `git worktree list` costs nothing
   by being skipped; there is no need to sweep them all.
 - A second session entering a worktree that is already initialized. The index is keyed to the
@@ -170,7 +170,7 @@ Once the flag is on and the binary is installed, these need no operator action:
 
 | Trigger | Effect |
 |---|---|
-| `/worktree-start` (WS-7a) | Builds the index for the new worktree |
+| `/worktree-start` | Builds the index for the new worktree |
 | `hooks/post-checkout`, `hooks/post-merge` | Refreshes the index (`codegraph sync -q`) — only when a healthy index already exists |
 | `/worktree-end` cleanup cascade | Stops the worktree's daemon before removing the directory |
 

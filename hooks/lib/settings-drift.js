@@ -1,6 +1,6 @@
 // Drift detection: compares the expectation built by install/lib/settings-assembly.js
 // (base + extension) against ~/.claude/settings.json (assembled).
-// Consumed by hooks/session-start.js.
+// Consumed by hooks/session-start-followup.js.
 //
 // SCRIPT_CHECKOUT_ROOT resolution: this module is loaded from the globally-set core.hooksPath
 // (agents/hooks/lib/), so __dirname always resolves to the agents MAIN worktree's

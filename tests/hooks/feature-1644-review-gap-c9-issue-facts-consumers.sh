@@ -5,7 +5,7 @@
 # #1644 C9: parse-closes-issues, render-final-report and issue-close-write-outcome
 # report the same intent.md issue numbers; a stale state.closes_issues never leaks (#2654).
 # #2434 C9-6: render-final-report derives its control files from --session under
-# $WORKFLOW_STATE_DIR/<sid>.control/; legacy positionals only via the shim.
+# $WORKFLOW_STATE_DIR/<sid>.control/; the positional form is refused (#3380).
 # TL3 gap: the real ~/.workflow-plans layout and a merged PR's outcome JSON.
 
 set -uo pipefail
@@ -107,8 +107,7 @@ consumer_parse() {  # <sid> -> JSON array as printed by the CLI
 consumer_render_numbers() {  # <sid>
   local sid="$1" out
   seed_control "$sid"
-  out="$(rendered_body run_with_timeout node "$RENDER_CLI_N" "$sid" "$(ctl "$sid" final-report-env.json)" \
-    "$(ctl "$sid" issue-close-outcome.json)" "$PLANS_DIR_N/${sid}-intent.md" 2>/dev/null)" || true
+  out="$(rendered_body run_with_timeout node "$RENDER_CLI_N" --session "$sid" 2>/dev/null)" || true
   printf '%s' "$out" | grep -oE '^- #[^ ]+$' | sed 's/^- #//' | tr '\n' ',' | sed 's/,$//'
 }
 
@@ -212,7 +211,7 @@ write_intent "$SID_E"     # heading present, zero entries
 check "C9-4a: parse-closes-issues returns []" '[]' "$(consumer_parse "$SID_E")"
 check "C9-4b: outcome writer records no entries" "" "$(consumer_outcome_numbers "$SID_E")"
 seed_control "$SID_E"
-RENDER_FULL="$(rendered_body run_with_timeout node "$RENDER_CLI_N" "$SID_E" "$(ctl "$SID_E" final-report-env.json)" "$(ctl "$SID_E" issue-close-outcome.json)" "$PLANS_DIR_N/${SID_E}-intent.md" 2>&1)" || true
+RENDER_FULL="$(rendered_body run_with_timeout node "$RENDER_CLI_N" --session "$SID_E" 2>&1)" || true
 check_contains "C9-4c: render-final-report renders the (none) placeholder" \
   "- (none)" "$RENDER_FULL"
 check_not_contains "C9-4d: render-final-report does not emit '#undefined' on an empty set" \
@@ -221,10 +220,10 @@ check_not_contains "C9-4d: render-final-report does not emit '#undefined' on an 
 echo ""
 echo "=== C9-6: #2434 render-final-report derives control files from --session ==="
 R6_ENV='{"PR_NUMBER":"2434","PR_TITLE":"Derived title","BRANCH":"feature/x"}'
-R6_RC=0; R6_OUT=""
-render6() {  # argv... -> sets R6_RC / R6_OUT
+R6_RC=0; R6_OUT=""; R6_ERR="$TMPDIR_BASE/render6.err"
+render6() {  # argv... -> sets R6_RC / R6_OUT, stderr in the file R6_ERR
   R6_RC=0
-  R6_OUT="$(rendered_body run_with_timeout node "$RENDER_CLI_N" "$@" 2>/dev/null)" || R6_RC=$?
+  R6_OUT="$(rendered_body run_with_timeout node "$RENDER_CLI_N" "$@" 2>"$R6_ERR")" || R6_RC=$?
 }
 
 # --session reads env/outcome from <sid>.control and intent from PLANS.
@@ -256,16 +255,15 @@ done
 N_OUT="$(consumer_session_outcome_numbers "$S6N" 4242)"
 check "C9-6k: --session-id with no intent.md records only the primary" "4242" "$N_OUT"
 
-# Only the legacy <plans>/<sid>-final-report-env.json exists: migrated, then read.
-S6B="c96mig"; write_intent "$S6B" "#1655"
+# Only <plans>/<sid>-final-report-env.json exists: not read, not moved (#3380).
+S6B="c96plans"; write_intent "$S6B" "#1655"
 printf '%s' "$R6_ENV" > "$PLANS_DIR/${S6B}-final-report-env.json"
 render6 --session "$S6B"
-check "C9-6b: --session with a legacy PLANS env exits 0" "0" "$R6_RC"
-check_contains "C9-6b: legacy PLANS env content is rendered" "- PR #2434: Derived title" "$R6_OUT"
-if [ -f "$WORKFLOW_DIR/$S6B.control/final-report-env.json" ]; then
-  pass "C9-6b: legacy PLANS env migrated to the derived control path"
+check "C9-6b: an env only in PLANS exits 1 with nothing rendered" "1:" "$R6_RC:$R6_OUT"
+if [ ! -e "$WORKFLOW_DIR/$S6B.control/final-report-env.json" ] && [ -f "$PLANS_DIR/${S6B}-final-report-env.json" ]; then
+  pass "C9-6b: the PLANS env stays where it was"
 else
-  fail "C9-6b: legacy PLANS env migrated to the derived control path -- derived file absent"
+  fail "C9-6b: the PLANS env stays where it was -- it was moved or copied"
 fi
 
 # --session with no env anywhere fails (no silent empty report).
@@ -274,37 +272,20 @@ render6 --session "$S6C"
 if [ "$R6_RC" -ne 0 ]; then pass "C9-6c: --session with a missing env exits non-zero"
 else fail "C9-6c: --session with a missing env exits non-zero -- got 0"; fi
 
-# Legacy positional equal to the derived path: accepted (shim).
-S6D="c96legd"; seed_control "$S6D" "$R6_ENV"; write_intent "$S6D" "#1644"
-render6 "$S6D" "$(ctl "$S6D" final-report-env.json)" "$(ctl "$S6D" issue-close-outcome.json)" \
-  "$PLANS_DIR_N/${S6D}-intent.md"
-check "C9-6d: legacy derived positional exits 0" "0" "$R6_RC"
-check_contains "C9-6d: legacy derived positional renders the env" "- PR #2434: Derived title" "$R6_OUT"
-
-# Legacy positional with the <sid>-final-report-env.json basename: accepted, read via derived.
-S6E="c96legb"; write_intent "$S6E" "#1644"
-printf '%s' "$R6_ENV" > "$PLANS_DIR/${S6E}-final-report-env.json"
-render6 "$S6E" "$PLANS_DIR_N/${S6E}-final-report-env.json"
-check "C9-6e: legacy PLANS-basename positional exits 0" "0" "$R6_RC"
-check_contains "C9-6e: legacy PLANS-basename positional renders the env" "- PR #2434" "$R6_OUT"
-if [ -f "$WORKFLOW_DIR/$S6E.control/final-report-env.json" ]; then
-  pass "C9-6e: legacy PLANS-basename positional lands at the derived control path"
-else
-  fail "C9-6e: legacy PLANS-basename positional lands at the derived control path -- derived file absent"
-fi
-
-# Legacy positionals that match neither rule: rejected, nothing rendered.
+# The positional form is gone (#3380): even this session's own valid env is refused as an argument.
 S6F="c96rej"; S6O="c96other"; write_intent "$S6F" "#1644"
-seed_control "$S6O" "$R6_ENV"
+seed_control "$S6F" "$R6_ENV"; seed_control "$S6O" "$R6_ENV"
+printf '%s' "$R6_ENV" > "$PLANS_DIR/${S6F}-final-report-env.json"
 printf '%s' "$R6_ENV" > "$TMPDIR_BASE/env.json"
 printf '%s' "$R6_ENV" > "$PLANS_DIR/${S6O}-final-report-env.json"
 while IFS='|' read -r label envarg; do
   [ -n "$label" ] || continue
   render6 "$S6F" "$envarg"
-  if [ "$R6_RC" -ne 0 ]; then pass "C9-6f: rejected legacy env ($label)"
-  else fail "C9-6f: rejected legacy env ($label) -- accepted with exit 0"; fi
-  check_not_contains "C9-6f: nothing rendered for $label" "- PR #2434" "$R6_OUT"
+  check "C9-6f: positional env exits 1 with nothing rendered ($label)" "1:" "$R6_RC:$R6_OUT"
+  check_contains "C9-6f: positional env prints the usage ($label)" "Usage: render-final-report.js --session" "$(cat "$R6_ERR")"
 done <<EOF
+own-control|$(ctl "$S6F" final-report-env.json)
+own-plans|$PLANS_DIR_N/${S6F}-final-report-env.json
 other-sid-control|$(ctl "$S6O" final-report-env.json)
 other-sid-plans|$PLANS_DIR_N/${S6O}-final-report-env.json
 arbitrary-path|$(nrm "$TMPDIR_BASE/env.json")

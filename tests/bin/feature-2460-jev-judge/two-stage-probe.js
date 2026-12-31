@@ -1,5 +1,5 @@
 "use strict";
-// Probe for the complexity-side fragments of tests/bin/feature-2460-jev-judge.sh (#2460):
+// Probe for the complexity-side fragments of tests/bin/feature-2460-jev-judge*.sh (#2460):
 // drives the two-stage module API that the CLI cannot reach (resolveEntry, failCopyFor,
 // afterCopy, maxArtifactBytes, crashAt) plus fixture seeding.
 // Usage: node two-stage-probe.js <repo-root> <cmd> [args...]

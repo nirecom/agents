@@ -38,10 +38,10 @@ cd "$SNAP_TMP" || exit 1
 
 PART_DIR="$SCRIPT_CHECKOUT_ROOT/tests/hooks/fix-shell-snapshot-windows-path"
 POSTUSE_HOOK="$SNAP_ROOT/hooks/postuse-shell-snapshot-repair.js"
-SESSION_START_HOOK="$SNAP_ROOT/hooks/session-start.js"
+# The SessionStart hook over a fixture home: tests/hooks/feature-3380-session-start-followup-repairs.js.
 
 # The exact confirmed-exit-127 sentence (plan section on notice wording). Shared by the
-# notice, postuse and session-start parts so a wording drift fails everywhere.
+# notice and postuse parts so a wording drift fails everywhere.
 export SNAP_CONFIRMED_SENTENCE='The previous Bash command exited with code 127 (command not found). PATH has been repaired and takes effect for subsequent Bash calls. Before re-running the previous command, check whether it changed any state before exiting 127; re-run it only if needed. This hook did not re-run it.'
 
 # ---------------------------------------------------------------- JS prelude
@@ -255,11 +255,6 @@ case_end
 case_begin "postuse-hook-integration" "hooks/postuse-shell-snapshot-repair.js"
 # shellcheck source=tests/hooks/fix-shell-snapshot-windows-path/postuse-integration.sh
 . "$PART_DIR/postuse-integration.sh"
-case_end
-
-case_begin "session-start-integration" "hooks/session-start.js"
-# shellcheck source=tests/hooks/fix-shell-snapshot-windows-path/session-start-integration.sh
-. "$PART_DIR/session-start-integration.sh"
 case_end
 
 case_begin "settings-registration" "settings.json"

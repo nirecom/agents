@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# workflow-init Path A2 — label all issues + ensure-board-card parity (skills/workflow-init/SKILL.md A2).
+# workflow-init Path A2 — label all issues + ensure-board-card parity.
 # Usage: SESSION_ID=... bash path-a-label-and-board.sh [--repo-map IDX:owner/repo ...] <first-N> [siblings-N ...]
 # --repo-map index is 0-based across ALL issues (first-N=idx0, siblings[k]=idx k+1).
 # Sibling label failure is fail-closed (abort marker in the session control dir, exit 1);

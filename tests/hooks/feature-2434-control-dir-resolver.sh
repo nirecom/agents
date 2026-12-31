@@ -41,9 +41,6 @@ try {
   if (op === "dir") console.log(fwd(m.getSessionControlDir(sid)));
   else if (op === "path") console.log(fwd(m.controlPath(sid, name)));
   else if (op === "path-write") console.log(fwd(m.controlPath(sid, name, { forWrite: true })));
-  else if (op === "error-class") console.log(typeof m.ControlMigrationError === "function" &&
-      new m.ControlMigrationError({ sid: "s", name: "n", legacyPath: "/x", cause: new Error("c") }) instanceof Error
-      ? "error-subclass" : "absent");
   else console.log("bad-op");
 } catch (e) {
   console.log("THREW");
@@ -113,7 +110,6 @@ check "a forWrite controlPath creates <sid>.control" "dir" \
     "$([ -d "$WORKFLOW_STATE_DIR/$S.control" ] && printf dir || printf absent)"
 check "but not the file itself" "absent" \
     "$([ -e "$WORKFLOW_STATE_DIR/$S.control/detail-plan-terminal.txt" ] && printf present || printf absent)"
-check "ControlMigrationError is an exported Error subclass" "error-subclass" "$(res error-class)"
 case_end
 
 case_begin "cli-exit-codes-and-output" "bin/workflow-control-dir"

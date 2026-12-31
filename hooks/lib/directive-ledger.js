@@ -111,18 +111,19 @@ function settleReinject(input, payloadState) {
   }, { lockWaitMs: LOCK_WAIT_MS });
 }
 
-function resetWith(sid, names) {
+function resetWith(sid, names, opts) {
+  const lockWaitMs = opts && Number.isFinite(opts.lockWaitMs) ? opts.lockWaitMs : LOCK_WAIT_MS;
   if (!validSid(sid)) return false;
   return updateSidecar(sid, SIDECAR, (cur) => {
     const s = reset(normalize(cur));
     for (const n of names) if (typeof n === "string" && n && !s.pendingOnce.includes(n)) s.pendingOnce.push(n);
     return { patch: patchOf(s), result: true };
-  }, { lockWaitMs: LOCK_WAIT_MS }) === true;
+  }, { lockWaitMs }) === true;
 }
 
-// resetCount(sid) / armOnce(sid, names) -> true when written: count 0, epoch + 1, calls cleared; pendingOnce
-// (plus names) and judged are kept.
-const resetCount = (sid) => resetWith(sid, []);
-const armOnce = (sid, names) => resetWith(sid, Array.isArray(names) ? names : []);
+// resetCount(sid, {lockWaitMs}) / armOnce(sid, names, {lockWaitMs}) -> true when written: count 0, epoch + 1,
+// calls cleared; pendingOnce (plus names) and judged are kept.
+const resetCount = (sid, opts) => resetWith(sid, [], opts);
+const armOnce = (sid, names, opts) => resetWith(sid, Array.isArray(names) ? names : [], opts);
 
 module.exports = { SIDECAR, INTERVAL_CALLS, CALLS_KEPT, LOCK_WAIT_MS, pendingOf, decide, settleReinject, tracksToolCall, resetCount, armOnce };

@@ -1,6 +1,6 @@
 # Tests: agents/outline-reviewer.md, skills/make-outline-plan/SKILL.md
 # Tags: outline, planning, skill, scope:common
-# Normal cases (SKILL_MD, MOP-2 dispatch, REVIEWER_MD), Error cases, Edge cases.
+# Normal cases (SKILL_MD, REVIEWER_MD), Error cases, Edge cases.
 # Sourced by tests/agents/feature-make-outline-plan.sh.
 # lang-check: ignore -- assertions match Japanese wording in the prompts under test.
 
@@ -21,72 +21,8 @@ assert_contains "$SKILL_MD" "outline-planner" \
 assert_contains "$SKILL_MD" "outline-reviewer" \
     "N3: outline-reviewer referenced in SKILL_MD"
 
-# N4: 2-round max mentioned
-assert_contains "$SKILL_MD" "revision_rounds|2.*round|round.*2" \
-    "N4: 2-round max mentioned in SKILL_MD"
-
-# N5: the MOP-8 write instruction targets <OUTLINE_MD> (#2748). Anchored to the MOP-8 line so the
-# description and Output Schema heading cannot satisfy it. Checks the repo copy (LOCAL_SKILL_MD),
-# never $HOME. How <OUTLINE_MD> is resolved is checked by bin/check-md-contracts.
-_N5_PATTERN='^MOP-8\. Write the chosen approach to `<OUTLINE_MD>`'
-_n5_check() { [ -f "$1" ] && grep -qE "$_N5_PATTERN" "$1"; }
-if _n5_check "$LOCAL_SKILL_MD"; then
-    pass "N5: MOP-8 writes to <OUTLINE_MD>"
-else
-    fail "N5" "pattern $_N5_PATTERN not found in $LOCAL_SKILL_MD"
-fi
-# N5-neg: the same check must reject a copy with the output instruction removed.
-_n5_mutant="$_ISOLATION_TMP_ROOT/n5-mutant-SKILL.md"
-grep -vE "$_N5_PATTERN" "$LOCAL_SKILL_MD" > "$_n5_mutant" || true
-if [ -s "$_n5_mutant" ] && ! _n5_check "$_n5_mutant"; then
-    pass "N5-neg: the N5 check rejects a skill copy without the outline output instruction"
-else
-    fail "N5-neg" "the N5 check still matches a skill copy with the outline output instruction removed"
-fi
-
-# N6: reads intent.md as input (#3275: by name, or as the driver's INTENT_MD output)
-assert_contains "$SKILL_MD" "intent\.md|INTENT_MD" \
-    "N6: intent.md referenced as input in SKILL_MD"
-
-# N7: SINGLE_APPROACH_JUSTIFIED mentioned
-assert_contains "$SKILL_MD" "SINGLE_APPROACH_JUSTIFIED" \
-    "N7: SINGLE_APPROACH_JUSTIFIED mentioned in SKILL_MD"
-
-case_end
-echo ""
-# ---------------------------------------------------------------------------
-# Normal cases — MOP-2 planner dispatch
-# ---------------------------------------------------------------------------
-case_begin "Normal MOP-2 dispatch" "skills/make-outline-plan/SKILL.md"
-
-# N8 (#2100): MOP-2 runs read-complexity-evaluation --stage outline and passes its
-# model= to the outline-planner dispatch. Scoped to the MOP-2 step block (`MOP-2.`
-# up to the next `MOP-3.`) so a `model:` in the frontmatter or another step cannot
-# satisfy it. Tests LOCAL_SKILL_MD (worktree copy). FAILS until MOP-2 is updated.
-if [ ! -f "$LOCAL_SKILL_MD" ]; then
-    fail "N8" "LOCAL_SKILL_MD not found ($LOCAL_SKILL_MD)"
-else
-    _mop2="$(awk '/^MOP-2\./{f=1} /^MOP-3\./{f=0} f' "$LOCAL_SKILL_MD" 2>/dev/null || true)"
-    if [ -z "$_mop2" ]; then
-        fail "N8" "LOCAL_SKILL_MD has no 'MOP-2.' step block"
-    else
-        if printf '%s\n' "$_mop2" | grep -qF 'read-complexity-evaluation'; then
-            pass "N8a: MOP-2 block runs read-complexity-evaluation"
-        else
-            fail "N8a: MOP-2 block does not run read-complexity-evaluation"
-        fi
-        if printf '%s\n' "$_mop2" | grep -qF -- '--stage outline'; then
-            pass "N8b: MOP-2 block passes --stage outline"
-        else
-            fail "N8b: MOP-2 block does not pass --stage outline"
-        fi
-        if printf '%s\n' "$_mop2" | grep -E 'subagent_type: *`?outline-planner' | grep -qE 'model:'; then
-            pass "N8c: MOP-2 outline-planner dispatch line carries model:"
-        else
-            fail "N8c: MOP-2 outline-planner dispatch line (subagent_type: outline-planner) has no model:"
-        fi
-    fi
-fi
+# The round limit, the intent input, the single-approach path, the planner model and the outline
+# output are driver behavior: tests/skills/feature-3331-drivers-workflow-{outline-plan,outline-gate}.js.
 
 case_end
 echo ""

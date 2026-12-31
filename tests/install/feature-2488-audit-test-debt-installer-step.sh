@@ -58,6 +58,8 @@ tree() {
   mkdir -p "$d/install/linux" "$d/bin" "$d/hooks"
   cp "$SCRIPT_CHECKOUT_ROOT/$STEP_REL" "$d/$STEP_REL" 2>/dev/null
   cp "$SCRIPT_CHECKOUT_ROOT/$SCHED_REL" "$d/$SCHED_REL"
+  # #3380: the schedule script's node resolver lives in the lib/ beside it.
+  if [ -d "$SCRIPT_CHECKOUT_ROOT/install/linux/lib" ]; then cp -r "$SCRIPT_CHECKOUT_ROOT/install/linux/lib" "$d/install/linux/"; fi
   cp "$SCRIPT_CHECKOUT_ROOT/bin/get-config-var" "$SCRIPT_CHECKOUT_ROOT/bin/nightly-jobs" "$SCRIPT_CHECKOUT_ROOT/bin/audit-test-debt" "$d/bin/"
   cp -r "$SCRIPT_CHECKOUT_ROOT/hooks/lib" "$SCRIPT_CHECKOUT_ROOT/hooks/workflow-state" "$d/hooks/"
   # The schedule script runs this tree's bin/nightly-jobs --mark-installed, which needs its bin/lib modules.

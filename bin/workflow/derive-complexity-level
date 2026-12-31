@@ -44,7 +44,7 @@ function requireValue(argv, i, flagName) {
   return v;
 }
 
-const VALUE_FLAGS = { "--stage": "stage", "--signals": "signals", "--signals-file": "signalsFile", "--session": "session" };
+const VALUE_FLAGS = { "--stage": "stage", "--signals": "signals", "--session": "session" };
 const BOOL_FLAGS = { "--print-markdown-table": "printTable", "--print-signal-ids": "printIds" };
 
 function parseArgs(argv) {
@@ -67,29 +67,14 @@ function signalsName(stage) {
   return stage.replace(/_/g, "-") + "-signals.txt";
 }
 
-// --- BEGIN temporary: plans-dir control files -> workflow control dir migration added 2026-09-28 ---
-// deletion-condition: remove after 2026-12-28 (release + 3 months) together with hooks/lib/temporary-migrations/control-dir-split/, bin/migrate-control-dir and the legacy-argument shims; keep guard (c) until then
-function legacySignalsSid(args) {
-  const { legacyArgName, legacySessionId } = require(
-    path.join(__dirname, "..", "..", "hooks", "lib", "temporary-migrations", "control-dir-split", "legacy-arg.js")
-  );
-  const sid = legacySessionId(args.session);
-  if (legacyArgName(args.signalsFile, sid, [signalsName(args.stage)]) === null) {
-    usage("--signals-file is accepted only as the legacy session-prefixed <stage>-signals.txt path in the plans dir");
-  }
-  return sid;
-}
-// --- END temporary: plans-dir control files -> workflow control dir migration ---
-
 function readSignals(args) {
-  const fromControl = args.session !== undefined || args.signalsFile !== undefined;
+  const fromControl = args.session !== undefined;
   if (args.signals !== undefined && fromControl) usage("--signals and --session are mutually exclusive — pass exactly one");
   if (args.signals !== undefined) return args.signals;
   if (!fromControl) usage('--signals or --session is required (pass --signals "" for zero signals)');
-  const sid = args.signalsFile !== undefined ? legacySignalsSid(args) : args.session;
   let file;
   try {
-    file = controlDir.controlPath(sid, signalsName(args.stage));
+    file = controlDir.controlPath(args.session, signalsName(args.stage));
   } catch (e) {
     usage("session control dir unresolved: " + (e && e.message ? e.message : String(e)));
   }

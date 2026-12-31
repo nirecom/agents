@@ -56,7 +56,7 @@ agent_exempt() {
 }
 
 ROWS=0
-ROWS_EXPECTED=18  # detection coverage 16 + contract-precedence CP2 2 (#2460, #3275).
+ROWS_EXPECTED=29  # inventory 15 + detection coverage 12 + contract-precedence CP2 2 (#2460, #3275, #3331).
 
 PART_DIR="$SCRIPT_CHECKOUT_ROOT/tests/skills/feature-2263-subagent-dispatch-prompts"
 . "$PART_DIR/inventory.sh"
@@ -69,12 +69,12 @@ ck "budget: every table row in the four parts executed (a short count means an e
   "$ROWS_EXPECTED" "$ROWS"
 case_end
 
-# #2020: the security-scanner JSON input carries boundary_version_echo, and the input contract tells
-# the scanner to end its report with a '## Boundary Version' section holding 'BOUNDARY_VERSION:'.
+# #2020: the security-scanner JSON input carries boundary_version_echo, which asks for one more output
+# section; `bin/procedure-steps security-scanner` prints how to write that section (#3331).
 case_begin "security-scanner-input-contract-boundary-version-echo" "agents/security-scanner.md"
 SCAN_IC="$(awk '/^## Input contract[[:space:]]*$/ { on = 1; next } on && /^## / { exit } on { print }' \
   "$SCRIPT_CHECKOUT_ROOT/agents/security-scanner.md" 2>/dev/null)"
-for tok in 'boundary_version_echo' '## Boundary Version' 'BOUNDARY_VERSION:'; do
+for tok in 'boundary_version_echo' '## Boundary Version'; do
   ck "security-scanner Input contract names '$tok'" "yes" \
     "$(printf '%s\n' "$SCAN_IC" | grep -qF -- "$tok" && printf yes || printf no)"
 done

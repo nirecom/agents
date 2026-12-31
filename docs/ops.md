@@ -10,8 +10,9 @@ For one-time migration from `docs/history.md` + `docs/todo.md` to GitHub Issues,
 
 ### New task — *Operations*
 
-`/workflow-init` auto-creates a tracking task issue when you start a session
-without an existing `#N`. To create an issue mid-workflow without starting
+`/wf-init` auto-creates a tracking task issue when you start a session
+without an existing `#N`. To start a separate session for an existing issue, use `/wf-spawn #N`
+([session-spawn.md](session-spawn.md)). To create an issue mid-workflow without starting
 a fresh session, use `/issue-create` from within Claude Code. For incidents
 or out-of-band creation, use `.github/ISSUE_TEMPLATE/incident.yml` (or
 `task.yml`) on the GitHub web UI.
@@ -93,7 +94,7 @@ A session may close multiple issues in a single PR. Quick reference:
 - Phase 2 (`/issue-close-finalize --from-session`) iterates automatically over the issues gh reports CLOSED. Open or unverifiable ones are only listed; run `/issue-close-finalize <N>` for each.
 - Path A multi-N: all issues are labeled `intent:clarified` by
   workflow-init Path A2 (fail-closed). If A2 aborts due to a gh
-  failure, fix the gh failure and re-run /workflow-init — A2 is idempotent.
+  failure, fix the gh failure and re-run /wf-init — A2 is idempotent.
   See the abort marker file under drafts/ for the failed-issue list.
 
 Canonical rules: [`rules/github-issues.md` § Session model](../rules/github-issues.md).

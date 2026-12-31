@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # make-empty-verdict.sh <out-path> <verdict> --title T --background B --changes C [--target N] [--parent N]
 #                       [--severity S --body BODY]   (the G0 claim, #2019; kept out of the reviewer prompt)
-#                       [--target-repo owner/repo]   (Phase 0b target repo, #2831; key absent without it)
+#                       [--target-repo owner/repo]   (target repo, #2831; key absent without it)
 # Emit a schema-v3 survey artifact for the three routes that never reach the
 # survey worker: zero candidates, a non-GitHub remote, and --skip-survey
 # (bulk-sub-of). Downstream readers then use one shape on every route.

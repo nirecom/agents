@@ -86,16 +86,16 @@ mkdir -p "$OTHER_SCRIPT_CHECKOUT_ROOT_RAW/hooks" "$OTHER_SCRIPT_CHECKOUT_ROOT_RA
 touch "$OTHER_SCRIPT_CHECKOUT_ROOT_RAW/hooks/enforce-worktree.js" "$OTHER_SCRIPT_CHECKOUT_ROOT_RAW/bin/worker-dispatch.js"
 
 PLANS_RAW="$TMPD/plans"; mkdir -p "$PLANS_RAW"
-EVIL_RAW="$TMPD/plans-evil"; mkdir -p "$EVIL_RAW"
-printf '{}' > "$PLANS_RAW/p.json"
-printf '{}' > "$EVIL_RAW/p.json"
+CTRL_RAW="$TMPD/wf/test1643.control"; mkdir -p "$CTRL_RAW"
+EVIL_RAW="$TMPD/wf-evil/test1643.control"; mkdir -p "$EVIL_RAW"
+for d in "$PLANS_RAW" "$CTRL_RAW" "$EVIL_RAW" "$MAIN_RAW"; do printf '{}' > "$d/worker-p.json"; done
 
 MAIN="$(nodepath "$(cd "$MAIN_RAW" && pwd -P)")"   # physical, as git reports it (macOS: /var -> /private/var)
 ALT="$(nodepath "$(cd "$ALT_RAW" && pwd -P)")"
 LINKED="$(nodepath "$(cd "$LINKED_RAW" && pwd -P)")"
 OTHER_SCRIPT_CHECKOUT_ROOT="$(nodepath "$OTHER_SCRIPT_CHECKOUT_ROOT_RAW")"
 PLANS="$(nodepath "$PLANS_RAW")"
-EVIL="$(nodepath "$EVIL_RAW")"
+WF="$(nodepath "$TMPD/wf")"; CTRL="$WF/test1643.control"; EVIL="$(nodepath "$EVIL_RAW")"
 
 # ---------------------------------------------------------------------------
 # Overlay predicate probe: prints ALLOW when the overlay matched, BLOCK otherwise.
@@ -121,7 +121,7 @@ expand() {
     s="${s//@MAIN@/$MAIN}"
     s="${s//@ALT@/$ALT}"
     s="${s//@LINKED@/$LINKED}"
-    s="${s//@PLANS@/$PLANS}"
+    s="${s//@PLANS@/$PLANS}"; s="${s//@CTRL@/$CTRL}"
     s="${s//@EVIL@/$EVIL}"
     s="${s//@PIPE@/|}"
     s="${s//@DOLLAR@/$}"
@@ -133,11 +133,11 @@ expand() {
 overlay_verdict() {
     local cmd="$1" repo_root="$2"
     (cd "$MAIN_RAW" && run_with_timeout 30 env \
-        "WORKFLOW_PLANS_DIR=$PLANS" \
+        "WORKFLOW_PLANS_DIR=$PLANS" "WORKFLOW_STATE_DIR=$WF" \
         node "$PROBE_JS" "$(nodepath "$OVERLAY_JS")" "$cmd" "$repo_root" 2>&1)
 }
 
-CANONICAL='node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @PLANS@/p.json'
+CANONICAL='node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @CTRL@/worker-p.json'
 
 # ===========================================================================
 # Group A — ALLOW: the six canonical worker forms (classifier both-direction)
@@ -149,7 +149,7 @@ group_allow() {
             fail "allow/$w — implementation missing: hooks/enforce-worktree/main-worktree-allows/worker-dispatch-overlay.js"
             continue
         fi
-        cmd="$(expand "node \"@GUARD_CHECKOUT@/bin/worker-dispatch.js\" $w @MAIN@ @PLANS@/p.json")"
+        cmd="$(expand "node \"@GUARD_CHECKOUT@/bin/worker-dispatch.js\" $w @MAIN@ @CTRL@/worker-p.json")"
         got="$(overlay_verdict "$cmd" "$MAIN")"
         assert_eq "allow/$w" "ALLOW" "$got"
     done
@@ -179,42 +179,42 @@ group_block() {
         got="$(overlay_verdict "$cmd" "$root")"
         assert_eq "block/$name" "BLOCK" "$got"
     done <<'TABLE'
-lock3-alt-repo-both        | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @ALT@ @PLANS@/p.json                    | ALT
-lock2-mainroot-mismatch    | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @ALT@ @PLANS@/p.json                    | MAIN
-lock3-linked-worktree      | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @LINKED@ @PLANS@/p.json                 | LINKED
-lock1-other-script-checkout-root            | node "@OTHER_SCRIPT_CHECKOUT_ROOT@/bin/worker-dispatch.js" test-runner @MAIN@ @PLANS@/p.json             | MAIN
-path-bak-suffix            | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js.bak" test-runner @MAIN@ @PLANS@/p.json              | MAIN
-path-xbin-prefix           | node "@GUARD_CHECKOUT@/xbin/worker-dispatch.js" test-runner @MAIN@ @PLANS@/p.json                 | MAIN
-path-unquoted              | node @GUARD_CHECKOUT@/bin/worker-dispatch.js test-runner @MAIN@ @PLANS@/p.json                    | MAIN
-path-single-quoted         | node '@GUARD_CHECKOUT@/bin/worker-dispatch.js' test-runner @MAIN@ @PLANS@/p.json                  | MAIN
-path-var-dollar            | node "@DOLLAR@AGENTS_MAIN_ROOT/bin/worker-dispatch.js" test-runner @MAIN@ @PLANS@/p.json | MAIN
-path-tilde                 | node "~/bin/worker-dispatch.js" test-runner @MAIN@ @PLANS@/p.json                      | MAIN
+lock3-alt-repo-both        | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @ALT@ @CTRL@/worker-p.json                    | ALT
+lock2-mainroot-mismatch    | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @ALT@ @CTRL@/worker-p.json                    | MAIN
+lock3-linked-worktree      | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @LINKED@ @CTRL@/worker-p.json                 | LINKED
+lock1-other-script-checkout-root            | node "@OTHER_SCRIPT_CHECKOUT_ROOT@/bin/worker-dispatch.js" test-runner @MAIN@ @CTRL@/worker-p.json             | MAIN
+path-bak-suffix            | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js.bak" test-runner @MAIN@ @CTRL@/worker-p.json              | MAIN
+path-xbin-prefix           | node "@GUARD_CHECKOUT@/xbin/worker-dispatch.js" test-runner @MAIN@ @CTRL@/worker-p.json                 | MAIN
+path-unquoted              | node @GUARD_CHECKOUT@/bin/worker-dispatch.js test-runner @MAIN@ @CTRL@/worker-p.json                    | MAIN
+path-single-quoted         | node '@GUARD_CHECKOUT@/bin/worker-dispatch.js' test-runner @MAIN@ @CTRL@/worker-p.json                  | MAIN
+path-var-dollar            | node "@DOLLAR@AGENTS_MAIN_ROOT/bin/worker-dispatch.js" test-runner @MAIN@ @CTRL@/worker-p.json | MAIN
+path-tilde                 | node "~/bin/worker-dispatch.js" test-runner @MAIN@ @CTRL@/worker-p.json                      | MAIN
 arity-0                    | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js"                                                    | MAIN
 arity-1                    | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner                                        | MAIN
 arity-2                    | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@                                 | MAIN
-arity-4                    | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @PLANS@/p.json extra            | MAIN
-unknown-worker             | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" not-a-worker @MAIN@ @PLANS@/p.json                 | MAIN
-unknown-worker-case        | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" Test-Runner @MAIN@ @PLANS@/p.json                  | MAIN
-payload-outside-plans      | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @MAIN@/p.json                   | MAIN
-payload-sibling-prefix     | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @EVIL@/p.json                   | MAIN
-payload-dotdot-escape      | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @PLANS@/../plans-evil/p.json    | MAIN
-payload-relative           | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ p.json                          | MAIN
-meta-semicolon             | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @PLANS@/p.json; id              | MAIN
-meta-and-and               | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @PLANS@/p.json && id            | MAIN
-meta-pipe                  | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @PLANS@/p.json @PIPE@ cat       | MAIN
-meta-cmd-subst             | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @DOLLAR@(pwd) @PLANS@/p.json           | MAIN
-meta-backtick              | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @BQ@pwd@BQ@ @PLANS@/p.json             | MAIN
-meta-redirect              | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @PLANS@/p.json > @MAIN@/log.txt | MAIN
-cd-alt-repo-chain          | cd @ALT@ && node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @ALT@ @PLANS@/p.json       | MAIN
-git-c-alt-repo-chain       | git -C @ALT@ status && node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @ALT@ @PLANS@/p.json | MAIN
-env-prefix-single          | AGENTS_MAIN_ROOT="@GUARD_CHECKOUT@" node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @PLANS@/p.json | MAIN
-env-prefix-bare            | FOO=1 node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @PLANS@/p.json            | MAIN
-newline-injection-lf       | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @PLANS@/p.json@NL@id            | MAIN
-newline-injection-leading  | @NL@node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @PLANS@/p.json              | MAIN
-interp-bash                | bash "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @PLANS@/p.json                  | MAIN
-interp-sh                  | sh "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @PLANS@/p.json                    | MAIN
-interp-node-flag           | node --experimental-vm-modules "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @PLANS@/p.json | MAIN
-eval-wrapper               | eval "@DOLLAR@(node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @PLANS@/p.json)" | MAIN
+arity-4                    | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @CTRL@/worker-p.json extra            | MAIN
+unknown-worker             | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" not-a-worker @MAIN@ @CTRL@/worker-p.json                 | MAIN
+unknown-worker-case        | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" Test-Runner @MAIN@ @CTRL@/worker-p.json                  | MAIN
+payload-outside-control    | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @MAIN@/worker-p.json            | MAIN
+payload-sibling-prefix     | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @EVIL@/worker-p.json            | MAIN
+payload-dotdot-escape      | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @CTRL@/../../wf-evil/test1643.control/worker-p.json | MAIN
+payload-relative           | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ worker-p.json                   | MAIN
+meta-semicolon             | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @CTRL@/worker-p.json; id              | MAIN
+meta-and-and               | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @CTRL@/worker-p.json && id            | MAIN
+meta-pipe                  | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @CTRL@/worker-p.json @PIPE@ cat       | MAIN
+meta-cmd-subst             | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @DOLLAR@(pwd) @CTRL@/worker-p.json           | MAIN
+meta-backtick              | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @BQ@pwd@BQ@ @CTRL@/worker-p.json             | MAIN
+meta-redirect              | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @CTRL@/worker-p.json > @MAIN@/log.txt | MAIN
+cd-alt-repo-chain          | cd @ALT@ && node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @ALT@ @CTRL@/worker-p.json       | MAIN
+git-c-alt-repo-chain       | git -C @ALT@ status && node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @ALT@ @CTRL@/worker-p.json | MAIN
+env-prefix-single          | AGENTS_MAIN_ROOT="@GUARD_CHECKOUT@" node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @CTRL@/worker-p.json | MAIN
+env-prefix-bare            | FOO=1 node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @CTRL@/worker-p.json            | MAIN
+newline-injection-lf       | node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @CTRL@/worker-p.json@NL@id            | MAIN
+newline-injection-leading  | @NL@node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @CTRL@/worker-p.json              | MAIN
+interp-bash                | bash "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @CTRL@/worker-p.json                  | MAIN
+interp-sh                  | sh "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @CTRL@/worker-p.json                    | MAIN
+interp-node-flag           | node --experimental-vm-modules "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @CTRL@/worker-p.json | MAIN
+eval-wrapper               | eval "@DOLLAR@(node "@GUARD_CHECKOUT@/bin/worker-dispatch.js" test-runner @MAIN@ @CTRL@/worker-p.json)" | MAIN
 TABLE
 }
 
@@ -263,14 +263,14 @@ group_fail_closed() {
         return
     fi
     local cmd got
-    cmd="node \"$(nodepath "$(cd "$sandbox" && pwd -P)")/bin/worker-dispatch.js\" test-runner $MAIN $PLANS/p.json"
+    cmd="node \"$(nodepath "$(cd "$sandbox" && pwd -P)")/bin/worker-dispatch.js\" test-runner $MAIN $CTRL/worker-p.json"
     got="$(cd "$MAIN_RAW" && run_with_timeout 30 env \
-        "WORKFLOW_PLANS_DIR=$PLANS" \
+        "WORKFLOW_PLANS_DIR=$PLANS" "WORKFLOW_STATE_DIR=$WF" \
         node "$PROBE_JS" "$(nodepath "$copied")" "$cmd" "$MAIN" 2>&1)"
     assert_eq "fail-closed/registry-present-control" "ALLOW" "$got"
     rm -f "$sandbox/hooks/lib/worker-dispatch-registry.js"
     got="$(cd "$MAIN_RAW" && run_with_timeout 30 env \
-        "WORKFLOW_PLANS_DIR=$PLANS" \
+        "WORKFLOW_PLANS_DIR=$PLANS" "WORKFLOW_STATE_DIR=$WF" \
         node "$PROBE_JS" "$(nodepath "$copied")" "$cmd" "$MAIN" 2>&1)"
     # LOADFAIL is NOT acceptable: S1 requires the require() to be try/catch-wrapped
     # so a partial revert degrades to BLOCK rather than crashing the hook.
@@ -289,7 +289,7 @@ hook_verdict() {
     local cmd="$1" out rc=0
     out="$(printf '%s' "$(json_payload "$cmd")" | (cd "$MAIN_RAW" && run_with_timeout 30 env \
         "ENFORCE_WORKTREE=on" \
-        "WORKFLOW_PLANS_DIR=$PLANS" \
+        "WORKFLOW_PLANS_DIR=$PLANS" "WORKFLOW_STATE_DIR=$WF" \
         node "$GUARD_JS") 2>&1)" || rc=$?
     if [ "$rc" -ne 0 ]; then printf 'CRASH'; return; fi
     case "$out" in
@@ -329,7 +329,7 @@ group_wiring() {
 }
 
 # ===========================================================================
-# Group 2434-C — #2434 control-dir payload ALLOW; legacy PLANS still ALLOW
+# Group 2434-C — #2434 control-dir payload ALLOW; the old PLANS location BLOCK
 # ===========================================================================
 CTRL_RAW_2434="$TMPD/wdir-2434"; mkdir -p "$CTRL_RAW_2434"
 CTRL_2434="$(nodepath "$CTRL_RAW_2434")"
@@ -350,19 +350,16 @@ overlay_verdict_ctrl() {
 group_control_dir_allow() {
     if [ ! -f "$OVERLAY_JS" ]; then
         fail "2434-ctrl/control-dir-payload-allowed — overlay absent"
-        fail "2434-ctrl/legacy-plans-still-allowed — overlay absent"
+        fail "2434-ctrl/old-plans-location-blocked — overlay absent"
         return
     fi
-    # WD-3 form with payload in <sid>.control/ → ALLOW after fix.
-    # Before fix: overlay checks only PLANS residency → BLOCK → FAIL.
     local ctrl_cmd
     ctrl_cmd="$(printf 'node "%s/bin/worker-dispatch.js" test-runner "%s" "%s"' \
         "$GUARD_CHECKOUT" "$MAIN" "$CTRL_PAYLOAD_2434")"
     assert_eq "2434-ctrl/control-dir-payload-allowed" "ALLOW" \
         "$(overlay_verdict_ctrl "$ctrl_cmd" "$MAIN")"
-    # Legacy PLANS payload must remain ALLOW (existing-behaviour contract; passes today).
-    assert_eq "2434-ctrl/legacy-plans-still-allowed" "ALLOW" \
-        "$(overlay_verdict "$(expand "$CANONICAL")" "$MAIN")"
+    assert_eq "2434-ctrl/old-plans-location-blocked" "BLOCK" \
+        "$(overlay_verdict_ctrl "$(expand "${CANONICAL/@CTRL@/@PLANS@}")" "$MAIN")"
 }
 
 # ===========================================================================

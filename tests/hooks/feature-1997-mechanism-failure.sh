@@ -3,28 +3,12 @@
 # Tests: hooks/lib/mechanism-failure.js, hooks/lib/protected-basenames.js, hooks/workflow-state/state-io/zombie-cleanup.js, hooks/stop-premature-stop-guard.js
 # Tags: mechanism-failure, stall-detection, supervisor-report, stall-reported, idempotency, ordering, security, path-traversal, regression-1997, scope:issue-specific, pwsh-not-required, TL1, TL2
 
-# Issue #1997 — when the workflow MECHANISM itself failed (a step stuck
-# in_progress forever, a state file that vanished or went corrupt) nothing
-# reported it: the session simply went quiet and the failure left no trace for
-# cross-session pattern detection. mechanism-failure.js is the detector plus a
-# once-per-finding reporter.
-
-# Three concerns are kept apart (CPR-SC), one fragment each:
-#   m-detect.sh    M1-M5   detectStalledSteps — the pure read that classifies
-#                          WHAT went wrong, including its no-finding verdict.
-#   n-reporter.sh  M6-M12  reportMechanismFailureOnce — the side-effecting half:
-#                          where the report LANDS (ledger + supervisor log + the
-#                          real C4 consumer), per-finding idempotency, the
-#                          never-throw contract, and report-before-record order.
-#   o-security.sh  O1-O3   the session id as untrusted path input.
-
-# TL3 gap (what this test does NOT catch):
-# - Whether bin/supervisor-report actually lands the finding in the real
-#   supervisor state file when invoked by Claude Code's own environment
-# - Whether a real overnight session reaches this code path at all (that is the
-#   UserPromptSubmit wiring, covered by tests/hooks/feature-1979-stall-regression.sh)
-# Closest-to-action mitigation: checked at WORKFLOW_USER_VERIFIED preflight via
-# bin/check-verification-gate.sh category: hook-registration
+# Issue #1997 — mechanism failures: m-detect.sh (M1-M5, detection), n-reporter.sh
+# (M6-M12, once-per-finding report), o-security.sh (O1-O3, hostile session id).
+# TL3 gap (what this test does NOT catch): the finding landing under Claude Code's
+# own environment, and a real overnight session reaching this path (the wiring is in
+# tests/hooks/feature-1979-stall-regression.sh). Mitigation: WORKFLOW_USER_VERIFIED
+# preflight, bin/check-verification-gate.sh category: hook-registration
 
 set -u
 
@@ -67,7 +51,7 @@ require_defined() {
     fi
 }
 require_defined make_tmp node_path seed_in_flight detect assert_detect \
-    report_once report_once_pd reported_entries reported_keys sup_state_path run_c4 \
+    report_once reported_entries reported_keys sup_state_path run_c4 \
     run_M1 run_M2 run_M3 run_M4 run_M5 run_M6 run_M7 run_M8 run_M9 \
     run_M10 run_M11 run_M12 run_O1 run_O2 run_O2b run_O3
 

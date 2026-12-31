@@ -39,6 +39,8 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
+// The dispatcher's own one-shot marker and outcome record, written for a refused payload too.
+const DISPATCH_RECORD = /^s1\.control\/worker-[a-z-]+(?:-\d+)?\.(?:dispatched|outcome\.json)$/;
 const roots = fs.readFileSync(0, "utf8").split("\n")
   .filter((l) => l !== "")
   .map((l) => { const i = l.indexOf("\t"); return { label: l.slice(0, i), dir: l.slice(i + 1) }; });
@@ -57,7 +59,8 @@ for (const { label, dir: root } of roots) {
       const r = rel ? rel + "/" + e.name : e.name;
       if (r === ".git" && e.isDirectory()) continue;    // matches -not -path './.git/*'
       if (e.isDirectory()) walk(path.join(dir, e.name), r);
-      else if (e.isFile()) files.push(r);               // isFile() is lstat-based: symlinks excluded, as -type f
+      else if (DISPATCH_RECORD.test(r)) continue;
+      else if (e.isFile()) files.push(r);              // isFile() is lstat-based: symlinks excluded, as -type f
     }
   };
   walk(root, "");
@@ -75,7 +78,6 @@ process.stdout.write(out.length ? out.join("\n") + "\n" : "");
 SNAPJS
 SNAP_JS_N="$(nodepath "$SNAP_JS")"
 
-# The control-dir migration cursor is bookkeeping the first session-scoped dispatch may create, not a worker write; it is filtered out.
 snapshot_all() {
     printf '%s\t%s\n' \
         "$MAIN_RAW"       "$MAIN" \
@@ -87,8 +89,7 @@ snapshot_all() {
         "$NONGIT_RAW"     "$NONGIT" \
         "$OTHER_CHECKOUT_RAW" "$OTHER_CHECKOUT" \
         "$WF_PIN"         "$WF_PIN" \
-        | node "$SNAP_JS_N" 2>/dev/null \
-        | grep -v '/\.control-migration-cursor\.json '
+        | node "$SNAP_JS_N" 2>/dev/null
 }
 
 DOUT=""
@@ -104,7 +105,7 @@ run_dispatch() {
 # Shows the two observers can fail: the snapshot sees the fixture tree and a new byte in
 # it, and an accepted dispatch moves the spawn counter (its bash child is recorded, held).
 run_observer_controls() {
-    local before after pfile="$PLANS_RAW/control-spawn.json"
+    local before after pfile="$TMPD/wf/s1.control/worker-test-runner.json"
     before="$(snapshot_all)"
     if [ -n "$before" ]; then pass "cap-control/snapshot/non-empty"; else fail "cap-control/snapshot/non-empty — the snapshot printed nothing"; fi
     echo "probe" > "$OUTSIDE_RAW/snapshot-probe.txt"
@@ -114,7 +115,7 @@ run_observer_controls() {
     assert_eq "cap-control/snapshot/stable-when-nothing-changes" "$before" "$(snapshot_all)"
 
     printf '%s' "{\"cwd\":\"$LINKED\",\"test_args\":[],\"timeout_seconds\":15}" > "$pfile"
-    run_dispatch test-runner "$MAIN" "$PLANS/control-spawn.json"
+    run_dispatch test-runner "$MAIN" "$WF_PIN/s1.control/worker-test-runner.json"
     count_effectful_spawns
     status_of
     assert_eq "cap-control/spawn-counter/accepted-row-status" "pass" "$STATUS_LINE"
