@@ -126,7 +126,6 @@ xfail	local	tests/bin/feature-2411-gate-three-languages.sh	gate-edit-time-malfor
 xfail	local	tests/bin/feature-2411-gate-three-languages.sh	gate-load-proof-new-file-with-canonical-load-passes	pinned	baseline	-	g-c114861a7527	0	-
 xfail	local	tests/bin/feature-2431-run-tests-baseline-cli-head.sh	(file)	flaky	baseline	-	-	1	-
 xfail	local	tests/bin/feature-2431-run-tests-baseline-timeout.sh	(file)	flaky	baseline	-	-	1	-
-xfail	local	tests/bin/feature-2434-control-migration.sh	(file)	pinned	baseline	-	g-eeaf8a442111	0	-
 xfail	local	tests/bin/feature-2434-stale-migration-issue.sh	stale-91d-no-open-issue	pinned	baseline	-	g-fae7d21d2dfa	0	-
 xfail	local	tests/bin/feature-2434-stale-migration-issue.sh	stale-partial-title-issue	pinned	baseline	-	g-fae7d21d2dfa	0	-
 xfail	local	tests/bin/feature-2434-worker-control-paths.sh	stop-guard-reads-control-gate	pinned	baseline	-	-	0	-

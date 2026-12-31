@@ -5,12 +5,12 @@
 // lock, never the contents. They are control files: <WORKFLOW_STATE_DIR>/<sid>.control/<suffix>.
 
 const fs = require("fs");
-const { controlPath, diagnoseControlMigration } = require("../workflow-state/state-io/control-dir");
+const { controlPath } = require("../workflow-state/state-io/control-dir");
 const { SESSION_ID_VALID_RE } = require("../workflow-state/state-io/core");
 const { withLock } = require("./jsonl-rotating-log");
 
 // <WORKFLOW_STATE_DIR>/<sid>.control/<suffix>, or null for an invalid sid (path-traversal guard).
-// Throws only what controlPath throws (refused control dir, migration conflict).
+// Throws only what controlPath throws (refused control dir).
 function sidecarPath(sid, suffix, opts) {
   if (typeof sid !== "string" || !SESSION_ID_VALID_RE.test(sid)) return null;
   return controlPath(sid, suffix, opts);
@@ -23,8 +23,7 @@ function readSidecar(sid, suffix) {
     if (p === null) return null;
     const v = JSON.parse(fs.readFileSync(p, "utf8"));
     return v && typeof v === "object" && !Array.isArray(v) ? v : null;
-  } catch (e) {
-    diagnoseControlMigration(e, "control-sidecar");
+  } catch (_e) {
     return null;
   }
 }
@@ -35,8 +34,7 @@ function writeSidecar(sid, suffix, obj) {
   try {
     p = sidecarPath(sid, suffix, { forWrite: true });
     if (p === null) return false;
-  } catch (e) {
-    diagnoseControlMigration(e, "control-sidecar");
+  } catch (_e) {
     return false;
   }
   const tmpPath = `${p}.${process.pid}.tmp`;
@@ -71,8 +69,7 @@ function updateSidecar(sid, suffix, fn, opts) {
       if (changed && !writeSidecar(sid, suffix, Object.assign({}, cur, patch))) return null;
       return out.result === undefined ? null : out.result;
     });
-  } catch (e) {
-    diagnoseControlMigration(e, "control-sidecar");
+  } catch (_e) {
     return null;
   }
 }

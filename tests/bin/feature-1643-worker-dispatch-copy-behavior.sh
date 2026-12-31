@@ -76,7 +76,7 @@ CANNED="$TMPD/canned.json"
 CALLLOG="$TMPD/calls.jsonl"
 
 DOUT=""; DRC=0
-write_payload() { printf '%s' "$2" > "$PLANS_RAW/$1.json"; nodepath "$PLANS_RAW/$1.json"; }
+write_payload() { local d="$WF_RAW/${3:-wd-fixture}.control"; mkdir -p "$d"; printf '%s' "$2" > "$d/worker-$1.json"; nodepath "$d/worker-$1.json"; }
 field_of() { printf '%s\n' "$DOUT" | sed -n "s/^$1: //p" | head -1; }
 
 # Real child CLIs — no preload.
@@ -185,7 +185,7 @@ case_end
 case_begin "copied-reaches-notes" "bin/worker-dispatch/workers/worktree-copy.js"
 group_copied_reaches_notes() {
     local p
-    p="$(write_payload wc-env "{\"worktree_path\":\"$LINKED\",\"branch\":\"$BRANCH\",\"session_id\":\"sess-copy-1\",\"artifact_dir\":\"$PLANS\"}")"
+    p="$(write_payload wc-env "{\"worktree_path\":\"$LINKED\",\"branch\":\"$BRANCH\",\"session_id\":\"sess-copy-1\",\"artifact_dir\":\"$PLANS\"}" sess-copy-1)"
     dispatch_stubbed "[{\"match\":\"includeFilter\",\"stdout\":\"$OK_COPY\"},{}]" "$p"
     assert_eq "wire/notes-cli-invoked" "node" "$(call_field writeNotes command)"
     assert_eq "wire/copied-json-passed-through" "$OK_COPY_RAW" "$(call_env writeNotes COPIED_JSON)"
@@ -199,15 +199,13 @@ case_end
 
 case_begin "log-failure-non-fatal" "bin/worker-dispatch.js"
 group_log_failure_non_fatal() {
-    local p blocker
-    # #2558: no session_id, so the log dir would be <WF>/worker-logs; making that
-    # a regular file leaves the run with no usable log dir.
-    blocker="$WF_RAW/worker-logs"
-    rm -rf "$blocker"
-    printf 'not a directory\n' > "$blocker"
+    local p breaker="$TMPD/log-write-fails.js"
+    # The log shares the control dir with the payload, so that dir cannot be made
+    # unusable; the write itself is failed instead, for the log file only.
+    printf '%s\n' 'const fs=require("fs"),real=fs.writeFileSync;fs.writeFileSync=(p,...a)=>{if(!String(p).endsWith("-worktree-copy-worker.log"))return real(p,...a);real(`${__filename}.hit`,"1");throw Object.assign(new Error("injected"),{code:"EIO"});};' > "$breaker"
     p="$(write_payload wc-logfail "{\"worktree_path\":\"$LINKED\",\"branch\":\"$BRANCH\",\"artifact_dir\":\"$PLANS\"}")"
-    dispatch_stubbed "[{\"match\":\"includeFilter\",\"stdout\":\"$OK_COPY\"},{}]" "$p"
-    rm -f "$blocker"
+    NODE_OPTIONS="${NODE_OPTIONS:-} --require=$(nodepath "$breaker")" dispatch_stubbed "[{\"match\":\"includeFilter\",\"stdout\":\"$OK_COPY\"},{}]" "$p"
+    if [ -f "$breaker.hit" ]; then pass "logfail/log-write-was-failed"; else fail "logfail/log-write-was-failed"; fi
     # The log write fails, but the worktree is already correctly populated at
     # that point, so the caller must still be told `complete` — only
     # artifact_path degrades.

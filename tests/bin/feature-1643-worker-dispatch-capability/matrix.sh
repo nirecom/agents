@@ -34,13 +34,13 @@ run_matrix() {
             continue
         fi
 
-        pfile="$PLANS_RAW/attack-$i.json"
+        pfile="$TMPD/wf/s1.control/worker-$worker-$i.json"
         printf '%s' "$payload" > "$pfile"
 
         before="$(snapshot_all)"
-        # $PLANS is already the cygpath -m form of $PLANS_RAW, so the payload
+        # $WF_PIN is already the cygpath -m form of $TMPD/wf, so the payload
         # path is composed rather than converted — one less cygpath per row.
-        run_dispatch "$worker" "$MAIN" "$PLANS/attack-$i.json"
+        run_dispatch "$worker" "$MAIN" "$WF_PIN/s1.control/worker-$worker-$i.json"
         after="$(snapshot_all)"
         count_effectful_spawns; spawns="$EFFECTFUL_SPAWNS"
         status_of; got_status="$STATUS_LINE"

@@ -2,7 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { controlPath, diagnoseControlMigration } = require("../../workflow-state/state-io/control-dir");
+const { controlPath } = require("../../workflow-state/state-io/control-dir");
 
 const ALERT_PATCH_KEYS = new Set(["alert_armed_at", "last_run_at", "cumulative_severity", "findings", "alert_phase", "alert_cause", "alert_retry_count", "findings_surfaced_at", "findings_sent_to_model_at", "alert_eligible_phase", "transcript_cursor"]);
 
@@ -43,12 +43,7 @@ function unionStableDedup(existing, additions) {
 
 function getStatePath(sessionId, opts) {
   if (!SESSION_ID_RE.test(sessionId)) throw new Error(`invalid sessionId: ${sessionId}`);
-  if (!(opts && opts.forWrite)) return controlPath(sessionId, "supervisor-state.json", opts);
-  // Writers resolve forWrite (migration log line) and report the refused write once on stderr.
-  try { return controlPath(sessionId, "supervisor-state.json", opts); } catch (e) {
-    diagnoseControlMigration(e, "supervisor-state-writer");
-    throw e;
-  }
+  return controlPath(sessionId, "supervisor-state.json", opts);
 }
 
 function sessionIdFromStatePath(filePath) {

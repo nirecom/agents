@@ -76,8 +76,8 @@ function readLastRawComplexityEvent(sessionId) {
 // The identifier key is accepted as `modelId` or `id`: resolveModelId() returns
 // the `{ id, source }` shape and is passed straight through by SessionStart.
 // Returns { recorded, verbosePrompt }. Write errors propagate to the caller,
-// which is responsible for failing open.
-function recordSessionModel(sessionId, descriptor) {
+// which is responsible for failing open. opts.deadlineAt (absolute ms) bounds the lock wait.
+function recordSessionModel(sessionId, descriptor, opts) {
   const d = descriptor && typeof descriptor === "object" ? descriptor : {};
   const rawId = typeof d.modelId === "string" && d.modelId.trim() ? d.modelId : d.id;
   const modelId = typeof rawId === "string" && rawId.trim() ? rawId.trim() : null;
@@ -115,7 +115,7 @@ function recordSessionModel(sessionId, descriptor) {
       record.verbose_prompt = verbosePrompt;
     });
     return { recorded: true, verbosePrompt };
-  });
+  }, { deadlineAt: opts ? opts.deadlineAt : undefined });
 }
 
 // The three writers below own ONE non-derived top-level field each. updateTopLevel

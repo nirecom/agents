@@ -96,7 +96,7 @@ function computeVerdict(rawSid, _didAutoRepair) {
   }
 
   // repoDir belongs to THIS process, not to `sid`. A presence check on
-  // `--session` would mislabel hooks/session-start.js, which passes
+  // `--session` would mislabel hooks/session-start-followup.js, which passes
   // --session <own-sid> explicitly; only the VALUE comparison separates a
   // self-call from a genuine cross-session evaluation.
   {

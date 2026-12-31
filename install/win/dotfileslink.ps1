@@ -231,21 +231,80 @@ function Resolve-PathExposedInterpreter {
     return $name
 }
 
-$PathExposedList = Join-Path $SCRIPT_CHECKOUT_ROOT "install\path-exposed-commands.txt"
-$pathExposedCommands = @()
-if (Test-Path -LiteralPath $PathExposedList) {
-    $pathExposedCommands = @(
-        Get-Content -LiteralPath $PathExposedList |
-            ForEach-Object { $_.Trim() } |
-            Where-Object { $_ -and (-not $_.StartsWith("#")) }
-    )
-} else {
-    Write-Warning "Command list not found: $PathExposedList (skipping)"
+# Read-CommandList <path> - the command names in a list file; a missing file warns and yields none.
+function Read-CommandList {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) {
+        Write-Warning "Command list not found: $Path (skipping)"
+        return
+    }
+    Get-Content -LiteralPath $Path |
+        ForEach-Object { $_.Trim() } |
+        Where-Object { $_ -and (-not $_.StartsWith("#")) }
 }
-foreach ($command in $pathExposedCommands) {
+
+$PathExposedList = Join-Path $SCRIPT_CHECKOUT_ROOT "install\path-exposed-commands.txt"
+foreach ($command in @(Read-CommandList $PathExposedList)) {
     $interpreter = Resolve-PathExposedInterpreter $command
     $cmdContentLine = "@echo off`r`nwsl bash -c ""$command %*""`r`n"
     Write-Launcher (Join-Path $LocalBin "$command.cmd") $cmdContentLine "$command.cmd"
     $shimContent = "#!/usr/bin/env bash`nexec $interpreter `"$agentsUnixPath/bin/$command`" `"`$@`"`n"
     Write-Launcher (Join-Path $LocalBin $command) $shimContent "$command ($interpreter shim)"
+}
+
+# --- Terminal commands on the OS's node (.ps1 + .cmd + Git Bash launcher) ---
+# Command set: install/native-path-commands.txt. Each launcher hands its arguments on unchanged, keeps stdin and
+# returns the exit code. No param block with [Parameter()]: PowerShell would then take -v or -Debug for itself.
+$nativePs1Template = @'
+$json = ConvertTo-Json -Compress -InputObject ([string[]]@($args))
+$global:LASTEXITCODE = 1
+& node '{TARGET}' --argv-b64 ([Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($json)))
+exit $LASTEXITCODE
+'@
+# mintty can hide the terminal from a native node, so winpty hands it over; any other run starts node directly.
+# winpty itself rewrites an argument that starts with / into a Windows path, so it gets them encoded.
+$nativeBashTemplate = @'
+#!/usr/bin/env bash
+export MSYS2_ARG_CONV_EXCL='*'
+target='{TARGET}'
+if [ -t 0 ] && [ -t 1 ] && command -v winpty >/dev/null 2>&1 && ! node -e 'process.exit(process.stdin.isTTY ? 0 : 1)'; then
+    argv_b64="$(node -e 'process.stdout.write(Buffer.from(JSON.stringify(process.argv.slice(1))).toString("base64"))' -- "$@")" || exit 1
+    exec winpty node "$target" --argv-b64 "$argv_b64"
+fi
+exec node "$target" "$@"
+'@
+foreach ($command in @(Read-CommandList (Join-Path $SCRIPT_CHECKOUT_ROOT "install\native-path-commands.txt"))) {
+    $target = Join-Path $SCRIPT_CHECKOUT_ROOT "bin" $command
+    $ps1Content = $nativePs1Template.Replace('{TARGET}', $target.Replace("'", "''")) + "`n"
+    Write-Launcher (Join-Path $LocalBin "$command.ps1") $ps1Content "$command.ps1"
+    Write-Launcher (Join-Path $LocalBin "$command.cmd") "@echo off`r`nnode `"$($target.Replace('%', '%%'))`" %*`r`n" "$command.cmd"
+    $bashContent = $nativeBashTemplate.Replace("`r`n", "`n").Replace('{TARGET}', $target.Replace('\', '/').Replace("'", "'\''")) + "`n"
+    Write-Launcher (Join-Path $LocalBin $command) $bashContent "$command (node launcher)"
+}
+
+# Get-BlockingPolicy - the execution policy that stops the .ps1 launchers in a new pwsh or Windows PowerShell, if any.
+# test affordance: do not set DOTFILESLINK_EXECUTION_POLICY_OVERRIDE in production
+function Get-BlockingPolicy {
+    $policies = @($env:DOTFILESLINK_EXECUTION_POLICY_OVERRIDE)
+    if (-not $policies[0]) {
+        # Set by `-ExecutionPolicy` for this process only; a child would report it instead of the user's policy.
+        $processPolicy = $env:PSExecutionPolicyPreference
+        try {
+            $env:PSExecutionPolicyPreference = $null
+            $policies = @(foreach ($shell in 'pwsh', 'powershell.exe') {
+                if (Get-Command $shell -CommandType Application -ErrorAction SilentlyContinue) {
+                    & $shell -NoProfile -NonInteractive -Command 'Get-ExecutionPolicy' 2>$null
+                }
+            })
+        } finally {
+            $env:PSExecutionPolicyPreference = $processPolicy
+            $global:LASTEXITCODE = 0
+        }
+    }
+    $policies | Where-Object { $_ -in 'Restricted', 'AllSigned' } | Select-Object -First 1
+}
+
+$blockingPolicy = Get-BlockingPolicy
+if ($blockingPolicy) {
+    Write-Host "WARNING: execution policy '$blockingPolicy' stops the .ps1 launchers. In each PowerShell you use, run: Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned" -ForegroundColor Yellow
 }

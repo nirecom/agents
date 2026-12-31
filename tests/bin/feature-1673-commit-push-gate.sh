@@ -80,19 +80,20 @@ CALLLOG="$TMPD/calls.jsonl"
 SID="cp1673-gate-session"
 
 DOUT=""; DRC=0
-write_payload() { printf '%s' "$2" > "$PLANS_RAW/$1.json"; nodepath "$PLANS_RAW/$1.json"; }
+CTL_RAW="$TMPD/wf/$SID.control"; PAY_SEQ=0; mkdir -p "$CTL_RAW"
 
-# dispatch <canned-json> <payload-path>
+# Payloads are one-shot control files, so dispatch publishes a fresh one per call.
+# dispatch <canned-json> <payload-json>
 dispatch() {
-    printf '%s' "$1" > "$CANNED"
-    : > "$CALLLOG"
+    local pay="$CTL_RAW/worker-commit-push-$((++PAY_SEQ)).json"
+    printf '%s' "$2" > "$pay"; printf '%s' "$1" > "$CANNED"; : > "$CALLLOG"
     DRC=0
     DOUT="$(run_with_timeout 120 env -u CLAUDE_CODE_SESSION_ID "WORKFLOW_PLANS_DIR=$PLANS" "WORKFLOW_STATE_DIR=$WF_PIN" \
         "WD_SPAWN_MODULE=$(nodepath "$SPAWN_JS")" \
         "WD_CANNED=$(nodepath "$CANNED")" \
         "WD_CALL_LOG=$(nodepath "$CALLLOG")" \
         node -r "$(nodepath "$PRELOAD")" "$(nodepath "$DISPATCH_JS")" \
-        commit-push "$MAIN" "$2" 2>/dev/null)" || DRC=$?
+        commit-push "$MAIN" "$(nodepath "$pay")" 2>/dev/null)" || DRC=$?
 }
 field_of() {
     local v
@@ -196,8 +197,8 @@ HEAD_MAIN='{"match":"rev-parse --abbrev-ref HEAD","status":0,"stdout":"main\n"}'
 GATE_BLOCK_JSON='{\"decision\":\"block\",\"reason\":\"workflow-gate: run_tests is \\\"pending\\\"\"}'
 GATE_ALLOW_JSON='{\"decision\":\"approve\"}'
 
-PAY_FEATURE="$(write_payload cp-feature "{\"commit_message\":\"feat(#1673): probe\",\"branch\":\"feature/1673-probe\",\"worktree_path\":\"$CWD\",\"session_id\":\"$SID\",\"enforce_worktree\":\"off\",\"artifact_dir\":\"$PLANS\"}")"
-PAY_MAIN="$(write_payload cp-main "{\"commit_message\":\"feat(#1673): probe\",\"branch\":\"main\",\"worktree_path\":\"$MAIN\",\"session_id\":\"$SID\",\"enforce_worktree\":\"off\",\"artifact_dir\":\"$PLANS\"}")"
+PAY_FEATURE="{\"commit_message\":\"feat(#1673): probe\",\"branch\":\"feature/1673-probe\",\"worktree_path\":\"$CWD\",\"session_id\":\"$SID\",\"enforce_worktree\":\"off\",\"artifact_dir\":\"$PLANS\"}"
+PAY_MAIN="{\"commit_message\":\"feat(#1673): probe\",\"branch\":\"main\",\"worktree_path\":\"$MAIN\",\"session_id\":\"$SID\",\"enforce_worktree\":\"off\",\"artifact_dir\":\"$PLANS\"}"
 
 # ===========================================================================
 # (a) commit gate blocks → no commit call is ever made

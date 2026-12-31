@@ -2,7 +2,7 @@
 
 const fs = require("fs");
 const { withSessionStateLock } = require("./lock");
-const { controlPath, diagnoseControlMigration } = require("../../workflow-state/state-io/control-dir");
+const { controlPath } = require("../../workflow-state/state-io/control-dir");
 const { validateFinding, validate, SEVERITY_RANK, AUDIT_SEVERITY_THRESHOLD, TERMINAL_ALERT_PHASES } = require("../supervisor-state-schema");
 const { recordRiskSignal } = require("../risk-signal");
 const {
@@ -34,7 +34,7 @@ function ensureAlertScheduled(state, sessionId, finding = null) {
         // Anchor present: skip normal-run arm UNLESS late-phase eligibility is set (#997)
         if (state.alert.alert_eligible_phase !== "post_final_report_window") return;
       }
-    } catch (e) { diagnoseControlMigration(e, "supervisor-state-writer"); }
+    } catch (_e) { /* fail-open */ }
   }
 
   if (state.alert.alert_armed_at == null) {
@@ -178,13 +178,11 @@ SEVERITY_RANK[sev] >= SEVERITY_RANK[AUDIT_SEVERITY_THRESHOLD]) {
   return ok;
 }
 
-// An unmigratable legacy file (ControlMigrationError) also yields null: callers treat it as "no state", never a legacy-path read.
 function readState(sessionId) {
   try {
     const raw = fs.readFileSync(getStatePath(sessionId), "utf8");
     return JSON.parse(raw);
-  } catch (e) {
-    diagnoseControlMigration(e, "supervisor-state-writer");
+  } catch (_e) {
     return null;
   }
 }

@@ -4,7 +4,7 @@
 // #3228 detail: takeCensus({now, budgetMs}) counts the live sessions of the host from the Claude Code sessions dir and
 // the workflow state -> {qcdMaxFixerSessions, max, workflow, pm, reserved} or {unknown: true, max}; never throws. A pml2
 // QCD-KPI block takes the census once per assembly through a shared censusHolder (decision 4).
-// Live pid = this test process; dead pid = a child that has exited. MAX_SESSIONS_PER_HOST=7 in a tmp AGENTS_MAIN_ROOT/.env.
+// Live pid = this test process; dead pid = one no OS hands out. MAX_SESSIONS_PER_HOST=7 in a tmp AGENTS_MAIN_ROOT/.env.
 // HOME / USERPROFILE point at a tmp home before any module loads: the census reads the host-wide
 // <os.homedir()>/.agents/session-reservations/reservations.json (decision 1), never the developer's real one.
 // The kind (T-C10..12), reservation (T-C13..17) and claim (T-W1..2) cases live in feature-3228-session-census/.
@@ -13,7 +13,6 @@
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const { test, after, beforeEach } = require("node:test");
 const assert = require("node:assert");
-const cp = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -44,13 +43,13 @@ beforeEach(() => {
 });
 const CRAW = P.load("hooks/lib/session-census.js");
 // #3228 wait state: takeCensus gains a waiting count; the cases written before it pin the other keys, so C drops a zero
-// (or absent) waiting. The waiting cases use CRAW and pin waiting themselves.
+// (or absent) waiting. The waiting cases use CRAW and pin waiting themselves. #3380: the same for a zero unstated.
 const C = {
   get CENSUS_BUDGET_MS() { return CRAW.CENSUS_BUDGET_MS; },
-  takeCensus(opts) { const r = CRAW.takeCensus(opts); if (r && !r.unknown && !r.waiting) delete r.waiting; return r; },
+  takeCensus(opts) { const r = CRAW.takeCensus(opts); for (const k of ["waiting", "unstated"]) if (r && !r.unknown && !r[k]) delete r[k]; return r; },
 };
 const Q = P.load("hooks/lib/qcd-kpi/inject.js");
-const DEAD_PID = cp.spawnSync(process.execPath, ["-e", ""], { timeout: 30000 }).pid;
+const DEAD_PID = 2147480000; // an exited child's pid can be reused by the OS while the tests run
 let nSid = 0;
 let nDir = 0;
 
@@ -79,7 +78,7 @@ function session(kind) {
   return sid;
 }
 // useSessions(list) -> points CLAUDE_CONFIG_DIR at a fresh Claude config dir whose sessions/ holds one entry per
-// [kind, alive] pair (alive false -> the exited child's pid; kind {sid} -> that already seeded sid); list null -> no
+// [kind, alive] pair (alive false -> DEAD_PID; kind {sid} -> that already seeded sid); list null -> no
 // sessions dir.
 function useSessions(list) {
   const dir = path.join(TMP, `cfg-${++nDir}`);
@@ -130,9 +129,11 @@ test("T-C3 an archived PM is not a PM; a session that is both PM and workflow co
   assert.strictEqual(r.pm, 1, JSON.stringify(r));
   assert.strictEqual(r.workflow, 0, JSON.stringify(r));
 });
-test("T-C4 a session with no state or a finished workflow is not counted; a corrupt state counts as workflow", () => {
-  useSessions([["none", true], ["done", true], ["wf", true]]);
+test("T-C4 a finished workflow is not counted; no state takes a slot as unstated; a corrupt state counts as workflow", () => {
+  useSessions([["done", true], ["wf", true]]);
   assert.deepStrictEqual(C.takeCensus(), count(1, 0, 6));
+  useSessions([["none", true], ["done", true], ["wf", true]]);
+  assert.deepStrictEqual(C.takeCensus(), { ...count(1, 0, 5), unstated: 1 });
   useSessions([["corrupt", true], ["wf", true]]);
   assert.deepStrictEqual(C.takeCensus(), count(2, 0, 5));
 });
@@ -308,4 +309,9 @@ caseEnd();
 const WT = require("./feature-3228-session-census/waiting-cases")(ctx);
 caseBegin("session-census-waiting", "hooks/lib/session-census.js");
 WT.waiting();
+caseEnd();
+
+const U = require("./feature-3228-session-census/unstated-cases")(ctx);
+caseBegin("session-census-unstated", "hooks/lib/session-census.js");
+U.unstated();
 caseEnd();

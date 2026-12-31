@@ -218,17 +218,17 @@ run_M11() {
 #      repeats, so writing it before the supervisor report succeeds converts a
 #      transient supervisor failure into permanent silence for that finding —
 #      the report is suppressed forever by a record of a report that never
-#      happened. Report first, record second. Driven by pointing the plans dir
-#      at a regular FILE so every supervisor write fails, then restoring it.
+#      happened. Report first, record second. Driven by planting a regular FILE
+#      at <sid>.control so every supervisor write fails, then removing it.
 # ---------------------------------------------------------------------------
 run_M12() {
-    local tmp wf bad good out problems=""
+    local tmp wf out problems=""
     tmp="$(make_tmp)"
-    wf="$tmp/wf"; good="$tmp/plans"; bad="$tmp/blocked"
-    mkdir -p "$wf" "$good"
-    : > "$bad"   # a FILE where a directory is required: every write under it fails
+    wf="$tmp/wf"
+    mkdir -p "$wf"
+    : > "$wf/m12.control"   # a FILE where a directory is required: every write under it fails
 
-    out="$(report_once_pd "$(node_path "$wf")" "$(node_path "$bad")" m12 write_tests in-flight-expired)"
+    out="$(report_once "$(node_path "$wf")" m12 write_tests in-flight-expired)"
     case "$out" in
         THREW\|*) problems="$problems [threw while the supervisor destination was unwritable: $out]" ;;
         false\|?*) : ;;
@@ -237,7 +237,8 @@ run_M12() {
     [ ! -f "$wf/m12.stall-reported" ] ||
         problems="$problems [a ledger entry was written even though the report failed — the finding is now permanently suppressed]"
 
-    out="$(report_once_pd "$(node_path "$wf")" "$(node_path "$good")" m12 write_tests in-flight-expired)"
+    rm -f "$wf/m12.control"
+    out="$(report_once "$(node_path "$wf")" m12 write_tests in-flight-expired)"
     case "$out" in
         true\|*) : ;;
         *) problems="$problems [after restoring the supervisor destination the retry returned '$out', expected reported=true]" ;;

@@ -89,3 +89,21 @@ for (const [label, prompt, want] of [
   test(`${label} -> ${JSON.stringify(want)}`, () => assert.deepStrictEqual(norm(typed()(prompt, NAMES)), want));
 }
 caseEnd();
+
+// #3380: a bare command drops its later lines, so /pm-spawn asks whether the typed text holds any.
+caseBegin("typed-slash-command-later-lines-3380", "hooks/lib/typed-slash-command.js");
+for (const [label, prompt, want] of [
+  ["one line", "/pm-spawn ops tidy", false],
+  ["empty lines after it", "/pm-spawn ops\n\n \t\r\n", false],
+  ["text on line 2", "/pm-spawn ops\ntidy", true],
+  ["text on line 2, CRLF", "/pm-spawn ops\r\ntidy", true],
+  ["text after an empty line", "/pm-spawn ops\n\ntidy", true],
+  ["lines only in a wrapper before it", `${IDE.replace("The user", "The\nuser")}\n/pm-spawn ops`, false],
+]) {
+  test(`hasLaterLineText: ${label} -> ${want}`, () => {
+    const fn = P.load("hooks/lib/typed-slash-command.js").hasLaterLineText;
+    assert.strictEqual(typeof fn, "function", "hasLaterLineText is not exported as a function");
+    assert.strictEqual(fn(prompt), want);
+  });
+}
+caseEnd();

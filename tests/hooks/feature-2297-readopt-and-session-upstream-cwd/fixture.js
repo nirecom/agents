@@ -76,9 +76,9 @@ const approvals = () => require(rel("tests/lib/plan-approval-fixture"));
 
 // An upstream with a context-independent AND a worktree-dependent completion, so full and degraded
 // adoptions are told apart by write_tests / branching_complete alone. Gated steps are approved.
-function seedUpstream(sid, cwd) {
+function seedUpstream(sid, cwd, branch = "feature/up") {
   const s = require("../../lib/gated-state-io");
-  s.writeState(sid, s.createInitialState(sid, { cwd, git_branch: "feature/up" }));
+  s.writeState(sid, s.createInitialState(sid, { cwd, git_branch: branch }));
   s.markStep(sid, "workflow_init", "complete");
   approvals().approveLive(sid, "clarify_intent");
   s.markStep(sid, "clarify_intent", "complete");
@@ -133,7 +133,31 @@ function runNode(argv, env, cwd) {
   return { rc: r.status, out: r.stdout || "", err: r.stderr || "" };
 }
 
+const branchOf = (dir) => git(["-C", dir, "rev-parse", "--abbrev-ref", "HEAD"]).trim();
+
+// resumeBySessionStart(down, up, cwd) -> the text hooks/session-start.js prints when <down>, which has no state and a
+// transcript forked from <up>, starts in cwd. HOME is a directory of its own under the transcript base.
+function resumeBySessionStart(down, up, cwd) {
+  const base = process.env.CLAUDE_TRANSCRIPT_BASE_DIR;
+  const proj = path.join(base, "proj");
+  const home = path.join(base, "..", "home-session-start");
+  for (const d of [proj, home]) fs.mkdirSync(d, { recursive: true });
+  const file = (sid) => path.join(proj, `${sid}.jsonl`);
+  const announce = JSON.stringify({ additionalContext: `Current workflow session_id: ${up}\nState file: ${statePath(up).replace(/\\/g, "/")}` });
+  fs.writeFileSync(file(up), `${JSON.stringify({ type: "attachment", attachment: { type: "hook_success", hookEvent: "SessionStart", stdout: announce, exitCode: 0, command: "node session-start.js" } })}\n`);
+  fs.writeFileSync(file(down), `${JSON.stringify({ type: "user", uuid: `u1-${down}`, sessionId: down, forkedFrom: { sessionId: up, messageUuid: "m1" } })}\n`);
+  const env = Object.assign({}, process.env, { HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, ".claude"), CLAUDE_PROJECT_DIR: cwd });
+  delete env.CLAUDE_CODE_SESSION_ID;
+  const r = spawnSync(process.execPath, [rel("hooks/session-start.js")], {
+    cwd, env, encoding: "utf8", timeout: 60000,
+    input: JSON.stringify({ session_id: down, source: "resume", cwd, transcript_path: file(down) }),
+  });
+  if (r.status !== 0) throw new Error(`session-start exit=${r.status}: ${String(r.stderr).slice(0, 300)}`);
+  const out = JSON.parse(r.stdout);
+  return (out.hookSpecificOutput || out).additionalContext || "";
+}
+
 module.exports = {
   ROOT_DIR, rel, makeSandbox, tryRequire, need, io, approvals, seedUpstream, seedDownstream,
-  enterWorktree, adopt, statePath, bytes, statusOf, lastSeqOf, classOf, runNode,
+  enterWorktree, adopt, statePath, bytes, statusOf, lastSeqOf, classOf, runNode, branchOf, resumeBySessionStart,
 };

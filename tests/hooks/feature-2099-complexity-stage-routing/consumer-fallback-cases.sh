@@ -65,20 +65,19 @@ d2099cf_untranslated_marker_is_high() {
     done
 }
 
-# --- CF-11: exactly one of --signals / --signals-file --------------------------
+# --- CF-11: exactly one of --signals / --session -------------------------------
 # The CLI must refuse an AMBIGUOUS call (both flags — which source wins is
 # unknowable to the caller) and an ABSENT one (neither — a level derived from
 # nothing at all). The rule is stage-independent, so one stage carries it.
 d2099cf_signals_flag_arity() {
     local f out rc sid="cf-arity"
-    # #2434: derive accepts --signals-file only as the legacy <plans>/<sid>-<stage>-signals.txt.
-    f="$WORKFLOW_PLANS_DIR/$sid-detail-signals.txt"
+    f="$WORKFLOW_STATE_DIR/$sid.control/detail-signals.txt"
+    mkdir -p "${f%/*}"
     printf 'S1b-wide-change' > "$f"
 
     rc=0
-    out=$(run_with_timeout node "$BIN_DERIVE" --stage detail --signals "S1b-wide-change" \
-        --signals-file "$f" 2>&1) || rc=$?
-    assert_eq "CF-11 the derive CLI rejects --signals and --signals-file together (exit 1)" "1" "$rc"
+    out=$(run_with_timeout node "$BIN_DERIVE" --stage detail --signals "S1b-wide-change" --session "$sid" 2>&1) || rc=$?
+    assert_eq "CF-11 the derive CLI rejects --signals and --session together (exit 1)" "1" "$rc"
     assert_contains "CF-11a ... with its own documented mutual-exclusion message" \
         "mutually exclusive" "$out"
     assert_not_contains "CF-11b ... and answers no level at all" "level=" "$out"
@@ -89,10 +88,10 @@ d2099cf_signals_flag_arity() {
     assert_contains "CF-11d ... with its own documented required-flag message" "is required" "$out"
     assert_not_contains "CF-11e ... and likewise answers no level" "level=" "$out"
 
-    # Teeth: the SAME file passed alone is accepted and routes (S1b: detail low).
+    # Teeth: the SAME session passed alone is accepted and routes (S1b: detail low).
     rc=0
-    out=$(run_with_timeout node "$BIN_DERIVE" --stage detail --session "$sid" --signals-file "$f" 2>&1) || rc=$?
-    assert_eq "CF-11f ... while that same file passed ALONE is accepted and derives detail's level" \
+    out=$(run_with_timeout node "$BIN_DERIVE" --stage detail --session "$sid" 2>&1) || rc=$?
+    assert_eq "CF-11f ... while that same session passed ALONE is accepted and derives detail's level" \
         "0 level=low" "$rc $(printf '%s\n' "$out" | head -1)"
 }
 

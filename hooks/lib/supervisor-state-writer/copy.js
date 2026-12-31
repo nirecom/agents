@@ -25,8 +25,9 @@ function settleInheritedAudit(audit) {
   delete audit.audit_dispatched_at;
 }
 
-// copySupervisorState(fromSid, toSid) -> "copied" | "absent" | "failed".
-function copySupervisorState(fromSid, toSid) {
+// copySupervisorState(fromSid, toSid, {deadlineAt}) -> "copied" | "absent" | "failed" (a lock not taken by
+// deadlineAt included).
+function copySupervisorState(fromSid, toSid, opts) {
   let raw;
   try {
     raw = fs.readFileSync(getStatePath(fromSid), "utf8");
@@ -41,7 +42,7 @@ function copySupervisorState(fromSid, toSid) {
     const ok = withSessionStateLock(toSid, () => {
       writeAtomic(getStatePath(toSid, { forWrite: true }), state);
       return true;
-    });
+    }, { deadlineAt: opts ? opts.deadlineAt : undefined });
     return ok === true ? "copied" : "failed";
   } catch (_) {
     return "failed";

@@ -356,6 +356,4 @@ module.exports = {
   validate,
   checkField,
   BACKUP_DIR_NAME,
-  controlNameFor: controlFile.controlNameFor,
-  legacyControlValueOk: controlFile.legacyValueOk,
 };

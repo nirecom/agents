@@ -105,11 +105,24 @@ const ENTRIES = [
     files: { "a.json": J({ sessionId: A, pid: 11 }) }, fields: ["sessionId", "pid"], expected: "unavailable", wrap: failingDir },
   { name: "T-R7 counterpart: the same dir, listable -> the entry",
     files: { "a.json": J({ sessionId: A, pid: 11 }) }, fields: ["sessionId", "pid"], expected: [{ sessionId: A, pid: 11 }] },
+  // #3380: opts emptyOk tells "no session" from "cannot tell"; startedAt and kind are readable.
+  { name: "T-R8 emptyOk: a readable dir with no valid entry -> []",
+    files: { "x.json": J({ sessionId: A }) }, fields: ["sessionId", "pid"], opts: { emptyOk: true }, expected: [] },
+  { name: "T-R8 emptyOk: a readable dir with no .json file -> []",
+    files: { "x.key": "k" }, fields: ["sessionId", "pid"], opts: { emptyOk: true }, expected: [] },
+  { name: "T-R8 emptyOk: no sessions dir -> UNAVAILABLE", files: null, fields: ["sessionId", "pid"], opts: { emptyOk: true }, expected: "unavailable" },
+  { name: "T-R8 emptyOk: a dir that cannot be listed -> UNAVAILABLE",
+    files: { "a.json": J({ sessionId: A, pid: 11 }) }, fields: ["sessionId", "pid"], opts: { emptyOk: true }, expected: "unavailable", wrap: failingDir },
+  { name: "T-R8 emptyOk with strict: an invalid entry -> UNAVAILABLE, not []",
+    files: { "x.json": "{not json" }, fields: ["sessionId", "pid"], opts: { emptyOk: true, strict: true }, expected: "unavailable" },
+  { name: "T-R9 startedAt and kind are returned; an entry whose types are wrong is dropped",
+    files: { "a.json": J({ sessionId: A, startedAt: 100, kind: "bg" }), "b.json": J({ sessionId: B, startedAt: "100", kind: "bg" }), "c.json": J({ sessionId: C, startedAt: 100, kind: 5 }) },
+    fields: ["sessionId", "startedAt", "kind"], expected: [{ sessionId: A, startedAt: 100, kind: "bg" }] },
 ];
-for (const { name, files, fields, expected, wrap } of ENTRIES) {
+for (const { name, files, fields, opts, expected, wrap } of ENTRIES) {
   test(name, () => {
     const dir = configWith(files);
-    const value = (wrap || ((f) => f()))(() => read(dir, fields));
+    const value = (wrap || ((f) => f()))(() => read(dir, fields, opts));
     if (Array.isArray(expected)) assert.deepStrictEqual(byId(value), expected, `${name}: got ${J(value)}`);
     else assert.strictEqual(value, expected, `${name}: got ${J(value)}`);
   });

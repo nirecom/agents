@@ -22,8 +22,9 @@ const slash = (p) => p.replace(/\\/g, "/");
 const MAIN = path.join(TMP, "mainrepo");
 const PLANS = path.join(TMP, "plans");
 const WF = path.join(TMP, "wf");
+const CONTROL = path.join(WF, "schema-rejection.control");
 const SPAWN_LOG = path.join(TMP, "spawned");
-for (const d of [path.join(MAIN, "tests"), PLANS, WF]) fs.mkdirSync(d, { recursive: true });
+for (const d of [path.join(MAIN, "tests"), PLANS, CONTROL]) fs.mkdirSync(d, { recursive: true });
 fs.writeFileSync(path.join(MAIN, ".agents.json"),
   '{"tests":{"dir":"tests","categorization":"flat","testHarness":"off","caseMarker":"off"}}\n');
 fs.writeFileSync(path.join(MAIN, "tests", "probe.sh"),
@@ -36,11 +37,12 @@ for (const args of [["init", "-q", "-b", "main"], ["config", "core.hooksPath", "
 }
 
 // Path and content of every file of the main repo (without .git), PLANS_DIR and the workflow dir.
+// The dispatcher's own one-shot marker is left out: it is written for a refused payload too.
 function snapshot() {
   const rows = [];
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (e.name === ".git") continue;
+      if (e.name === ".git" || e.name.endsWith(".dispatched")) continue;
       const p = path.join(dir, e.name);
       if (e.isDirectory()) walk(p);
       else rows.push(`${path.relative(TMP, p)}\t${fs.readFileSync(p, "base64")}`);
@@ -54,7 +56,7 @@ function snapshot() {
 const spawnCount = () => (fs.existsSync(SPAWN_LOG) ? fs.readFileSync(SPAWN_LOG, "utf8").trim().split("\n").length : 0);
 
 function dispatch(name, body) {
-  const file = path.join(PLANS, `${name}.json`);
+  const file = path.join(CONTROL, `worker-${name}.json`);
   fs.writeFileSync(file, body);
   const env = { ...process.env, WORKFLOW_PLANS_DIR: slash(PLANS), WORKFLOW_STATE_DIR: slash(WF) };
   delete env.CLAUDE_CODE_SESSION_ID;

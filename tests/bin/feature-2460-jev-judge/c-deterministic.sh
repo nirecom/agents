@@ -35,7 +35,7 @@ if [ "$IS_WIN" -eq 1 ]; then
   check "win32: backslash absolute path under the repo" "install/x.sh" \
     "$(pb det-norm "$(cygpath -w "$DR")\\install\\x.sh" "$DRN")"
   check "win32: Git Bash /c/... absolute path under the repo" "install/x.sh" \
-    "$(pb det-norm "$(cygpath -u "$DR")/install/x.sh" "$DRN")"
+    "$(pb det-norm "/$(printf '%s' "${DRN%%:*}" | tr 'A-Z' 'a-z')${DRN#*:}/install/x.sh" "$DRN")"
   check "win32: an absolute path on another drive is null" "null" "$(pb det-norm 'Q:/elsewhere/x.sh' "$DRN")"
 else
   skip "win32-only path forms (backslash absolute, /c/..., other drive)"

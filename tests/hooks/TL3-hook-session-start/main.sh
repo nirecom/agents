@@ -25,10 +25,11 @@ git -C "$SS_REPO" config user.email "test@example.com"
 git -C "$SS_REPO" config user.name "Test"
 
 HOOK_JS="$(node_path "$SCRIPT_CHECKOUT_ROOT/hooks/session-start.js")"
+FOLLOWUP_JS="$(node_path "$SCRIPT_CHECKOUT_ROOT/hooks/session-start-followup.js")"
 # shellcheck source=tests/lib/tl3-claude.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 
-# Minimal settings.json: only the SessionStart hook; no disableBypassPermissionsMode.
+# Minimal settings.json: only the two SessionStart hooks, which the host runs in parallel; no disableBypassPermissionsMode.
 cat > "$SS_REPO/.claude/settings.json" <<SETTINGS_EOF
 {
   "hooks": {
@@ -38,6 +39,11 @@ cat > "$SS_REPO/.claude/settings.json" <<SETTINGS_EOF
           {
             "type": "command",
             "command": "node \"$HOOK_JS\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node \"$FOLLOWUP_JS\"",
             "timeout": 10
           }
         ]
@@ -108,6 +114,15 @@ process.stdout.write(allPending ? 'yes' : 'no');
     fi
 else
     fail "SS-E1. state file $SS_STATE_FILE not created. claude rc=$SS_RC output: $SS_OUTPUT"
+fi
+
+# SS-E4 (#3380): the two hooks run in parallel, yet the workflow dir holds the new session's state and the
+# seeded upstream only.
+SS_STATE_NAMES="$(find "$SS_WORKFLOW_DIR" -maxdepth 1 -type f -name 'e2292100-*.json' -exec basename {} \; | LC_ALL=C sort | tr '\n' ' ')"
+if [ "$SS_STATE_NAMES" = "$SS_SID.json $SS_UPSTREAM.json " ]; then
+    pass "SS-E4. the parallel SessionStart hooks leave exactly one state for the session"
+else
+    fail "SS-E4. unexpected state files: \"$SS_STATE_NAMES\". claude rc=$SS_RC"
 fi
 
 # SS-E3 (#1305): a real `source=startup` must NOT adopt the prior session's

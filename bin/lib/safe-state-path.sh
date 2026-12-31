@@ -407,28 +407,13 @@ _sp_has_resolver() {
         && [ -f "$1/hooks/workflow-state/state-io/control-dir.js" ]
 }
 
-_sp_has_plans_entry() {
-    local e
-    for e in "${WORKFLOW_PLANS_DIR:-${HOME}/.workflow-plans}/$1-"*; do [ -e "$e" ] || [ -h "$e" ] && return 0; done
-    return 1
-}
-
-# _sp_nothing_to_migrate <sid> <file> <legacy> — file form: no legacy copy of <file>;
-# dir form: no <sid>-* plans entry at all.
-_sp_nothing_to_migrate() {
-    if [ -n "$2" ]; then [ ! -e "$3" ]; else ! _sp_has_plans_entry "$1"; fi
-}
-
 # sp_control_dir <sid> [<file>] — print <WORKFLOW_STATE_DIR>/<sid>.control (or a
-# file in it), created, as a bash path, after migrating legacy copies (the dir form: all
-# of <sid>'s). bin/workflow-control-dir (this file's own tree only, so a stub
-# checkout cannot skip the migration) is authoritative and its non-zero exit
-# is returned as-is (3 = migration failed). Fast path, no node spawn: both dirs pinned
-# in env, the dir real, and nothing left to migrate (no legacy <file>; for the dir form
-# no <sid>-* plans entry at all). Unpinned, node routes the sid (#2511 legacy root).
+# file in it), created, as a bash path. bin/workflow-control-dir (this file's own tree
+# only) is authoritative and its non-zero exit is returned as-is. Fast path, no node
+# spawn: WORKFLOW_STATE_DIR pinned in env and the dir real. Unpinned, node routes the
+# sid (#2511 legacy root).
 # Named exception (CPR-UNV): a stripped install without that CLI resolves the default
-# root in bash (no legacy routing), refuses a symlinked or non-directory entry,
-# and fails closed (3) on a legacy copy (dir form: any <sid>-* entry, unclassifiable here).
+# root in bash (no legacy routing) and refuses a symlinked or non-directory entry.
 _sp_is_abs_path() {
     # Named exception to state-root.js#normalizePin (drive form only on Windows): Git Bash
     # converts a driveless `/tmp/x` to the same `C:/...` for every node child, so both agree.
@@ -436,7 +421,7 @@ _sp_is_abs_path() {
 }
 
 sp_control_dir() {
-    local sid="${1-}" file="${2-}" root="" d rc bd legacy
+    local sid="${1-}" file="${2-}" root="" d rc bd
     sp_valid_token "$sid" || return 2
     [ -z "$file" ] || sp_valid_token "$file" || return 2
     # Same rule as state-root.js resolvePin: a relative pin would follow the caller's cwd.
@@ -446,13 +431,11 @@ sp_control_dir() {
         return 1
     fi
     bd="${WORKFLOW_STATE_DIR:-${HOME:?HOME not set}/.workflow-state}/$sid.control"
-    legacy="${WORKFLOW_PLANS_DIR:-${HOME}/.workflow-plans}/$sid-$file"
-    if [ -n "${WORKFLOW_STATE_DIR:-}" ] && [ -n "${WORKFLOW_PLANS_DIR:-}" ] \
-        && [[ -z "$file" || "$file" =~ ^[A-Za-z0-9] ]]; then
-        if [ ! -e "$bd" ] && [ ! -h "$bd" ] && ! _sp_has_plans_entry "$sid"; then
+    if [ -n "${WORKFLOW_STATE_DIR:-}" ] && [[ -z "$file" || "$file" =~ ^[A-Za-z0-9] ]]; then
+        if [ ! -e "$bd" ] && [ ! -h "$bd" ]; then
             mkdir -p -- "$bd" 2>/dev/null || true
         fi
-        if [ -d "$bd" ] && [ ! -h "$bd" ] && _sp_nothing_to_migrate "$sid" "$file" "$legacy"; then
+        if [ -d "$bd" ] && [ ! -h "$bd" ]; then
             printf '%s\n' "$bd${file:+/$file}"
             return 0
         fi
@@ -475,7 +458,6 @@ sp_control_dir() {
         printf '%s\n' "$d"
         return 0
     fi
-    _sp_nothing_to_migrate "$sid" "$file" "$legacy" || return 3
     d="$bd"
     [ -h "$d" ] && return 1
     [ -e "$d" ] && [ ! -d "$d" ] && return 1

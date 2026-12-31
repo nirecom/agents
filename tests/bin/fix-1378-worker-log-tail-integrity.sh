@@ -59,8 +59,7 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$REPO_RAW/tests/run-all.sh"
 REPO="$(nodepath "$REPO_RAW")"
 CANNED="$TMPD/canned.json"
 CALLLOG="$TMPD/calls.jsonl"
-printf '%s' "{\"cwd\":\"$REPO\",\"timeout_seconds\":30}" > "$TMPD/plans/lt.json"
-PAYLOAD="$(nodepath "$TMPD/plans/lt.json")"
+CTRL_RAW="$TMPD/workflow-state/lt-1378.control"; mkdir -p "$CTRL_RAW"; SEQ=0
 
 DOUT=""
 # set_run <exit-status> <line>...
@@ -74,14 +73,16 @@ fs.writeFileSync(process.argv[1], JSON.stringify([{
 }]));
 ' "$(nodepath "$CANNED")" "$status" "$@"
 }
+# A payload is one-shot, so every dispatch writes its own.
 dispatch() {
-    : > "$CALLLOG"
+    local pfile="$CTRL_RAW/worker-test-runner-$((SEQ += 1)).json"
+    printf '%s' "{\"cwd\":\"$REPO\",\"timeout_seconds\":30}" > "$pfile"; : > "$CALLLOG"
     DOUT="$(run_with_timeout 90 env \
         "WD_SPAWN_MODULE=$(nodepath "$SCRIPT_CHECKOUT_ROOT/bin/worker-dispatch/spawn.js")" \
         "WD_CANNED=$(nodepath "$CANNED")" \
         "WD_CALL_LOG=$(nodepath "$CALLLOG")" \
         node -r "$(nodepath "$PRELOAD")" "$(nodepath "$DISPATCH_JS")" \
-        test-runner "$REPO" "$PAYLOAD" 2>/dev/null)" || true
+        test-runner "$REPO" "$(nodepath "$pfile")" 2>/dev/null)" || true
 }
 # Everything after the `log_tail: |` marker, i.e. the block scalar body.
 tail_body() { printf '%s\n' "$DOUT" | sed -n '/^log_tail: |$/,$p' | tail -n +2; }

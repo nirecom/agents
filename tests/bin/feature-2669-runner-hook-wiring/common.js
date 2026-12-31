@@ -63,11 +63,39 @@ function completeSeedStep(sid, step) {
   completeWithRecord(sid, step, glossaryRepo, wf.markStep);
 }
 
-function seedPrefix(sid) {
+const SEED_SID = "s-2669-seed";
+function completePrefix(sid) {
   const approval = mod("hooks/workflow-state/completion-approval.js");
   for (const s of ["workflow_init", "clarify_intent", "research", "outline", "detail", "branching_complete", "write_tests", "review_tests", "write_code"]) {
     if (approval.isApprovalGatedStep(s)) mod("tests/lib/plan-approval-fixture.js").approveLive(sid, s);
     completeSeedStep(sid, s);
+  }
+}
+
+// The prefix starts a CLI per glossary step (seconds), so it runs once, for SEED_SID; every session gets a
+// copy under its own id. A plan artifact's text stays as it was: the approval records its hash.
+// A directory (`<sid>.control`) is copied as it is: its snapshot file names carry the content hash.
+let seeded = false;
+function seedPrefix(sid) {
+  if (!seeded) {
+    // branching_complete records the cwd's worktree, whose staged files review_tests then judges.
+    const prev = process.cwd();
+    process.chdir(TMP);
+    try { completePrefix(SEED_SID); } finally { process.chdir(prev); }
+  }
+  seeded = true;
+  const { WORKFLOW_STATE_DIR: state, WORKFLOW_PLANS_DIR: plans } = process.env;
+  for (const dir of [state, plans]) {
+    for (const name of fs.readdirSync(dir).filter((n) => n.startsWith(SEED_SID))) {
+      const from = path.join(dir, name);
+      const to = path.join(dir, name.replace(SEED_SID, sid));
+      if (fs.statSync(from).isDirectory()) {
+        fs.cpSync(from, to, { recursive: true });
+        continue;
+      }
+      const text = fs.readFileSync(from, "utf8");
+      fs.writeFileSync(to, dir === state ? text.replaceAll(SEED_SID, sid) : text);
+    }
   }
 }
 

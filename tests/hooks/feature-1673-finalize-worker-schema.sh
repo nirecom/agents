@@ -192,12 +192,12 @@ PLANS="$(nodepath "$PLANS_RAW")"
 WF_RAW="$TMPD/workflow"; mkdir -p "$WF_RAW"
 WF="$(nodepath "$WF_RAW")"
 SID="f1673schema"
-STATE="$PLANS/$SID-finalize-state-1673.json"
+STATE="$WF/$SID.control/finalize-state-1673.json"
 CANNED="$TMPD/canned.json"
 CALLLOG="$TMPD/calls.jsonl"
 DOUT=""; DRC=0
 
-write_payload() { printf '%s' "$2" > "$PLANS_RAW/$1.json"; nodepath "$PLANS_RAW/$1.json"; }
+write_payload() { local d="$WF_RAW/$SID.control"; mkdir -p "$d"; printf '%s' "$2" > "$d/worker-$1.json"; nodepath "$d/worker-$1.json"; }
 field_of() {
     local v
     v="$(printf '%s\n' "$DOUT" | sed -n "s/^$1: //p" | head -1)"
@@ -240,11 +240,11 @@ initial-missing-main-worktree    | {"phase":"initial","issue_number":1673,"root_
 loop-missing-g5-decision         | {"phase":"loop_step","root_issue_number":1673,"owner_repo":"nirecom/agents","state_file_path":"$STATE","session_id":"$SID"}                                                                     | g5_decision
 loop-missing-owner-repo          | {"phase":"loop_step","root_issue_number":1673,"state_file_path":"$STATE","g5_decision":"accept","session_id":"$SID"}                                                                      | owner_repo
 loop-missing-root-issue-number   | {"phase":"loop_step","owner_repo":"nirecom/agents","state_file_path":"$STATE","g5_decision":"accept","session_id":"$SID"}                                                                 | root_issue_number
-terminal-missing-session-id      | {"phase":"finalize_terminal","root_issue_number":1673,"owner_repo":"nirecom/agents","state_file_path":"$STATE","outcome_file_path":"$PLANS/oc.json"}                                       | without a well-formed session id
+terminal-missing-session-id      | {"phase":"finalize_terminal","root_issue_number":1673,"owner_repo":"nirecom/agents","state_file_path":"$STATE"}                                                                            | session_id
 phase-unknown-value              | {"phase":"cleanup","root_issue_number":1673,"owner_repo":"nirecom/agents","state_file_path":"$STATE","session_id":"$SID"}                                                                  | phase
 g5-decision-unknown-value        | {"phase":"loop_step","root_issue_number":1673,"owner_repo":"nirecom/agents","state_file_path":"$STATE","g5_decision":"maybe","session_id":"$SID"}                                          | g5_decision
-state-file-other-session         | {"phase":"loop_step","root_issue_number":1673,"owner_repo":"nirecom/agents","state_file_path":"$PLANS/othersession-finalize-state-1673.json","g5_decision":"accept","session_id":"$SID"}   | state_file_path
-state-file-other-root            | {"phase":"loop_step","root_issue_number":1673,"owner_repo":"nirecom/agents","state_file_path":"$PLANS/$SID-finalize-state-99.json","g5_decision":"accept","session_id":"$SID"}             | state_file_path
+state-file-old-plans-location    | {"phase":"loop_step","root_issue_number":1673,"owner_repo":"nirecom/agents","state_file_path":"$PLANS/$SID-finalize-state-1673.json","g5_decision":"accept","session_id":"$SID"}   | state_file_path
+state-file-other-root            | {"phase":"loop_step","root_issue_number":1673,"owner_repo":"nirecom/agents","state_file_path":"$WF/$SID.control/finalize-state-99.json","g5_decision":"accept","session_id":"$SID"}             | state_file_path
 scripts-dir-mismatch             | {"phase":"initial","issue_number":1673,"root_issue_number":1673,"owner_repo":"nirecom/agents","state_file_path":"$STATE","target_main_root":"$MAIN","session_id":"$SID","finalize_scripts_dir":"$MAIN/skills/issue-close-finalize/scripts"} | finalize_scripts_dir
 TABLE
 }

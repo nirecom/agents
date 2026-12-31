@@ -2,8 +2,8 @@
 # tests/hooks/feature-2501-run-tests-unrunnable-accept/_lib.sh
 # Tests: hooks/workflow-mark/run-tests-accept-handler.js
 # Tags: TL2, hooks, workflow-mark, run-tests, unrunnable, helpers, accept-sentinel, scope:issue-specific
-# Shared helpers for tests/hooks/feature-2501-run-tests-unrunnable-accept.sh, sourced after the
-# dispatcher's harness_isolate. Probes are files in $T, so no multi-line `node -e` precedes a marker.
+# Shared helpers for tests/hooks/feature-2501-run-tests-unrunnable-accept.sh and its -reject entry,
+# sourced after the entry's harness_isolate. Probes are files in $T, so no multi-line `node -e` precedes a marker.
 
 AGENTS_N="$(np "$SCRIPT_CHECKOUT_ROOT")"
 RUN_HOOK="$AGENTS_N/hooks/workflow-run-tests.js"
@@ -33,7 +33,7 @@ process.stdout.write(JSON.stringify(p));
 EOF
 
 # st.js <agents> <mode> <sid> ... — state reads/writes through the real workflow-state module.
-#   field <sid> <step> <key>          value | (absent)
+#   dump <sid>                        run_tests fields and .marks (its over-limit marks), one key=value a line
 #   seed <sid> <step> <status> [k v]… values parsed as JSON when they parse, else strings
 #   seq <sid> <repo>                  workflow_init … write_code settled, as a real session leaves it:
 #                                     glossary records from <repo>, bugfix_signal "not-bugfix" (#3229 S8)
@@ -41,12 +41,17 @@ EOF
 cat >"$T/st.js" <<'EOF'
 const [agents, mode, sid, ...a] = process.argv.slice(2);
 const S = require(agents + "/hooks/workflow-state");
-const show = (v) => (v === undefined || v === null ? "(absent)" : String(v));
+// run_parts holds null-prototype objects, which String() cannot convert.
+const text = (v) => { try { return String(v); } catch { return JSON.stringify(v); } };
+const show = (v) => (v === undefined || v === null ? "(absent)" : text(v));
 const val = (s) => { try { return JSON.parse(s); } catch (e) { return s; } };
-if (mode === "field") {
+if (mode === "dump") {
   const s = S.readState(sid);
-  const e = s && s.steps && s.steps[a[0]];
-  process.stdout.write(show(e ? e[a[1]] : undefined));
+  const p = require("path").join(process.env.WORKFLOW_STATE_DIR, sid + ".json");
+  const ev = JSON.parse(require("fs").readFileSync(p, "utf8")).events || [];
+  const marks = ev.filter((e) => e.over_limit === true && e.step === "run_tests" && e.kind !== "accept_answer").length;
+  const rec = { ...((s && s.steps && s.steps.run_tests) || {}), ".marks": marks };
+  process.stdout.write(Object.entries(rec).map(([k, v]) => `${k}=${show(v)}\n`).join(""));
 } else if (mode === "seed") {
   const extra = {};
   for (let i = 2; i + 1 < a.length; i += 2) extra[a[i]] = val(a[i + 1]);
@@ -57,6 +62,8 @@ if (mode === "field") {
     ["write_tests", "complete"], ["review_tests", "complete"], ["write_code", "complete"]];
   const approve = require(agents + "/tests/lib/plan-approval-fixture.js").approveLive;
   const G = require(agents + "/tests/lib/glossary-check-record.js");
+  // branching_complete records the cwd's worktree, whose staged files review_tests then judges.
+  process.chdir(a[0]);
   for (const [step, status] of seq) {
     if (step === "clarify_intent") approve(sid, step);
     if (status === "complete" && G.GLOSSARY_STEPS.includes(step)) G.completeWithRecord(sid, step, a[0], S.markStep);
@@ -67,15 +74,42 @@ if (mode === "field") {
   const eff = reconcileEffectiveState(S.readState(sid), sid, { resolveAll: true });
   const w = eff.steps.write_code || {};
   process.stdout.write(`write_code=${show(w.status)} from=${show(w.resolved_from)}`);
-} else if (mode === "marks") {
-  const p = require("path").join(process.env.WORKFLOW_STATE_DIR, sid + ".json");
-  const ev = JSON.parse(require("fs").readFileSync(p, "utf8")).events || [];
-  process.stdout.write(String(ev.filter((e) => e.over_limit === true && e.step === "run_tests" && e.kind !== "accept_answer").length));
 }
 EOF
 
-# st <mode> <sid> … — st.js's answer, or (error) when the module throws.
-st() { run_with_timeout 30 node "$T/st.js" "$AGENTS_N" "$@" 2>/dev/null | tr -d '\r' || printf '(error)'; }
+# st <mode> <sid> … — st.js's answer, or (error) when the module throws. `field <sid> run_tests <key>`
+# and `marks <sid>` read the sid's dump, taken again only when its state file changed.
+st() {
+  case "$1" in
+    field) st_read "$2" "$4" ;;
+    marks) st_read "$2" .marks ;;
+    *) run_with_timeout 30 node "$T/st.js" "$AGENTS_N" "$@" 2>/dev/null | tr -d '\r' || printf '(error)' ;;
+  esac
+}
+st_read() {
+  local f="$WORKFLOW_STATE_DIR/$1.json" d="$T/dump-$1" src all
+  if [ ! -f "$f" ]; then [ "$2" = .marks ] && printf '(error)' || printf '(absent)'; return 0; fi
+  src="$(<"$f")"
+  if [ ! -f "$d.src" ] || [ "$src" != "$(<"$d.src")" ]; then
+    run_with_timeout 30 node "$T/st.js" "$AGENTS_N" dump "$1" >"$d" 2>/dev/null || { printf '(error)'; return 0; }
+    printf '%s' "$src" >"$d.src"
+  fi
+  all=$'\n'"$(<"$d")"$'\n'
+  case "$all" in
+    *$'\n'"$2="*) all="${all#*$'\n'"$2="}"; printf '%s' "${all%%$'\n'*}" ;;
+    *) printf '(absent)' ;;
+  esac
+}
+
+# from_template <key> <sid> <builder>… — <builder>… <template-sid> runs once per key; <sid> gets a
+# copy of the state it left (one file, which names the sid once).
+from_template() {
+  local tpl="f2501-tpl-$1" sid="$2" text
+  shift 2
+  [ -f "$WORKFLOW_STATE_DIR/$tpl.json" ] || "$@" "$tpl"
+  text="$(<"$WORKFLOW_STATE_DIR/$tpl.json")"
+  printf '%s\n' "${text//$tpl/$sid}" >"$WORKFLOW_STATE_DIR/$sid.json"
+}
 
 # snap <sid> — the run_tests fields an accept writes; equal before/after means "state unchanged".
 snap() {
@@ -90,7 +124,7 @@ run_hook() {
   node "$T/payload.js" run "${4:-$RUNALL_CMD}" "$2" "$3" "$1" "$AGENTS_N" >"$T/in-run.json"
   run_with_timeout 30 node "$RUN_HOOK" <"$T/in-run.json" >/dev/null 2>&1 || true
 }
-WORKER_CMD="node $AGENTS_N/bin/worker-dispatch.js test-runner $AGENTS_N $T/s-worker.json"
+WORKER_CMD="node $AGENTS_N/bin/worker-dispatch.js test-runner $AGENTS_N $T/s.control/worker-test-runner.json"
 
 # mark <sid-or-empty> <command> — the real workflow-mark.js; stdout and stderr together.
 mark() {
@@ -102,12 +136,14 @@ acc_cmd() { printf 'echo "<<%s: %s>>"' "$SENT" "$1"; }
 
 # #3262: the user approves the sentinel in its permissions.ask prompt; the reason is
 # `step=run_tests kind=run-tests-unrunnable[ over-limit] <text>`. A reason without step=/kind= is refused.
-# acc_reason [--over-limit] — prints that reason with the explanation $ACC_TEXT.
+# acc_reason [--over-limit] — prints that reason with the explanation $ACC_TEXT (generated once per form).
 ACC_FIXTURE="$AGENTS_N/tests/lib/accept-sentinel-fixture.js"
 ACC_TEXT="Pester 5 cannot be installed on this host"
 acc_reason() {
-  run_with_timeout 30 node "$ACC_FIXTURE" --step run_tests --kind run-tests-unrunnable --text "$ACC_TEXT" "$@" \
-    2>/dev/null | tr -d '\r\n'
+  local f="$T/acc-reason$*"
+  [ -s "$f" ] || run_with_timeout 30 node "$ACC_FIXTURE" --step run_tests --kind run-tests-unrunnable \
+    --text "$ACC_TEXT" "$@" 2>/dev/null | tr -d '\r\n' >"$f"
+  printf '%s' "$(<"$f")"
 }
 # reason_kept <label> <sid> — unrunnable_accept_reason keeps the explanation $ACC_TEXT.
 reason_kept() { msg_has "$1" "$ACC_TEXT" "$(st field "$2" run_tests unrunnable_accept_reason)"; }
@@ -175,18 +211,19 @@ failing_tests: []
 log_tail: |
   UNRUNNABLE: tests/gone.sh (missing: test file)"
 
-# setup_run <sid> <kind> — write_tests settled, then one real run. Kinds: unrun legacy fail
-# nocontract green allmissing mixed worker-missing.
-setup_run() {
-  st seed "$1" write_tests complete >/dev/null
-  case "$2" in
-    unrun) run_hook "$1" 0 "$OUT_UNRUN" ;;
-    legacy) run_hook "$1" 0 "$OUT_LEGACY" ;;
-    fail) run_hook "$1" 1 "$OUT_FAIL_UNRUN" ;;
-    nocontract) run_hook "$1" 0 "$OUT_NOCONTRACT" ;;
-    green) run_hook "$1" 0 "$OUT_GREEN" ;;
-    allmissing) run_hook "$1" 77 "$OUT_ALL_MISSING" ;;
-    mixed) run_hook "$1" 77 "$OUT_MIXED" ;;
-    worker-missing) run_hook "$1" 0 "$OUT_WORKER_MISSING" "$WORKER_CMD" ;;
+# setup_run <sid> <kind> — write_tests settled, then one real run (the hook runs once per kind). Kinds:
+# unrun legacy fail nocontract green allmissing mixed worker-missing.
+setup_run() { from_template "$2" "$1" real_run "$2"; }
+real_run() {
+  st seed "$2" write_tests complete >/dev/null
+  case "$1" in
+    unrun) run_hook "$2" 0 "$OUT_UNRUN" ;;
+    legacy) run_hook "$2" 0 "$OUT_LEGACY" ;;
+    fail) run_hook "$2" 1 "$OUT_FAIL_UNRUN" ;;
+    nocontract) run_hook "$2" 0 "$OUT_NOCONTRACT" ;;
+    green) run_hook "$2" 0 "$OUT_GREEN" ;;
+    allmissing) run_hook "$2" 77 "$OUT_ALL_MISSING" ;;
+    mixed) run_hook "$2" 77 "$OUT_MIXED" ;;
+    worker-missing) run_hook "$2" 0 "$OUT_WORKER_MISSING" "$WORKER_CMD" ;;
   esac
 }

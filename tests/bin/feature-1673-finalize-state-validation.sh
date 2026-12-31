@@ -125,11 +125,15 @@ field_of() {
 }
 call_count() { grep -c '' "$CALLLOG" 2>/dev/null | tr -d ' '; }
 
-PAYLOAD_RAW="$PLANS_RAW/$SID-worker-issue-close-finalize-1.json"
-printf '%s' "{\"phase\":\"loop_step\",\"root_issue_number\":$ROOT,\"owner_repo\":\"nirecom/agents\",\"state_file_path\":\"$STATE\",\"g5_decision\":\"accept\",\"session_id\":\"$SID\",\"artifact_dir\":\"$PLANS\"}" > "$PAYLOAD_RAW"
-PAYLOAD="$(nodepath "$PAYLOAD_RAW")"
+PAYLOAD_JSON="{\"phase\":\"loop_step\",\"root_issue_number\":$ROOT,\"owner_repo\":\"nirecom/agents\",\"state_file_path\":\"$STATE\",\"g5_decision\":\"accept\",\"session_id\":\"$SID\",\"artifact_dir\":\"$PLANS\"}"
+PAY_SEQ=0
 
+# Payloads are one-shot control files, so every dispatch publishes a fresh one.
 dispatch_loop_step() {
+    local pay
+    PAY_SEQ=$((PAY_SEQ + 1))
+    pay="$WF_RAW/$SID.control/worker-issue-close-finalize-$PAY_SEQ.json"
+    printf '%s' "$PAYLOAD_JSON" > "$pay"
     printf '%s' '[{"stdout":"STATUS=awaiting_recursion\nSUMMARY=g5 accept: G.5-3a done, awaiting recursion\n"}]' > "$CANNED"
     : > "$CALLLOG"
     DRC=0
@@ -139,7 +143,19 @@ dispatch_loop_step() {
         "WD_CANNED=$(nodepath "$CANNED")" \
         "WD_CALL_LOG=$(nodepath "$CALLLOG")" \
         node -r "$(nodepath "$PRELOAD")" "$(nodepath "$DISPATCH_JS")" \
-        issue-close-finalize "$MAIN" "$PAYLOAD" 2>/dev/null)" || DRC=$?
+        issue-close-finalize "$MAIN" "$(nodepath "$pay")" 2>"$TMPD/err")" || DRC=$?
+}
+
+# assert_refused <case> <reason substring> — failed, for the reason under test, and no child ran.
+assert_refused() {
+    local why
+    why="$(field_of summary)"
+    assert_eq "$1/status" "failed" "$(field_of status)"
+    assert_eq "$1/no-child-spawned" "0" "$(call_count)"
+    case "$why" in
+        *"$2"*) pass "$1/reason" ;;
+        *) fail "$1/reason" "want substring '$2' in '$why'" ;;
+    esac
 }
 
 # ===========================================================================
@@ -171,22 +187,21 @@ run_table() {
             assert_eq "$name/child-is-run-loop-step" "1" \
                 "$(grep -q 'runLoopStep' "$CALLLOG" && echo 1 || echo 0)"
         else
-            assert_eq "$name/status" "failed" "$(field_of status)"
-            assert_eq "$name/no-child-spawned" "0" "$(call_count)"
+            assert_refused "$name" "$want"
         fi
     done <<'TABLE'
 control-untampered           | -                                              | -                                             | ok
-a-schema-version-tampered    | s.schema_version = 2;                          | -                                             | failed
-b-owner-repo-swapped         | s.owner_repo = "attacker/other-repo";          | -                                             | failed
-c-root-issue-swapped         | s.root_issue_number = 9999;                    | -                                             | failed
-d-current-issue-non-integer  | s.current_issue_number = "not-a-number";       | -                                             | failed
-e-triage-action-unknown      | s.triage_action = "close_everything";          | -                                             | failed
-f-proposal-parent-stringified| s.g5_history[0].proposal_parent = "1600";      | -                                             | failed
-g-unknown-top-level-key      | s.exec_hook = "rm -rf /";                      | -                                             | failed
-h1-binding-deleted           | -                                              | DELETE                                        | failed
-h2-binding-cross-session     | -                                              | s.session_id = "someoneelsesession";          | failed
-h3-binding-path-swapped      | -                                              | s.state_file_path = "/tmp/elsewhere.json";    | failed
-h4-binding-owner-repo-swapped| -                                              | s.owner_repo = "attacker/other-repo";         | failed
+a-schema-version-tampered    | s.schema_version = 2;                          | -                                             | schema_version
+b-owner-repo-swapped         | s.owner_repo = "attacker/other-repo";          | -                                             | owner_repo does not match
+c-root-issue-swapped         | s.root_issue_number = 9999;                    | -                                             | root_issue_number does not match
+d-current-issue-non-integer  | s.current_issue_number = "not-a-number";       | -                                             | current_issue_number
+e-triage-action-unknown      | s.triage_action = "close_everything";          | -                                             | triage_action
+f-proposal-parent-stringified| s.g5_history[0].proposal_parent = "1600";      | -                                             | proposal_parent
+g-unknown-top-level-key      | s.exec_hook = "rm -rf /";                      | -                                             | exec_hook
+h1-binding-deleted           | -                                              | DELETE                                        | binding record could not be read
+h2-binding-cross-session     | -                                              | s.session_id = "someoneelsesession";          | different session
+h3-binding-path-swapped      | -                                              | s.state_file_path = "/tmp/elsewhere.json";    | different state file
+h4-binding-owner-repo-swapped| -                                              | s.owner_repo = "attacker/other-repo";         | owner_repo does not match
 TABLE
 }
 
@@ -198,35 +213,30 @@ group_history_element() {
     write_state 's.g5_history[0].shell_command = "id";'
     write_binding "-"
     dispatch_loop_step
-    assert_eq "g5-history-unknown-key/status" "failed" "$(field_of status)"
-    assert_eq "g5-history-unknown-key/no-child-spawned" "0" "$(call_count)"
+    assert_refused "g5-history-unknown-key" "shell_command"
 
     write_state 's.g5_history[0].user_decision = "approve_all";'
     write_binding "-"
     dispatch_loop_step
-    assert_eq "g5-history-bad-enum/status" "failed" "$(field_of status)"
-    assert_eq "g5-history-bad-enum/no-child-spawned" "0" "$(call_count)"
+    assert_refused "g5-history-bad-enum" "user_decision"
 
     write_state 's.proposal_counters.accepted = -1;'
     write_binding "-"
     dispatch_loop_step
-    assert_eq "proposal-counters-negative/status" "failed" "$(field_of status)"
-    assert_eq "proposal-counters-negative/no-child-spawned" "0" "$(call_count)"
+    assert_refused "proposal-counters-negative" "proposal_counters.accepted"
 
     # The script checkout / target main worktree in the state are echoes of anchors,
     # not inputs: a value that disagrees with the resolved anchor is a swapped checkout.
     write_state 's.script_checkout_root = "/tmp/not-the-script-checkout";'
     write_binding "-"
     dispatch_loop_step
-    assert_eq "script-checkout-root-mismatch/status" "failed" "$(field_of status)"
-    assert_eq "script-checkout-root-mismatch/no-child-spawned" "0" "$(call_count)"
+    assert_refused "script-checkout-root-mismatch" "script_checkout_root"
 
     # Malformed JSON is the degenerate case of the same rule.
     printf '%s' '{"schema_version": 4, ' > "$STATE_RAW"
     write_binding "-"
     dispatch_loop_step
-    assert_eq "malformed-json/status" "failed" "$(field_of status)"
-    assert_eq "malformed-json/no-child-spawned" "0" "$(call_count)"
+    assert_refused "malformed-json" "not valid JSON"
 }
 
 case_begin "state-validation-table" "bin/worker-dispatch/workers/issue-close-finalize/state.js"

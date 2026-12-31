@@ -135,13 +135,13 @@ group_outcome_not_written() {
     assert_eq "pre-marker-failure/exit-0" "0" "$DRC"
     assert_eq "pre-marker-failure/nothing-added" "$stem.json " "$(ctrl_ls "$sid")"
 
-    leg="$PLANS_RAW/legacy-2544-run.json"
+    leg="$PLANS_RAW/s2544legacy-worker-test-runner-1.json"
     printf '%s' "$(tr_json)" > "$leg"
     before="$(find "$TMPD" -name '*.outcome.json' | LC_ALL=C sort)"
     dispatch test-runner "$(np "$leg")"
-    assert_eq "legacy-payload/exit-0" "0" "$DRC"
-    assert_eq "legacy-payload/stdout-status" "pass" "$(field_of status)"
-    assert_eq "legacy-payload/no-outcome-anywhere" "$before" "$(find "$TMPD" -name '*.outcome.json' | LC_ALL=C sort)"
+    assert_eq "old-plans-location/exit-0" "0" "$DRC"
+    assert_eq "old-plans-location/stdout-status" "runner-error" "$(field_of status)"
+    assert_eq "old-plans-location/no-outcome-anywhere" "$before" "$(find "$TMPD" -name '*.outcome.json' | LC_ALL=C sort)"
 
     sid="s2544other"; stem="worker-issue-close-finalize-1"
     p="$(seed_payload "$sid" "$stem" "$(finalize_json "$sid")")"

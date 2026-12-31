@@ -1,6 +1,6 @@
 "use strict";
 // Argument surface for bin/resume-session-detect. Kept apart from the CLI so
-// the no-arg contract (hooks/session-start.js reads that JSON) and the new
+// the no-arg contract (hooks/session-start/next-action.js reads that JSON) and the new
 // --from / --list modes cannot drift into one tangled parser.
 
 const USAGE =

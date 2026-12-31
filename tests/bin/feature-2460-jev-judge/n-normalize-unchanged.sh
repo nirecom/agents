@@ -35,7 +35,7 @@ check "injection text after the SIGNALS line: S0" "S0-undecidable" \
 check "two SIGNALS lines: S0" "S0-undecidable" "$(nz "$(printf 'SIGNALS: none\nSIGNALS: S3-security')")"
 case_end
 
-case_begin "normalize-out-stage-exclusive" "bin/workflow/normalize-judge-signals"
+case_begin "normalize-out-flag-retired" "bin/workflow/normalize-judge-signals"
 fx_new norm-cli
 printf 'SIGNALS: none\n' > "$NRAW"
 (
@@ -43,6 +43,7 @@ printf 'SIGNALS: none\n' > "$NRAW"
   bash "$RWT" 30 node "$PARSER" --raw-file "$(np "$NRAW")" --session "$SID" --stage complexity \
     --out "$(np "$FX/plans/$SID-complexity-signals.txt")" > "$OUT" 2> "$ERR"
 )
-check "--out with --stage: exit 2" "2" "$?"
-check "--out with --stage: stderr names the exclusivity" "1" "$(grep -c 'mutually exclusive' "$ERR")"
+check "--out: exit 2" "2" "$?"
+check "--out: stderr names the unknown argument" "1" "$(grep -c 'unknown argument: --out' "$ERR")"
+check "--out: the caller-named file is never written" "absent" "$([ -e "$FX/plans/$SID-complexity-signals.txt" ] && echo present || echo absent)"
 case_end

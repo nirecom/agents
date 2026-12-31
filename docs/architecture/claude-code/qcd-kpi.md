@@ -112,8 +112,8 @@ The owning PM records a fix issue or the reason for accepting the value in an is
 Overrides are read from the config `.env` at the agents checkout root only; `.env.local` and the process environment are not read, because the nightly run has no project context.
 An empty or non-numeric value leaves the set's number in place.
 An unknown `QCD_` term name is warned on stderr, with the new name when it uses an old id; set validation refuses two ids that would share a name.
-`MAX_SESSIONS_PER_HOST` (default 7; read from the global `.env` only, never the process environment nor a project-local `.env`, because the limit is one per host) is read by the PML2 injection, not by the judge: the most Claude Code sessions the host runs at once, from which the session census derives the QCD fixer-session max (see Injection).
-The census counts every live session whose `workflow_init` is complete and whose cycle is neither closed (`merge_to_main` or `final_report` complete after the last `cycle_boundary`) nor aborted by its own `workflow_aborted`, paused and WORKFLOW_OFF ones included, plus every one whose state cannot be read; a live active PM counts as 0.25.
+`MAX_SESSIONS_PER_HOST` (default 7; read from the global `.env` only, never the process environment nor a project-local `.env`, because the limit is one per host) is the most Claude Code sessions the host runs at once; the judge does not read it. The PML2 injection derives the QCD fixer-session max from it through the session census (see Injection), and `wf-spawn` and `pm-spawn` start a session only while the same census has room for it: 1 for a workflow session, 0.25 for a PM. The injection replaces an invalid value with the default; a launch refuses it.
+The census counts every live session whose `workflow_init` is complete and whose cycle is neither closed (`merge_to_main` or `final_report` complete after the last `cycle_boundary`) nor aborted by its own `workflow_aborted`, paused and WORKFLOW_OFF ones included, plus every one whose state cannot be read; a live active PM counts as 0.25. A live session with no state file counts as 1 (`unstated`), unless a reservation already stands for it.
 A session with a session wait state counts as `waiting`, in neither `workflow` nor `pm` ([session-wait.md](session-wait.md#census)).
 It then subtracts the session reservations no live session stands for yet (see Fixer reservations).
 
@@ -191,7 +191,7 @@ For a PM session, `hooks/lib/pm-instructions/inject.js` appends the QCD-KPI bloc
 The events that carry it are rows of the injection points table in [lang-directives.md](lang-directives.md#injection-points); no other timing exists.
 
 ```
-[qcd-kpi qcd_max_fixer_sessions=<n> max=<m> workflow=<w> pm=<p> reserved=<r>]
+[qcd-kpi qcd_max_fixer_sessions=<n> max=<m> workflow=<w> pm=<p> reserved=<r> unstated=<u>]
 KPIs (v<n>): D-OIS Q-XFD ... — read with `bin/qcd-kpi show`
 D-OIS HARD value=<value> <unit> baseline=<baseline> line=ratio owner=<pm id> measured=<date>
 Q-ORC WARN value=<value> <unit> baseline=<baseline> line=abs owner=<pm id> measured=<date>
@@ -199,7 +199,7 @@ spike: D-OIS.in ↑10 (UCL 4.8), ... ; data-short=<n>
 unmeasured: Q-CFR(jev), Q-ROP(jev), C-RTT(stale)
 ```
 
-- Header: `[qcd-kpi]` for every level but PML2. PML2 gets the session census of the host (`hooks/lib/session-census.js`, the only implementation of the formula): `qcd_max_fixer_sessions = max(0, floor(max − workflow − 0.25 × pm − reserved))`, where `workflow` and `pm` are the live sessions (pid alive in the Claude Code sessions dir, read through `hooks/lib/claude-sessions.js`) counted as in `.env` overrides above, `pm` is the unweighted count, and `reserved` is the subtracted fixer reservations; ` reserved=<r>` appears only when `r` is 1 or more. When the census cannot count (no sessions dir, an invalid reservations file, or its 500 ms budget passes) the header is `[qcd-kpi qcd_max_fixer_sessions=unknown max=<m>]`. The census runs at most once per assembled PM block (one holder shared by its full, minimal and budget forms) and afresh on every re-injection; PML2 reads `qcd_max_fixer_sessions` as the most HARD fixes it may assign.
+- Header: `[qcd-kpi]` for every level but PML2. PML2 gets the session census of the host (`hooks/lib/session-census.js`, the only implementation of the formula): `qcd_max_fixer_sessions = max(0, floor(max − workflow − 0.25 × pm − reserved − unstated))`, where `workflow` and `pm` are the live sessions (pid alive in the Claude Code sessions dir, read through `hooks/lib/claude-sessions.js`) counted as in `.env` overrides above, `pm` is the unweighted count, `reserved` is the subtracted fixer and launch reservations, and `unstated` the live sessions with no state file; ` reserved=<r>` and ` unstated=<u>` appear only when above 0. When the census cannot count (no sessions dir, an invalid reservations file, or its 500 ms budget passes) the header is `[qcd-kpi qcd_max_fixer_sessions=unknown max=<m>]`. The census runs at most once per assembled PM block (one holder shared by its full, minimal and budget forms) and afresh on every re-injection; PML2 reads `qcd_max_fixer_sessions` as the most HARD fixes it may assign.
 - PML2 only: the `KPIs (v<n>)` list line of the newest shipped set follows the header; its length is subtracted from the block's byte cap before the KPI lines are filled; it is left out when the set cannot be read.
 - One `spike:` line from the spike file, worse side first; a missing, corrupt or more than 2 days old file shows as `spike(stale)` on the `unmeasured:` line.
 - One broken line per QCD-KPI in priority order: a non-reference HARD (a promoted WARN included) wins over WARN, and WARN wins over a reference HARD. Over the cap, better-side spikes drop first, then reference HARD lines, then WARN, then worse-side spikes; a non-reference HARD drops last. A line with `reference: true` adds the reference label after the kind: the Japanese word for "reference value" when `CONV_LANG` resolves to Japanese, `reference` otherwise. `inject.js` holds the only label table.
@@ -219,17 +219,17 @@ unmeasured: Q-CFR(jev), Q-ROP(jev), C-RTT(stale)
 Two PML2 sessions reading the same header could both order a fix into one free session, so PML2 reserves one QCD fixer session with `bin/qcd-kpi reserve-fixer --issue <owner/repo#N>` before each order and assigns no fix when the reserve is refused.
 The store is `hooks/lib/session-reservations.js`: one host-wide file, `<os.homedir()>/.agents/session-reservations/reservations.json`, written only by tmp + rename under `<file>.lock`.
 It ignores `AGENTS_STATE_DIR` on purpose (the `RUN_ALL_CACHE_DIR` precedent): repos with different `.env` values would otherwise split the file and lose the one host-wide lock.
-The file is `{version: 1, reservations: [...]}`; each record holds `id`, `purpose` (`qcd-fixer`), `issue` (lower-case `owner/repo#N`), `holder_session`, `reserved_at`, `expires_at` (120 h later: about the 95th percentile of session wall time over 30 days, waits for the user and for peers included) and `claimed_by`.
+The file is `{version: 1, reservations: [...]}`; each record holds `id`, `purpose` (`qcd-fixer`), `issue` (lower-case `owner/repo#N`), `holder_session`, `reserved_at`, `expires_at` (120 h later: about the 95th percentile of session wall time over 30 days, waits for the user and for peers included) and `claimed_by`. A launch by `wf-spawn` or `pm-spawn` is a record of the same file (`purpose` `session-spawn`, with a `spawn` part), so orders and launches share one limit; `/workflow-init` never claims it, and it holds its slot until the started session counts by its own state or the launch is given up.
 PML2 reserves before each order, and the owning PM that received the order reserves again just before it has the workflow session started, and does not start it when refused. The workflow session never reruns `reserve-fixer`: a non-PM caller is refused with `REASON=not-pm`, and its `/workflow-init` claim carries the reservation over.
 Reserving an issue already held renews `expires_at`, so a late start cannot run on an expired reservation whose capacity was granted again.
 Any other shape is invalid: the census turns unknown and reserve refuses, leaving the file as it is.
 
 When `/workflow-init` writes `context.md`, the new session claims the unexpired, unclaimed records of its issues (`claimed_by`; 2 s lock wait, fail-open).
-The census subtracts an unexpired record when:
+The census subtracts a fixer record that is unexpired, or claimed by a live session at any age, when:
 
 | Record | Subtracted |
 |---|---|
-| claimed by a live session whose `workflow_init` is pending | yes (it is not counted as `workflow` yet) |
+| claimed by a live session whose `workflow_init` is pending, or with no state file | yes (it is not counted as `workflow` yet) |
 | claimed by a live counted workflow session | no (counted as `workflow` instead) |
 | claimed by a live `waiting` session | no; it stands as a workflow claimer, so reserve answers `REASON=running` |
 | claimed by a dead, unlisted or finished session | no; consumed, and the next reserve drops it |

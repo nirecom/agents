@@ -8,6 +8,7 @@ paths:
 
 - Start a worktree with `/worktree-start` and end it (merge + cleanup) with `/worktree-end`.
 - Never call `git worktree add` / `git worktree remove` directly.
+- Enter a worktree per `skills/_shared/worktree-transition.md` `## Entry`.
 - With `ENFORCE_WORKTREE=on` (default), use the main worktree for merge/pull only; write from a linked worktree.
 - With `ENFORCE_WORKTREE=off` in agents config (`.env`), direct main work is allowed for trivial changes only; set it when the isolation cost exceeds the benefit.
 - To lift enforcement for one session, run `/enforce-workflow-off`.

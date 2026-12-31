@@ -33,8 +33,8 @@ command substitution, brace groups and subshells, and the full redirect-operator
 Consumers are every production module that calls `parse()` — roughly 25 files under
 `hooks/enforce-worktree/`, `hooks/lib/bash-write-patterns/`,
 `hooks/lib/bash-write-targets/`, `hooks/block-clearance-token-write/`,
-`hooks/confirm-forge-target-ownership/`, plus `hooks/block-shell-config.js` and
-`hooks/bash-guard/`. They are not enumerated line-by-line here because `parse()` is a
+`hooks/confirm-forge-target-ownership/`, plus `hooks/block-shell-config.js`,
+`hooks/block-direct-session-spawn.js` and `hooks/bash-guard/`. They are not enumerated line-by-line here because `parse()` is a
 public contract pinned by `tests/hooks/feature-2134-command-ir-equivalence/`; the two
 lineages below are enumerated because their consumer sets are meant to shrink to zero.
 

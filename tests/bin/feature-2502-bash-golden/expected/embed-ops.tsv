@@ -190,10 +190,10 @@ tests/bin/fix-gh-native-path.sh	deps	3
 tests/bin/fix-gh-native-path.sh	leftover-defs	rc=0
 tests/bin/fix-gh-native-path.sh	self-impl	rc=0
 tests/bin/fix-gh-native-path.sh	skip-reason	rc=0
-tests/bin/feature-2434-control-migration.sh	deps	rc=0
-tests/bin/feature-2434-control-migration.sh	leftover-defs	rc=0
-tests/bin/feature-2434-control-migration.sh	self-impl	rc=0
-tests/bin/feature-2434-control-migration.sh	skip-reason	rc=0
+tests/bin/docs-2340-feat-update-docs-readme-md-gates.sh	deps	rc=0
+tests/bin/docs-2340-feat-update-docs-readme-md-gates.sh	leftover-defs	rc=0
+tests/bin/docs-2340-feat-update-docs-readme-md-gates.sh	self-impl	rc=0
+tests/bin/docs-2340-feat-update-docs-readme-md-gates.sh	skip-reason	rc=0
 tests/bin/get-config-var-checkout-only.sh	deps	rc=0
 tests/bin/get-config-var-checkout-only.sh	deps	0	make_checkout,check_row
 tests/bin/get-config-var-checkout-only.sh	deps	1	make_checkout,check_row

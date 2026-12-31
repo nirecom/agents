@@ -65,11 +65,13 @@ function notesSection(copiedJson) {
   return lines.slice(from + 1, lines.indexOf("", from));
 }
 
+let dispatchSeq = 0;
 function dispatchStubbed(rules) {
   const { main, wt } = sharedRepo();
   const canned = path.join(SB, "canned.json");
   const calls = path.join(SB, "calls.jsonl");
-  const payload = path.join(PLANS, "rp.json");
+  const payload = path.join(WF, "f2826rp.control", `worker-worktree-copy-${(dispatchSeq += 1)}.json`);
+  fs.mkdirSync(path.dirname(payload), { recursive: true });
   fs.writeFileSync(canned, JSON.stringify([...rules, {}]));
   fs.writeFileSync(calls, "");
   fs.writeFileSync(payload, JSON.stringify({ worktree_path: fwd(wt), branch: "feature/rp", artifact_dir: fwd(PLANS) }));

@@ -64,9 +64,9 @@ $FORMATS
 EOF
 case_end
 
-case_begin "legacy-terminal-outline-detail" "skills/make-outline-plan/scripts/run-codex-review-loop.sh"
-# C9: outline-plan and detail-plan legacy terminals (PLANS_DIR name) are migrated
-# and honoured (exit 8); the review-only counterpart is legacy-terminal-keeps-the-guard in
+case_begin "plans-dir-terminal-is-not-read-outline-detail" "skills/make-outline-plan/scripts/run-codex-review-loop.sh"
+# #3380: a terminal under its pre-#2434 PLANS_DIR name neither blocks outline-plan and
+# detail-plan nor is moved; the review-only counterpart is plans-dir-terminal-is-not-read in
 # feature-2434-review-loop-control-halt.sh.
 [ -f "$SCRIPT_CHECKOUT_ROOT/hooks/workflow-state/state-io/control-dir.js" ] || \
     fail "implementation missing: hooks/workflow-state/state-io/control-dir.js"
@@ -78,11 +78,11 @@ for FMT_SKILL in "outline-plan:make-outline-plan" "detail-plan:make-detail-plan"
     export CLF_ARGV_LOG="$TMP/lt2-argv-$FMT.txt"
     : > "$CLF_ARGV_LOG"
     wrap "$SKILL" "$SID"
-    assert_eq "$FMT: legacy terminal -> exit 8" "8" "$W_RC"
-    assert_eq "$FMT: no review round ran" "" "$(tr -d '\r\n' < "$CLF_ARGV_LOG")"
-    assert_eq "$FMT: legacy terminal moved out of PLANS_DIR" "absent" \
-        "$(state "$P/$SID-$FMT-terminal.txt")"
-    assert_eq "$FMT: terminal now in the control dir" "present" \
+    assert_eq "$FMT: round 1 runs with its open HIGH (rc 1, not 8)" "1" "$W_RC"
+    assert_ne "$FMT: the reviewer was called" "" "$(tr -d '\r\n' < "$CLF_ARGV_LOG")"
+    assert_eq "$FMT: the PLANS_DIR file is left as it was" "2" \
+        "$(clf_read "$P/$SID-$FMT-terminal.txt")"
+    assert_eq "$FMT: no terminal in the control dir" "absent" \
         "$(state "$(ctl "$SID")/$FMT-terminal.txt")"
     unset CLF_ARGV_LOG
 done

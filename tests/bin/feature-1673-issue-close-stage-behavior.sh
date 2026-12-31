@@ -152,7 +152,9 @@ set_chain() {
 }
 
 DOUT=""; DRC=0
-write_payload() { printf '%s' "$2" > "$PLANS_RAW/$1.json"; nodepath "$PLANS_RAW/$1.json"; }
+CTL_RAW="$TMPD/wf/ics-probe.control"; mkdir -p "$CTL_RAW"
+# One name per case: a dispatched payload is one-shot.
+write_payload() { printf '%s' "$2" > "$CTL_RAW/worker-$1.json"; nodepath "$CTL_RAW/worker-$1.json"; }
 field_of() { printf '%s\n' "$DOUT" | sed -n "s/^$1: //p" | head -1; }
 line_count() { printf '%s\n' "$DOUT" | grep -c '' | tr -d ' '; }
 

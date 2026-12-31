@@ -156,4 +156,5 @@ function acceptMainWorktree(commonAbs) {
 }
 
 module.exports = { mainWorktreeOf, worktreeListOf, acceptMainWorktree, withoutGitRepoEnv };
-module.exports.mainWorktreeOfByFs = require("./main-worktree/fs-discovery").mainWorktreeOfByFs;
+// Looked up per call: fs-discovery requires this module back, so with it loaded first a load-time copy is undefined.
+module.exports.mainWorktreeOfByFs = (dir) => require("./main-worktree/fs-discovery").mainWorktreeOfByFs(dir);

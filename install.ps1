@@ -101,6 +101,8 @@ try {
     # npm first: raising Node here would hide npm-installed globals (Claude Code) from new shells if they were installed before it.
     Invoke-InstallStep "Updating npm" "$SCRIPT_CHECKOUT_ROOT\install\win\npm.ps1"
 
+    Invoke-InstallStep "Recording the session environment" "$SCRIPT_CHECKOUT_ROOT\install\win\session-env.ps1"
+
     Invoke-InstallStep "Installing Claude Code" "$SCRIPT_CHECKOUT_ROOT\install\win\claude-code.ps1"
 
     Invoke-InstallStep "Installing Codex" "$SCRIPT_CHECKOUT_ROOT\install\win\codex.ps1"

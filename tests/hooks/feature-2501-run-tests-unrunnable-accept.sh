@@ -5,7 +5,7 @@
 # The UNRUNNABLE escape hatch (#2501 D5-7): <<WORKFLOW_RUN_TESTS_UNRUNNABLE_ACCEPTED: step=run_tests kind=run-tests-unrunnable <text>>>
 # (#3262: the user approves it in the permissions.ask prompt; other reason forms are refused) completes a run_tests that is pending only because tests could not run, and nothing else.
 # Real PostToolUse payloads drive the real workflow-run-tests.js and workflow-mark.js hooks.
-# Cases live in tests/hooks/feature-2501-run-tests-unrunnable-accept/*.sh.
+# Cases live in tests/hooks/feature-2501-run-tests-unrunnable-accept/*.sh; the reject paths run from the -reject entry.
 # TL3 gap: the settings.json ask prompt for the sentinel is checked by
 # tests/install/feature-2280-settings-deny-anchor.sh, not by a live session.
 set -u
@@ -39,8 +39,6 @@ case_end
 . "$UA_CASES/regex.sh"
 # shellcheck source=feature-2501-run-tests-unrunnable-accept/accept.sh
 . "$UA_CASES/accept.sh"
-# shellcheck source=feature-2501-run-tests-unrunnable-accept/reject.sh
-. "$UA_CASES/reject.sh"
 # shellcheck source=feature-2501-run-tests-unrunnable-accept/missing-file.sh
 . "$UA_CASES/missing-file.sh"
 

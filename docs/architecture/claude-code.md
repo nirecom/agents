@@ -20,6 +20,7 @@
 13. [plan-sync](claude-code/plan-sync.md) — final plan files pushed to a private GitHub or GitLab remote on the project's own host so the model can write a URL readable from mobile apps or a browser; provisioning, interactive setup, send rule, plan link, visibility policy, risks
    - [run-tests-baseline Decide Shadow](claude-code/run-tests-baseline-decide-shadow.md) — the comparison side result parser, the decide table as data, the outside-decide list and recorded discrepancies, and the in-run shadow with its divergence log; the live classification is decide's, switched per layer by `RUN_TESTS_BASELINE_DECIDE_LIVE`
 14. [Shell Snapshot Repair](claude-code/shell-snapshot-repair.md) — Windows-form `PATH` in shell snapshots makes every Bash call exit 127; the SessionStart and PostToolUse(Failure) repair, `cygpath` lookup, recovery, and `native_path` for `gh.exe`
+15. [Session Spawn](claude-code/session-spawn.md) — starting another session in the background from the command line: launch order, session limit and reservations, the direct-launch block, and the environment a spawned session gets
 
 ## 5. EM Supervisor (alert/audit two-mode design)
 
@@ -162,7 +163,7 @@ entries cause workflow sessions to stall on blocked tool calls or absent sentine
 |---|---|---|---|
 | Proactive | `hooks/post-merge` | git merge / pull changes anything that defines the deployed permission surface | Auto-reassemble `~/.claude/settings.json` |
 | Proactive | `hooks/post-checkout` | Branch switch changes any of the same inputs | Auto-reassemble |
-| Backstop | `hooks/session-start.js` + `hooks/lib/settings-drift.js` | Every session start | Detect missing entries; inject `WARNING` into `additionalContext` |
+| Backstop | `hooks/session-start-followup.js` + `hooks/lib/settings-drift.js` | Every session start | Detect missing entries; inject `WARNING` into `additionalContext` |
 
 **Reassembly trigger** (both git hooks, single stage): the fixed file set —
 `settings.json`, `settings-extension.json`, `install/settings-allow-commands.txt`,
@@ -180,7 +181,7 @@ root to fire only inside the agents repo (not in every repo on the machine that 
 - The expectation is built by `install/lib/settings-assembly.js` — the same builder the deploy
   writes from — so a drift report can never disagree with what a redeploy would actually
   produce, and the generated allow rules are part of what is checked.
-- When that builder cannot expand the allow rules, session-start emits a second, separate
+- When that builder cannot expand the allow rules, `session-start-followup.js` emits a second, separate
   `WARNING` naming the reason: the drift check silently covered less than usual, and a narrowed
   check must not read as a clean bill of health.
 - Permissions (`allow`, `deny`, `ask`, `additionalDirectories`): subset check — every expected

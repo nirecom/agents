@@ -119,7 +119,7 @@ can_origin() { can_probe "$1
 " "" 0 false __NULL__; }
 
 DOUT=""; DRC=0
-write_payload() { printf '%s' "$2" > "$PLANS_RAW/$1.json"; nodepath "$PLANS_RAW/$1.json"; }
+write_payload() { local d="$TMPD/wf/wd-fixture.control"; mkdir -p "$d"; printf '%s' "$2" > "$d/worker-$1.json"; nodepath "$d/worker-$1.json"; }
 field_of() { printf '%s\n' "$DOUT" | sed -n "s/^$1: //p" | head -1; }
 unquote() { local v="$1"; v="${v#\"}"; v="${v%\"}"; printf '%s' "$v"; }
 

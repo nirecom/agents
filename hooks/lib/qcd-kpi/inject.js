@@ -37,7 +37,8 @@ function header(level, holder) {
   }
   if (c.unknown) return `[qcd-kpi qcd_max_fixer_sessions=unknown max=${c.max}]`;
   const reserved = c.reserved ? ` reserved=${c.reserved}` : "";
-  return `[qcd-kpi qcd_max_fixer_sessions=${c.qcdMaxFixerSessions} max=${c.max} workflow=${c.workflow} pm=${c.pm}${reserved}]`;
+  const unstated = c.unstated ? ` unstated=${c.unstated}` : "";
+  return `[qcd-kpi qcd_max_fixer_sessions=${c.qcdMaxFixerSessions} max=${c.max} workflow=${c.workflow} pm=${c.pm}${reserved}${unstated}]`;
 }
 
 function referenceLabel() {

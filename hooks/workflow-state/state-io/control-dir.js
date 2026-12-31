@@ -13,45 +13,6 @@ const {
 
 const CONTROL_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-class ControlMigrationError extends Error {
-  constructor({ sid, name, legacyPath, cause } = {}) {
-    const why = cause && cause.message ? cause.message : String(cause || "migration did not publish");
-    super(`control-dir: legacy control file ${sid}-${name} could not be migrated (${legacyPath}): ${why}`);
-    this.name = "ControlMigrationError";
-    this.sid = sid;
-    this.controlName = name;
-    this.legacyPath = legacyPath;
-    this.cause = cause;
-  }
-
-  // A forWrite resolve appends this log line; readers only diagnose on stderr (diagnoseControlMigration).
-  log() {
-    appendMigrationLog(`failed sid=${this.sid} name=${this.controlName} legacy=${this.legacyPath} ${this.message}`);
-  }
-}
-
-const diagnosedMigrations = new Set();
-
-// A reader that degrades on ControlMigrationError reports it here: one stderr line per file per process.
-function diagnoseControlMigration(e, who) {
-  if (!(e instanceof ControlMigrationError)) return false;
-  const key = `${e.sid}/${e.controlName}`;
-  if (diagnosedMigrations.has(key)) return true;
-  diagnosedMigrations.add(key);
-  try {
-    process.stderr.write(`${who}: ${String(e.message).replace(/\s*[\r\n]+\s*/g, " ")}\n`);
-  } catch (_) { /* the diagnostic never changes the reader's outcome */ }
-  return true;
-}
-
-function appendMigrationLog(line) {
-  try {
-    const wf = getStateRoot();
-    fs.mkdirSync(wf, { recursive: true });
-    fs.appendFileSync(path.join(wf, "control-migration.log"), `${new Date().toISOString()} ${line}\n`);
-  } catch (_) { /* the log is diagnostic only */ }
-}
-
 function getSessionControlDir(sid) {
   assertValidControlSid(sid);
   return path.join(getSessionStateDir(sid), `${sid}.control`);
@@ -92,42 +53,16 @@ function ensureControlDir(dir) {
 function controlPath(sid, name, opts) {
   const dir = getSessionControlDir(sid);
   assertControlName(name);
-  const forWrite = !!(opts && opts.forWrite);
-  if (forWrite) ensureControlDir(dir);
+  if (opts && opts.forWrite) ensureControlDir(dir);
   else assertRealControlDir(dir);
-  const dst = path.join(dir, name);
-  // --- BEGIN temporary: plans-dir control files -> workflow control dir migration added 2026-09-28 ---
-  // deletion-condition: remove after 2026-12-28 (release + 3 months) together with hooks/lib/temporary-migrations/control-dir-split/, bin/migrate-control-dir and the legacy-argument shims; keep guard (c) until then
-  const mig = require("../../lib/temporary-migrations/control-dir-split");
-  try {
-    mig.ensureMigrated(sid, name, dst, ControlMigrationError);
-  } catch (e) {
-    if (forWrite && e instanceof ControlMigrationError) e.log();
-    throw e;
-  }
-  if (forWrite) mig.migrateAll({ budgetMs: 200, excludeSid: sid });
-  // --- END temporary: plans-dir control files -> workflow control dir migration ---
-  return dst;
+  return path.join(dir, name);
 }
 
 // The directory itself, refused when it is a symlink; created only for writers.
-// Its whole legacy content migrates first, fail-closed exactly as in controlPath.
 function sessionControlDir(sid, opts) {
   const dir = getSessionControlDir(sid);
-  const forWrite = !!(opts && opts.forWrite);
-  if (forWrite) ensureControlDir(dir);
+  if (opts && opts.forWrite) ensureControlDir(dir);
   else assertRealControlDir(dir);
-  // --- BEGIN temporary: plans-dir control files -> workflow control dir migration added 2026-09-28 ---
-  // deletion-condition: remove after 2026-12-28 (release + 3 months) together with hooks/lib/temporary-migrations/control-dir-split/, bin/migrate-control-dir and the legacy-argument shims; keep guard (c) until then
-  const mig = require("../../lib/temporary-migrations/control-dir-split");
-  try {
-    mig.ensureSessionMigrated(sid, ControlMigrationError);
-  } catch (e) {
-    if (forWrite && e instanceof ControlMigrationError) e.log();
-    throw e;
-  }
-  if (forWrite) mig.migrateAll({ budgetMs: 200, excludeSid: sid });
-  // --- END temporary: plans-dir control files -> workflow control dir migration ---
   return dir;
 }
 
@@ -135,8 +70,6 @@ module.exports = {
   CONTROL_NAME_RE,
   CONTROL_SID_RE,
   assertValidControlSid,
-  ControlMigrationError,
-  diagnoseControlMigration,
   getSessionControlDir,
   WORKER_LOGS_DIRNAME,
   getWorkerLogsDir,
@@ -144,5 +77,4 @@ module.exports = {
   sessionControlDir,
   controlPath,
   assertControlName,
-  appendMigrationLog,
 };

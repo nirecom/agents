@@ -58,7 +58,9 @@ function reclaim(lockDir) {
   }
 }
 
-function acquire(lockDir) {
+// deadlineAt (absolute ms, optional) bounds the wait on top of RETRY_LIMIT; one attempt is always made (#3380).
+function acquire(lockDir, deadlineAt) {
+  const bounded = Number.isFinite(deadlineAt);
   for (let attempt = 0; attempt < RETRY_LIMIT; attempt++) {
     try {
       fs.mkdirSync(lockDir);
@@ -68,7 +70,8 @@ function acquire(lockDir) {
     } catch (err) {
       if (err && err.code !== "EEXIST") return null;
       if (isStale(lockDir) && reclaim(lockDir)) continue;
-      sleepSync(RETRY_INTERVAL_MS);
+      if (bounded && Date.now() >= deadlineAt) return null;
+      sleepSync(bounded ? Math.max(1, Math.min(RETRY_INTERVAL_MS, deadlineAt - Date.now())) : RETRY_INTERVAL_MS);
     }
   }
   return null;
@@ -116,8 +119,8 @@ function release(filePath, lockDir, token) {
 
 // Runs fn while holding the lock for filePath. Reentrant within one process.
 // Fail-closed: when the lock cannot be acquired, fn never runs and no exception
-// escapes — the caller sees undefined and one stderr note.
-function withStateLock(filePath, fn) {
+// escapes — the caller sees undefined and one stderr note. opts.deadlineAt bounds the wait.
+function withStateLock(filePath, fn, opts) {
   const lockDir = `${filePath}.lock`;
   const current = held.get(lockDir);
   if (current) {
@@ -130,7 +133,7 @@ function withStateLock(filePath, fn) {
   }
 
   try { fs.mkdirSync(path.dirname(filePath), { recursive: true }); } catch (_) { /* acquire reports it */ }
-  const token = acquire(lockDir);
+  const token = acquire(lockDir, opts ? opts.deadlineAt : undefined);
   if (token === null) {
     console.error(`[supervisor-state-lock] could not acquire ${lockDir} — write skipped (fail-closed)`);
     return undefined;
@@ -149,7 +152,7 @@ const MAX_REACQUIRE = 2;
 
 // Resolve the session's supervisor-state path, lock it, and run fn under that lock.
 // Same fail-closed contract as withStateLock: undefined + one stderr note when it cannot.
-function withSessionStateLock(sessionId, fn) {
+function withSessionStateLock(sessionId, fn, opts) {
   let filePath = getStatePath(sessionId, { forWrite: true });
   for (let retry = 0; ; retry++) {
     let now = filePath;
@@ -160,7 +163,7 @@ function withSessionStateLock(sessionId, fn) {
       if (now !== filePath) return MOVED;
       // --- END temporary: ~/.claude/projects/workflow -> ~/.workflow-state migration ---
       return fn();
-    });
+    }, opts);
     if (r !== MOVED) return r;
     if (retry >= MAX_REACQUIRE) {
       console.error(`[supervisor-state-lock] state for ${sessionId} moved more than ${MAX_REACQUIRE} times — write skipped (fail-closed)`);

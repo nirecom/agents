@@ -2,19 +2,17 @@
 # Tests: bin/worker-dispatch.js
 # Tags: worker-dispatch, worker-log, table-driven, TL2, scope:issue-specific
 # C1 + C5: every worker, driven through the real dispatcher, leaves its log in
-# <WF>/<sid>.control (sid known) or <WF>/worker-logs (no sid) and adds nothing to
-# PLANS_DIR except issue-reconcile's .jsonl, whose stamp matches its log's.
+# <WF>/<sid>.control and adds nothing to PLANS_DIR except issue-reconcile's .jsonl,
+# whose stamp matches its log's.
 
 ROW_LOG=""
 # run_row <id> <worker> <sid|-> <payload-json> <canned-json|-> <want-status> <label> [artifact-is-log]
+# `-`: the payload body names no session_id, so the sid comes from the payload path alone.
 run_row() {
     local id="$1" worker="$2" sid="$3" body="$4" canned="$5" want="$6" label="$7" art="${8:-}"
     local payload dir before wl_before logs added stubbed=0
-    if [ "$sid" != "-" ]; then
-        payload="$(sid_payload "$sid" "$id" "$body")"; dir="$WF_RAW/$sid.control"
-    else
-        payload="$(plans_payload "$id" "$body")"; dir="$WF_RAW/worker-logs"
-    fi
+    [ "$sid" != "-" ] || sid="s2558-path-$id"
+    payload="$(sid_payload "$sid" "$id" "$body")"; dir="$WF_RAW/$sid.control"
     if [ "$canned" != "-" ]; then write_canned "$canned"; stubbed=1; fi
     before="$(plans_listing)"
     wl_before="$(file_count "$WF_RAW/worker-logs")"
@@ -23,9 +21,7 @@ run_row() {
     logs="$(logs_matching "$dir" "$label")"
     assert_eq "$id/$worker/one-log-in-${dir##*/}" "1" "$(count_lines "$logs")"
     ROW_LOG="$(printf '%s\n' "$logs" | head -1)"
-    if [ "$sid" != "-" ]; then
-        assert_eq "$id/$worker/sid-run-leaves-worker-logs-alone" "$wl_before" "$(file_count "$WF_RAW/worker-logs")"
-    fi
+    assert_eq "$id/$worker/leaves-worker-logs-alone" "$wl_before" "$(file_count "$WF_RAW/worker-logs")"
     added="$(plans_added "$before")"
     if [ "$worker" = "issue-reconcile" ]; then
         assert_eq "$id/$worker/plans-gains-only-the-jsonl" "1" "$(count_lines "$added")"

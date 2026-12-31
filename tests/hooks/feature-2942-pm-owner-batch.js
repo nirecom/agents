@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 "use strict";
-// Tests: hooks/lib/pm-instructions/role.js, hooks/lib/pm-instructions/owner-child.js
+// Tests: hooks/lib/pm-instructions/role.js, hooks/lib/pm-instructions/owner-child.js, hooks/session-start-followup.js
 // Tags: TL2, scope:issue-specific, hooks, pm-session, pm-instructions, session-start, post-compact, pm-field, owner-batch, issue-2942, issue-3205
 // #3205: the owner is read from the PM states (the issue itself, else its nearest held ancestor), not from a PM field.
 // #2942 S21: the workflow role's owner lookup asks `bin/pm-state owner` once for every issue local state could
@@ -58,7 +58,7 @@ function hookCounted(file, event) {
 }
 const bad = (r) => `code=${r.code} ms=${r.ms} ctx=${JSON.stringify(r.ctx.slice(-800))} err=${JSON.stringify(r.err.slice(0, 300))}`;
 const issueArgs = (argv) => argv.filter((a, i) => argv[i - 1] === "--issue");
-const HOOKS = [["session-start.js", "SessionStart"], ["post-compact.js", "PostCompact"]];
+const HOOKS = [["session-start-followup.js", "SessionStart"], ["post-compact.js", "PostCompact"]];
 
 caseBegin("owner-batch-spawn-cap", "hooks/lib/pm-instructions/role.js");
 test("B1 SPAWN_CAP_MS is 3000: one slice for the single batched owner spawn", () => {
@@ -126,7 +126,8 @@ for (const [file, event] of HOOKS) {
   test(`B5 ${event}: the failed batch omits the block and any partial owner, and prints exactly one reason line`, () => {
     const r = wf2.hook(file, wfP, event, md);
     assert.strictEqual(r.code, 0, bad(r));
-    assert.ok(r.ctx.includes(`Current workflow session_id: ${wfP}`), bad(r));
+    // At SessionStart the session-id line belongs to session-start.js, not to the follow-up hook (#3380).
+    if (event === "PostCompact") assert.ok(r.ctx.includes(`Current workflow session_id: ${wfP}`), bad(r));
     assert.ok(!r.ctx.includes("[pm-instructions") && !r.ctx.includes("PM-batchP") && !r.ctx.includes(sidP), bad(r));
     const lines = reasonLines(r.err);
     assert.strictEqual(lines.length, 1, `reason lines: ${JSON.stringify(r.err)}`);

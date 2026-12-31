@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // tests/hooks/feature-2461-next-step-spawn-sites.js
-// Tests: hooks/lib/next-step-spawn.js, hooks/stop-premature-stop-guard.js, hooks/session-start.js
+// Tests: hooks/lib/next-step-spawn.js, hooks/stop-premature-stop-guard.js, hooks/session-start-followup.js, hooks/session-start/next-action.js
 // Tags: TL2, hooks, bin, jev, next-step, spawn-sites, static-scan, spawn-spy, scope:issue-specific, pwsh-not-required
 // #2461 Step 3-7: a hook that runs next-step must never start a Jev query of its own, so every
 // next-step spawn under hooks/ and bin/ goes through hooks/lib/next-step-spawn.js, which always
@@ -25,7 +25,7 @@ after(() => {
   try { fs.rmSync(ROOT, { recursive: true, force: true }); } catch (_e) { /* best effort on Windows */ }
 });
 
-// session-start.js writes the global git ignore: every child inherits a temp home (#2662).
+// session-start-followup.js writes the global git ignore: every child inherits a temp home (#2662).
 const FAKE_HOME = F.fwd(path.join(ROOT, "home"));
 const XDG = `${FAKE_HOME}/.config`;
 fs.mkdirSync(XDG, { recursive: true });
@@ -82,8 +82,8 @@ test("the helper always adds --jev-cache-only and the 2 hooks use it", () => {
   const helper = path.join(F.REPO, HELPER);
   assert.ok(fs.existsSync(helper), `${HELPER} exists`);
   assert.ok(fs.readFileSync(helper, "utf8").includes(FLAG), `${HELPER} names ${FLAG}`);
-  for (const h of ["hooks/stop-premature-stop-guard.js", "hooks/session-start.js"]) {
-    assert.ok(/require\(["']\.\/lib\/next-step-spawn(\.js)?["']\)/.test(fs.readFileSync(path.join(F.REPO, h), "utf8")), `${h} requires the helper`);
+  for (const h of ["hooks/stop-premature-stop-guard.js", "hooks/session-start/next-action.js"]) {
+    assert.ok(/require\(["']\.\.?\/lib\/next-step-spawn(\.js)?["']\)/.test(fs.readFileSync(path.join(F.REPO, h), "utf8")), `${h} requires the helper`);
   }
 });
 caseEnd();
@@ -103,7 +103,7 @@ caseBegin("hooks-spawn-with-flag", "hooks/lib/next-step-spawn.js");
 const STOP = (sid, sc) => ({ session_id: sid, hook_event_name: "Stop", stop_hook_active: false, cwd: F.fwd(sc.cwd) });
 const RUNS = [
   ["stop-premature-stop-guard", "hooks/stop-premature-stop-guard.js", STOP],
-  ["session-start", "hooks/session-start.js", (sid, sc) => ({ session_id: sid, hook_event_name: "SessionStart", source: "startup", cwd: F.fwd(sc.proj) })],
+  ["session-start-followup", "hooks/session-start-followup.js", (sid, sc) => ({ session_id: sid, hook_event_name: "SessionStart", source: "startup", cwd: F.fwd(sc.proj) })],
 ];
 for (const [name, rel, mkInput] of RUNS) {
   test(`${name}: next-step is started with --session <sid> ${FLAG}`, () => {

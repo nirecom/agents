@@ -1,5 +1,5 @@
 "use strict";
-// Tests: bin/lib/pm-notify/record.js, bin/lib/pm-notify/next.js, bin/lib/pm-notify/settle.js, bin/lib/pm-notify/mailbox.js, bin/lib/pm-notify/close.js, bin/lib/pm-notify/inbox.js, hooks/session-start.js, skills/session-close/SKILL.md
+// Tests: bin/lib/pm-notify/record.js, bin/lib/pm-notify/next.js, bin/lib/pm-notify/settle.js, bin/lib/pm-notify/mailbox.js, bin/lib/pm-notify/close.js, bin/lib/pm-notify/inbox.js, hooks/session-start.js, hooks/session-start-followup.js, skills/session-close/SKILL.md
 // Tags: TL2, scope:common, pm-session, pm-notify, issue-2942, issue-3205
 // #2942 S12-S15: the notification-point layer. record keeps a pending notification in the workflow state, next
 // re-resolves its owner, settle files a timeout/offline into the PM's mailbox, close moves the undecidable ones
@@ -265,15 +265,15 @@ test("I6 a PM command through the writer (/pm-add) runs inbox after the lock is 
 test("I7 SessionStart of a PM session (compact/resume) runs inbox and puts it in additionalContext", () => {
   const pm = seed({ name: "PM-ibg", issues: [11061] });
   X.writeBox(idOf("PM-ibg"), [{ id: "n-ib7", point: "merge", issue: "o/r#11061", from_session: "sess-ib7" }]);
-  // session-start.js also repairs ~/.claude/shell-snapshots and reads transcripts: pin a temp HOME and an empty transcript base.
+  // session-start-followup.js (#3380: the inbox moved there) also repairs ~/.claude/shell-snapshots and reads transcripts: pin a temp HOME and an empty transcript base.
   const home = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "pm-notify-i7-"));
   after(() => fs.rmSync(home, { recursive: true, force: true }));
   fs.mkdirSync(path.join(home, "transcripts"));
   const env = Object.assign({}, process.env, { HOME: home, USERPROFILE: home, CLAUDE_TRANSCRIPT_BASE_DIR: path.join(home, "transcripts") });
   delete env.CLAUDE_CODE_SESSION_ID;
   const input = JSON.stringify({ session_id: pm, hook_event_name: "SessionStart", source: "compact", cwd: X.F.home });
-  const r = cp.spawnSync(process.execPath, [path.join(P.ROOT, "hooks", "session-start.js")], { input, cwd: X.F.home, env, encoding: "utf8", timeout: 60000 });
-  const ctx = contextOf("session-start.js", "SessionStart", r.stdout);
+  const r = cp.spawnSync(process.execPath, [path.join(P.ROOT, "hooks", "session-start-followup.js")], { input, cwd: X.F.home, env, encoding: "utf8", timeout: 60000 });
+  const ctx = contextOf("session-start-followup.js", "SessionStart", r.stdout);
   assert.match(ctx, /sess-ib7/, `${r.stdout}${r.stderr}`);
   assert.deepStrictEqual(ids(idOf("PM-ibg")), []);
 });

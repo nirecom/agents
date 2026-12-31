@@ -111,7 +111,8 @@ DOUT=""
 DRC=0
 # dispatch <name> <selection-json-items> — one worker call over the fixture, 180 s budget.
 dispatch() {
-  local pfile="$WORKFLOW_PLANS_DIR/$1.json"
+  local pfile="$WORKFLOW_STATE_DIR/mixed-run-$1.control/worker-test-runner.json"
+  mkdir -p "${pfile%/*}"
   printf '{"cwd":"%s","test_args":[%s],"timeout_seconds":180,"lanes":1}' "$FIXN" "$2" >"$pfile"
   DRC=0
   DOUT="$(run_with_timeout 200 node "$(np "$DISPATCH_JS")" test-runner "$FIXN" "$(np "$pfile")" 2>&1)" || DRC=$?

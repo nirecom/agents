@@ -1,5 +1,5 @@
 "use strict";
-// Tests: hooks/lib/periodic-reinject.js, hooks/conv-lang-reinject.js, hooks/post-compact.js, hooks/session-start.js
+// Tests: hooks/lib/periodic-reinject.js, hooks/conv-lang-reinject.js, hooks/post-compact.js, hooks/session-start.js, hooks/session-start-followup.js
 // Tags: TL2, scope:issue-specific, issue-3056, issue-3280, pm-level, reinject, once-payload, post-compact, session-start, sidecar, conv-lang, pm-duties-delivery, continuation-sidecar
 // #3056 T6 (detail plan, branch B), on the #3280 call-count ledger: the pm payload never rides the periodic
 // re-injection and is delivered once after a compaction: armOnce(sid, names) resets the count and writes
@@ -208,8 +208,8 @@ test("p3 row 12: after compaction a workflow session's once payload resolves its
   w.plain(wf);
   w.intent(wf, ["#6190"]);
   grow(wf, 5000);
-  const pre = fire(wf, "SessionStart", "english", { source: "startup" });
-  assert.ok(pre.ctx.includes("[pm-instructions role=workflow"), `fixture: SessionStart resolves the workflow role: ${pre.ctx.slice(0, 300)}`);
+  const pre = w.hook("session-start-followup.js", wf, "SessionStart", ENV("english"), { source: "startup" });
+  assert.ok(pre.ctx.includes("[pm-instructions role=workflow"), `fixture: the follow-up SessionStart hook resolves the workflow role: ${pre.ctx.slice(0, 300)} ${pre.err.slice(0, 300)}`);
   fire(wf, "PostToolUse", "english");
   fire(wf, "PostCompact", "english");
   const r = fire(wf, "PostToolUse", "english");

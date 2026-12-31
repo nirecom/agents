@@ -87,18 +87,15 @@ EOF
 sid_of() { echo "f1886-$(basename "$1" .json)"; }
 
 # Run the real CLI from a neutral CWD so hooks/libs cannot resolve the real repo; prints the report body.
-# The <sid>-<name> basenames outside the control dir are the legacy form the CLI still accepts.
 render() { # render <env-path>: each env file is its own session
-    local sid cd_ legacy_
+    local sid cd_
     sid="$(sid_of "$1")"
     cd_="${TMPD}/workflow-state/${sid}.control"
-    legacy_="${TMPD}/${sid}"
     mkdir -p "$cd_"
-    printf '{"issues":[]}\n' | tee "${cd_}/issue-close-outcome.json" > "${legacy_}-issue-close-outcome.json"
-    printf '# Intent\n\n## Issues\n- #1886: compress Final Report notes\n' > "${legacy_}-intent.md"
-    (cp "$1" "${cd_}/final-report-env.json" && cp "$1" "${legacy_}-final-report-env.json" && cd "${TMPD}/neutral" \
-        && rendered_body run_with_timeout 120 node "$RENDER_JS" "$sid" "$(node_path "${legacy_}-final-report-env.json")" \
-            "$(node_path "${legacy_}-issue-close-outcome.json")" "$(node_path "${legacy_}-intent.md")")
+    printf '{"issues":[]}\n' > "${cd_}/issue-close-outcome.json"
+    printf '# Intent\n\n## Issues\n- #1886: compress Final Report notes\n' > "${TMPD}/plans/${sid}-intent.md"
+    (cp "$1" "${cd_}/final-report-env.json" && cd "${TMPD}/neutral" \
+        && rendered_body run_with_timeout 120 node "$RENDER_JS" --session "$sid")
 }
 
 # Lines between "### <name>" and the next "### " heading, blanks dropped.

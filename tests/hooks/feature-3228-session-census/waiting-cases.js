@@ -24,7 +24,7 @@ module.exports = function waitingCases(ctx) {
       test("a live waiting session counts in neither workflow nor pm; takeCensus carries waiting=1", () => {
         const w = waiting();
         useSessions([[{ sid: w }, true], ["wf", true]]);
-        assert.deepStrictEqual(CRAW.takeCensus(), { qcdMaxFixerSessions: 6, max: 7, workflow: 1, pm: 0, reserved: 0, waiting: 1 });
+        assert.deepStrictEqual(CRAW.takeCensus(), { qcdMaxFixerSessions: 6, max: 7, workflow: 1, pm: 0, reserved: 0, waiting: 1, unstated: 0 });
       });
       test("takeCensusDetail lists the waiting session with its wait (sid, wait.refs)", () => {
         const w = waiting();

@@ -86,7 +86,8 @@ fs.writeFileSync(w.getStatePath('c2sid',{forWrite:true}),JSON.stringify(st));" >
 run_C3() {
     local tmp tn r rc out
     tmp=$(make_tmp); tn=$(node_path "$tmp")
-    : > "$tmp/c3sid-wt-cleanup-active"   # trigger isWtEnd
+    mkdir -p "$tmp/c3sid.control"
+    : > "$tmp/c3sid.control/wt-cleanup-active"   # trigger isWtEnd
     r=$(run_shim "$tn" "c3sid"); rc="${r%%|*}"; out="${r#*|}"
     rm -rf "$tmp" 2>/dev/null || true
     if echo "$out" | grep -qiE 'sweep-worktrees|WE-16|worktree-end'; then

@@ -276,3 +276,29 @@ test("a single line longer than CHUNK_MAX_BYTES of 3-byte characters is cut on U
   assert.strictEqual(got.join(""), line, "the pieces do not join back to the line");
 });
 caseEnd();
+
+caseBegin("continuation-deadline", "hooks/lib/pm-instructions/continuation.js");
+// #3380: with deadlineAt a held lock is given up at that time; without it the wait stays at about 2 s (50 ms x 40).
+const FACE = { minimalBytes: 7, renderWithin: () => "POINTER", part0: (notice) => (notice ? "PART0" : "POINTER") };
+const LOCK_USERS = [
+  ["enqueue", (sid, o) => CT().enqueue(sid, ["new"], { mode: "replace", ...o }).ok, false],
+  ["clear", (sid, o) => CT().clear(sid, o), false],
+  ["delivery.splitDelivery", (sid, o) => DL().splitDelivery(sid, FACE, { ...o }), { queued: false, text: "POINTER" }],
+];
+for (const [name, call, failed] of LOCK_USERS) {
+  for (const [label, wait, min, max] of [["deadlineAt in 200 ms", 200, 0, 1200], ["no deadlineAt", null, 1800, 6000]]) {
+    test(`${name}, ${label}: gives up within ${min}..${max} ms and keeps the waiting chunks`, () => {
+      const sid = newSid();
+      CT().enqueue(sid, ["waiting"], { mode: "replace" });
+      const free = holdLock(sid);
+      const t0 = Date.now();
+      let got;
+      try { got = call(sid, wait === null ? undefined : { deadlineAt: Date.now() + wait }); } finally { free(); }
+      const took = Date.now() - t0;
+      assert.deepStrictEqual(got, failed);
+      assert.ok(took >= min && took <= max, `waited ${took} ms`);
+      assert.deepStrictEqual(drain(sid), ["waiting"]);
+    });
+  }
+}
+caseEnd();

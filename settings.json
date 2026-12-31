@@ -342,6 +342,11 @@
           },
           {
             "type": "command",
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/session-start-followup.js\"",
+            "timeout": 5
+          },
+          {
+            "type": "command",
             "command": "node \"$AGENTS_MAIN_ROOT/hooks/pm-duties-slot.js\" 1",
             "timeout": 5
           },
@@ -432,6 +437,11 @@
           {
             "type": "command",
             "command": "node \"$AGENTS_MAIN_ROOT/hooks/user-prompt-submit-issue-title.js\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/user-prompt-submit-pm-spawn.js\"",
             "timeout": 10
           },
           {
@@ -653,6 +663,16 @@
           {
             "type": "command",
             "command": "node \"$AGENTS_MAIN_ROOT/hooks/block-session-wait-write.js\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|runInTerminal|runCommands|PowerShell|Monitor",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/block-direct-session-spawn.js\"",
             "timeout": 15
           }
         ]

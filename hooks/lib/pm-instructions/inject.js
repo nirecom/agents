@@ -19,7 +19,7 @@ function resolve(sessionId, opts) {
   if (!TIMINGS.includes(timing)) return { role: null };
   const issues = Array.isArray(o.issues) ? o.issues : getClosesIssues(sessionId);
   const deadline = o.deadline || createDeadline({ hookTimeoutMs: CLI_BUDGET_MS });
-  const role = resolveRole(sessionId, { issues, deadline, reserveMs: o.reserveMs, cwd: o.cwd });
+  const role = resolveRole(sessionId, { issues, deadline, reserveMs: o.reserveMs, cwd: o.cwd, local: o.local });
   if (!role.role) {
     if (role.reason) {
       try { process.stderr.write(`pm-instructions: ${role.reason}\n`); } catch (_) { /* fail-open */ }
@@ -28,13 +28,13 @@ function resolve(sessionId, opts) {
   }
   const loaded = loadSections();
   const recipients = role.role === "pm" && role.level === "pml2" ? ["pm", "pml2"] : [role.role];
-  return { role, timing, sections: sectionsFor(recipients, timing, loaded), deadline, reserveMs: o.reserveMs || 0 };
+  return { role, timing, sections: sectionsFor(recipients, timing, loaded), deadline, reserveMs: o.reserveMs || 0, local: o.local };
 }
 
 // waitsOf(r, censusHolder) -> {summary, lines} of the session waits the PM owns (#3228); fail-open to unknown.
 function waitsOf(r, censusHolder) {
   try {
-    return require("../session-wait/list").waitLinesOf(r.role, { censusHolder, deadline: r.deadline, reserveMs: r.reserveMs });
+    return require("../session-wait/list").waitLinesOf(r.role, { censusHolder, deadline: r.deadline, reserveMs: r.reserveMs, local: r.local });
   } catch {
     return { summary: null, lines: [] };
   }

@@ -2,7 +2,7 @@
 // hooks/lib/plans-artifact-registry.js
 // The one registry of what may live in WORKFLOW_PLANS_DIR (artifacts) and what
 // belongs in <WORKFLOW_STATE_DIR>/<sid>.control/ (control files). Shared by the
-// placement guard, bin/check-plans-artifacts and the control-dir migration.
+// placement guard and bin/check-plans-artifacts.
 // Each kind carries its retention class (plan / user-requested / non-plan); sweep-plans deletes by it.
 // The kind and lint-exception tables are data: plans-artifact-registry.json next to this
 // module, read through plans-artifact-table.js (a missing or broken file throws on load).

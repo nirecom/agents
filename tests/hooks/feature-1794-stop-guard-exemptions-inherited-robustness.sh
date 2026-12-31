@@ -6,7 +6,7 @@
 # One of the feature-1794-stop-guard-exemptions*.sh dispatchers, split for per-file test time; each
 # sources its share of the fragments in tests/hooks/feature-1794-stop-guard-exemptions/. The suite
 # overview and the TL3 gap are in the header of tests/hooks/feature-1794-stop-guard-exemptions.sh.
-# This file: I8/I9 (next-step on an inherited downstream) and I12/I13 (guard scope and idempotency).
+# This file: I9 (next-step on an inherited downstream) and I12/I13 (guard scope and idempotency).
 
 set -u
 
@@ -55,12 +55,9 @@ require_defined \
     make_tmp node_path seed_sup_armed run_next_step no_new_finding \
     mk_fixture_repo inh_node seed_upstream_and_inherit \
     inh_wf inh_guard inh_probe inh_anchor write_hang_transcript \
-    run_I8 run_I9 run_I12 run_I13
+    run_I9 run_I12 run_I13
 
-# I8/I9/I12/I13 — session-inheritance adoption regression (#1794).
-case_begin "i8-next-step-autopersist-not-adoption" "hooks/session-start.js"
-run_I8
-case_end
+# I9/I12/I13 — session-inheritance adoption regression (#1794).
 case_begin "i9-next-step-advances-inherited" "bin/workflow/lib/next-step/verdict.js"
 run_I9
 case_end

@@ -152,6 +152,11 @@ an explicit `SESSION_SYNC=on`. The toggle gates 2 systems across 4 call sites:
    toast notification on completion or failure (WinRT API, no external modules).
    Linux: `notify-send` fallback.
 
+Only `codes` pushes automatically. A session started with `wf-spawn`, `pm-spawn` or `claude` in a
+terminal has no window to wait for, so nothing is pushed when it ends. Run `session-sync push` by
+hand; the toggle does not gate it. Starting sessions by command:
+[session-spawn.md](../../session-spawn.md).
+
 Installer bootstrap (`install.sh` / `install.ps1` calling `session-sync-init.sh` /
 `.ps1`) is **not** one of the gated systems — it runs unconditionally whenever the
 `claude` CLI is present, regardless of `SESSION_SYNC`. It is a one-time idempotent setup

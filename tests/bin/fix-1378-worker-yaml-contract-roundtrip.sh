@@ -63,7 +63,7 @@ unset CLAUDE_CODE_SESSION_ID
 # included). Impostor/unresolvable emitter paths are covered by
 # tests/hooks/fix-1273-round3-provenance-identity.sh and
 # tests/hooks/main-workflow-run-tests/quoted-arg-and-provenance.sh.
-DISPATCH_CMD="node \"$AGENTS_WIN/bin/worker-dispatch.js\" test-runner \"$AGENTS_WIN\" \"$TMPD/sid-worker-test-runner.json\""
+DISPATCH_CMD="node \"$AGENTS_WIN/bin/worker-dispatch.js\" test-runner \"$AGENTS_WIN\" \"$TMPD/workflow-state/sid.control/worker-test-runner.json\""
 
 # Helper scripts live in heredoc files so no multi-line inline script precedes a case.
 RENDER_JS="$TMPD/render.js"
@@ -329,8 +329,7 @@ printf '#!/usr/bin/env bash\nexit 0\n' >"$WD_MAIN_RAW/tests/run-all.sh"
 printf '%s\n' '{"tests":{"dir":"tests","categorization":"flat","testHarness":"off","caseMarker":"off"}}' >"$WD_MAIN_RAW/.agents.json"
 WD_MAIN="$(nodepath "$WD_MAIN_RAW")"
 WD_CANNED="$(nodepath "$TMPD/canned.json")"
-WD_PLAN="$(nodepath "$WORKFLOW_PLANS_DIR/tr.json")"
-printf '{"cwd":"%s","timeout_seconds":30}' "$WD_MAIN" >"$WORKFLOW_PLANS_DIR/tr.json"
+WD_CTRL="$WORKFLOW_STATE_DIR/tr-1378.control"; mkdir -p "$WD_CTRL"; WD_SEQ=0
 unset TEST_MAX_LANES_PER_HOST RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE
 # --- BEGIN temporary: retired TEST_MAX_JOBS_* keys warning, test jobs -> lanes migration added 2026-12-16 ---
 # deletion-condition: the user confirms no .env, .env.local or shell profile on any of their hosts still sets a TEST_MAX_JOBS_* key
@@ -346,9 +345,12 @@ const un = (s) => String(s).replace(/\\r/g, "\r").replace(/\\t/g, "\t").replace(
 fs.writeFileSync(process.argv[1], JSON.stringify([{ status: Number(process.argv[2]), stdout: un(process.argv[3]) + "\n", stderr: "" }]));
 ' "$WD_CANNED" "$1" "$2"
     : >"$TMPD/calls.jsonl"
+    # A payload is one-shot, so every run writes its own.
+    local pfile="$WD_CTRL/worker-test-runner-$((WD_SEQ += 1)).json"
+    printf '{"cwd":"%s","timeout_seconds":30}' "$WD_MAIN" >"$pfile"
     DOUT="$(run_with_timeout 90 env "WD_SPAWN_MODULE=$AGENTS_WIN/bin/worker-dispatch/spawn.js" \
         "WD_CANNED=$WD_CANNED" "WD_CALL_LOG=$(nodepath "$TMPD/calls.jsonl")" \
-        node -r "$WD_PRELOAD" "$AGENTS_WIN/bin/worker-dispatch.js" test-runner "$WD_MAIN" "$WD_PLAN" 2>/dev/null)" || true
+        node -r "$WD_PRELOAD" "$AGENTS_WIN/bin/worker-dispatch.js" test-runner "$WD_MAIN" "$(nodepath "$pfile")" 2>/dev/null)" || true
 }
 field_of() {
     local v

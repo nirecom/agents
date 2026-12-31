@@ -1,16 +1,14 @@
 # tests/install/feature-2119-settings-allow-ssot/drift-detection.sh
-# Tests: hooks/lib/settings-drift.js, hooks/session-start.js, install/lib/settings-assembly.js
+# Tests: hooks/lib/settings-drift.js, install/lib/settings-assembly.js
 # Tags: install, settings, permissions, ssot, scope:issue-specific, pwsh-not-required, TL2
 # T30: the detection path, which is fail-OPEN where the deploy path is fail-closed.
 
 DRIFT_MODULE_REL="hooks/lib/settings-drift.js"
-SESSION_START_REL="hooks/session-start.js"
 T30_A=""
 T30_B=""
 T30_C=""
 T30_D=""
 T30_E=""
-T30_SESSION=""
 
 # T30 -- OPPOSITE POLARITY, SAME PROVIDER (CPR-SC: the receiver decides the polarity, not the
 # provider). This path runs at every session start, so it must never throw and never block.
@@ -212,55 +210,5 @@ t30_row "T30[intact-broken-nothing-named]: with base and extension intact the br
 t30_run
 case_end
 
-# The last row follows the whole path rather than the module: hooks/session-start.js is where
-# the user would see a warning. The hooks tree is copied into a fixture root so agentsRoot
-# resolves there, never at the real repo. With the list broken and nothing drifted, the
-# session start must say NOTHING about a generator (#2264: there is none to fail).
-case_begin "t30-session-start-quiet" "hooks/session-start.js"
-t30_session_setup() {
-    local d="$TMPROOT/t30-session"
-    mkdir -p "$d/home/.claude" "$d/install"
-    # bin/ too: hooks/lib/confirm-gate requires a module under bin/, so the hook dies on load without it.
-    cp -R "$SCRIPT_CHECKOUT_ROOT/hooks" "$SCRIPT_CHECKOUT_ROOT/bin" "$d/" 2>/dev/null || true
-    cp -R "$SCRIPT_CHECKOUT_ROOT/install" "$d/" 2>/dev/null || true
-    rm -rf "$d/install/settings-allow-commands.txt"
-    mkdir -p "$d/install/settings-allow-commands.txt"
-    printf '%s\n' '{ "permissions": { "allow": ["Bash(base-hand-written *)"] } }' > "$d/settings.json"
-    printf '%s\n' '{ "permissions": { "allow": ["Bash(ext-hand-written *)"] } }' > "$d/settings-extension.json"
-    printf '%s\n' '{ "permissions": { "allow": ["Bash(base-hand-written *)", "Bash(ext-hand-written *)"] } }' \
-        > "$d/home/.claude/settings.json"
-    T30_SESSION="$( (unset CLAUDE_CODE_SESSION_ID && \
-        printf '%s' '{"session_id":"test-2119-t30"}' | \
-        HOME="$d/home" USERPROFILE="$(node_path "$d/home")" CLAUDE_CONFIG_DIR="$d/home/.claude" \
-        XDG_CONFIG_HOME="$d/home/.config" \
-        run_with_timeout 30 node "$(node_path "$d/$SESSION_START_REL")") 2>&1 )"
-}
-
-t30_session_probe() { # -> quiet|GENERATOR-WARNED|NO-SESSION-START-CONTEXT|sentinel
-    have_lib || { missing_lib; return; }
-    printf '%s' "$T30_SESSION" | run_with_timeout 10 node -e '
-      let d = "";
-      process.stdin.on("data", (c) => (d += c));
-      process.stdin.on("end", () => {
-        const ctx = require(process.argv[1]).contextOf("session-start.js", "SessionStart", d);
-        if (!ctx) { console.log("NO-SESSION-START-CONTEXT:" + d.slice(0, 160)); return; }
-        const gen = /gen-settings-allow|generator/i.test(ctx);
-        console.log(gen ? "GENERATOR-WARNED:" + ctx.slice(0, 160) : "quiet");
-      });
-    ' "$(node_path "$SCRIPT_CHECKOUT_ROOT/tests/lib/hook-context.js")" 2>&1
-}
-
-t30_session_table() {
-    local id label
-    while IFS='|' read -r id label; do
-        [ -n "$id" ] || continue
-        ROWS=$((ROWS + 1))
-        assert_eq "T30[$id]: $label" "quiet" "$(t30_session_probe)"
-    done <<'T30_SESSION_CASES'
-session-no-generator-warning|hooks/session-start.js prints no generator warning when the SSOT list is broken -- the list feeds bash-guard, not the deployed settings, so there is nothing for session start to rebuild
-T30_SESSION_CASES
-}
-
-t30_session_setup
-t30_session_table
-case_end
+# The whole path (what the user sees at session start) moved to
+# tests/hooks/feature-3380-session-start-followup-repairs.js: hooks/session-start-followup.js prints it (#3380).

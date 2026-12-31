@@ -16,6 +16,7 @@ STEP_MATRIX=$(cat <<'TABLE'
 node             | conditional | (none: runs only without npm)
 dotfileslink    | required | Creating symlinks
 npm              | required | Updating npm
+session-env      | optional | Recording the session environment
 claude-code      | required | Installing Claude Code
 codex            | optional | Installing Codex
 session-sync-init| optional | Initializing Claude Code session sync

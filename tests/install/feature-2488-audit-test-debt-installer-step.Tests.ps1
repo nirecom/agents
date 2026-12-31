@@ -59,6 +59,9 @@ BeforeAll {
         foreach ($rel in 'install/win/nightly-jobs-schedule.ps1', 'bin/get-config-var.ps1', 'bin/get-config-var', 'bin/nightly-jobs', 'bin/audit-test-debt') {
             Copy-Item -LiteralPath (Join-Path $script:AgentsDir $rel) -Destination (Join-Path $Dir $rel)
         }
+        # #3380: the schedule script's node resolver lives in the lib/ beside it.
+        $winLib = Join-Path $script:AgentsDir 'install/win/lib'
+        if (Test-Path -LiteralPath $winLib) { Copy-Item -LiteralPath $winLib -Destination (Join-Path $Dir 'install/win') -Recurse }
         foreach ($rel in 'hooks/lib', 'hooks/workflow-state') {
             Copy-Item -LiteralPath (Join-Path $script:AgentsDir $rel) -Destination (Join-Path $Dir 'hooks') -Recurse
         }
