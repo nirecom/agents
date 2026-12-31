@@ -19,10 +19,7 @@ Read the worker's `summary`, then launch every matching agent with the Agent too
   - They are `State file:`, `Trigger:`, `Audit run ID:`, `Sub-checks:` and, when present, `Scope drift (undeclared files):`.
 - Add the canonical line of `rules/shell-commands.md` `Subagent Dispatch Prompts`.
 
-After every launched review has finished:
-1. Dispatch the `session-close-gate` worker again, under a new `--seq`.
-2. On another `yield`, apply this file again to the reviews still open.
-3. On `proceed`, go to SC-6.
+On another `yield` after the re-dispatch, apply this file again to the reviews still open.
 
 When the state is still `(corrupt)` after its `supervisor` run:
 - Run `node "$AGENTS_MAIN_ROOT/bin/supervisor-report" --categories workflow --severity error --detail "supervisor state unreadable at session close" --reporter session-close`.

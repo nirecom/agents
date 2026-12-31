@@ -1,13 +1,13 @@
 #!/bin/bash
-# Skip Conditions for make-detail-plan — evaluates whether the discussion loop
-# and/or the detail stage itself should be skipped.
+# Skip Conditions for make-detail-plan — when to skip the planner and/or the detail stage itself.
 set -euo pipefail
 cat <<'TEMPLATE'
-## Skip Conditions (discussion loop)
-Skip the planner/reviewer loop when BOTH:
+## Skip Conditions (planner)
+Skip the planner when BOTH:
 - The task is a single-file change
 - No design decision is needed
-Then skip judge-task-complexity and draft the plan directly.
+Then skip judge-task-complexity, draft the plan directly, and pass it to the driver as the planner's draft.
+The review round still runs.
 
 ## Skipping This Stage (no detail plan)
 

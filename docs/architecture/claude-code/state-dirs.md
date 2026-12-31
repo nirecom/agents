@@ -69,7 +69,8 @@ guard refuse every model write there without touching the artifact workflow.
 | `<fmt>-finalize-diagnostic.txt` | `concern-ledger finalize` (on failure) | Human |
 | `worker-<name>[-<seq>].draft.json` | Model (WD-2) | `bin/worker-dispatch-payload` only; deleted on publish |
 | `notes-backup/` | `capture-env.sh` | worktree-end |
-| `issue-create-dispatch.txt`, `issue-create-survey.json`, `refactor-prompts-scan.json`, `sweep-plans-approved-sessions.txt` | Model, subagents, scratchpad scripts | Owning skill |
+| `issue-create-dispatch.txt`, `issue-create-survey.json`, `refactor-prompts-scan.json` | Model, subagents, scratchpad scripts | Owning skill |
+| `sweep-plans-approved-sessions.txt` | `skills/sweep-plans/scripts/sweep-plans-driver.js`, after the user's approval | `bin/sweep-plans.sh` pass 2 |
 | `sweep-issues-{batch,result}-<k>.json` (one pair per subagent, deleted once ingested) | `bin/sweep-issues/pipeline.js begin` (batch), `sweep-issues-auditor` (result) | The auditor reads the batch, `pipeline.js ingest` the result |
 | `issue-create-confirm.log` | `skills/issue-create/scripts/record-confirm-decision.sh` (Phase 3 confirm decision, auto or asked) | Human (traces a filing CC decided without asking) |
 | `followup-consult.json`, `followup-consult-message.md`, `followup-consult-self.txt` | `worktree-notes-triage.js consult prepare` (record, PM message, empty self file); the model fills the self file; `consult resolve` marks the record consumed | `consult resolve`, `consult dialog`, `/issue-create` `run-placement.sh` (a placement is used only when the resolved record holds it) |
@@ -109,6 +110,8 @@ guard refuse every model write there without touching the artifact workflow.
 | `issue-title.json` (in `<first_session_id>.control/`, shared by the chain) | `hooks/user-prompt-submit-issue-title.js` (temp file + rename) | The same hook only (last emitted title, title and failure caches) |
 | `plan-confirmed-<step>-<sha256>.md` (in `<first_session_id>.control/`, shared by the chain) | `hooks/workflow-state/plan-impact/confirm-capture.js`, when a plan version is confirmed (temp file + rename) | `bin/workflow/lib/plan-impact/plan-diff.js` ([plan-impact-judgment.md](plan-impact-judgment.md)) |
 | `plan-impact-input-<key>.md`, `plan-impact-changes.md` | `bin/workflow/plan-impact input`; `next-step` while a plan change is being fixed | The `plan-impact-judge` agent; the main conversation |
+| `driver-<driver>.state.json` (the skill driver's position and data), `driver-<driver>.attempts.json` (`{<item>: <count>}`, a separate file so that counting never rewrites the state) | `bin/workflow/lib/driver-state.js`, called by that driver (temp file + rename) | The same driver only |
+| `scan-offensive-manifest.jsonl`, `scan-offensive-items-<k>.json` (the scanned texts, kept out of the synced plans dir; the next scan replaces them) | `scan-repo.sh` (manifest) and `scan-offensive-driver.js` (items) under `skills/scan-offensive/scripts/` | The model (items), `scan-repo.sh --apply` (manifest) |
 
 Named exceptions:
 

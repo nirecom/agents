@@ -11,26 +11,9 @@ Never write the PM state directly; the UserPromptSubmit hook records the name, t
 
 ## Procedure
 
-### PMI-1 — Read the hook result
-
-Read the `[pm-session] op=init` context in this prompt.
-Its `issues=` line is the assigned list.
-When the user asks about a refused `/pm-init`, give the reason and the exit the refusal names, with the other PM's name on an overlap.
-When no `[pm-session]` context is present, tell the user the PM session was not started and stop.
-
-### PMI-2 — Report
-
-Report to the user in CONV_LANG the PM name, the PM id, the assigned list, and any unread mailbox count.
-When the hook warns that the PM name has the form of a PM id, tell the user to reach this PM with `pm:<its id>`.
-With `reason=unstated`, only when the user's last message plainly states the reason, run `node "$AGENTS_MAIN_ROOT/bin/pm-state" set-reason --text "<reason>"` once; never guess a reason.
-Never copy a ListAgents ref into a title; the hook names the session.
-Only when that name does not show on screen, ask the user to `/rename` to the output of `node "$AGENTS_MAIN_ROOT/bin/session-name" --kind pm`.
-- On exit 1 show its stderr.
-
-### PMI-3 — Decide the issues (empty list only)
-
-When `issues=(none)`, consult the user on the theme to decide the issues.
-Have the user add them with `/pm-add #N …`; never type it on the user's behalf.
+Write the `[pm-session]` lines of this prompt verbatim to a file; without any, tell the user the PM session was not started and stop.
+Run `node "$AGENTS_MAIN_ROOT/skills/pm-init/scripts/pm-init-driver.js" --at start --session <session-id> --input <file>`.
+Follow what each call prints, in order.
 
 ### PMI-4 — Issue sequence table
 
@@ -38,19 +21,19 @@ Build one table per group of issues whose start order constrains each other, wit
 Put in each wave the issues that can start together, each with its reason, `blocked_by` and same-file `conflicts`.
 Change the order on your own judgment and present it to the user.
 When the user asks for another order, check its feasibility: apply it when feasible, give the reason when not.
-Write the table only with `node "$AGENTS_MAIN_ROOT/bin/pm-state" set-sequence --session "$CLAUDE_CODE_SESSION_ID" --file <json>`.
+Write the table only with `node "$AGENTS_MAIN_ROOT/bin/pm-state" set-sequence --session <session-id> --file <json>`.
 Read `bin/lib/pm-state/sequence.js` for the payload shape.
-On a refusal that names `gh auth status`, report it and retry after the user fixes the forge access.
+On a refusal, run the driver with `--at sequence --session <session-id> --input <file with its output>`.
 
 ## Rules
 
+- When the user asks about a refused `/pm-init`, give the reason and the exit the refusal names, with the other PM's name on an overlap.
+- Never copy a ListAgents ref into a title; the hook names the session.
 - A meta issue in the assigned list covers every sub-issue below it, at any depth; never list them one by one.
 - Migrate a PM run by hand by having the user type `/pm-init <name> #A …` in that session, e.g. `/pm-init PM-infra #2728 #708`.
 - Change the assigned list only through the user's `/pm-add` and `/pm-remove`.
 
 [temporary: #3205 PM id migration; delete with `hooks/lib/temporary-migrations/pm-id-split/`] When a name refusal's exit is `migrate-ids` and it reports `MIGRATE_IDS=residue`:
 
-- Show the user the `RESIDUE_ITEM=` list with what each loses.
-- Ask with AskUserQuestion (`metadata.source=pm-state.migrate-ids-exclude`) whether to exclude them.
-- Only on the user's explicit approval, rerun `node "$AGENTS_MAIN_ROOT/bin/pm-state" migrate-ids --approve-residue <RESIDUE_DIGEST>`.
-- Never exclude a residue of kind pm-state: the user fixes or removes that PM state first.
+- Run the driver with `--at residue --session <session-id> --input <file with that output>`.
+- Its question goes through AskUserQuestion (`metadata.source=pm-state.migrate-ids-exclude`).

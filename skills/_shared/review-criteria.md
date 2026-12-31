@@ -37,6 +37,7 @@ An item an LLM added, every reviewer concern included, meets at least one:
 - Condition 1 covers a specific check required by these criteria, the reviewer instructions, or a written repository rule on size, placement or structure.
 - For such a check, name the upstream decision, canonical source or rule it guards as what breaks.
 - Condition 1 covers a prompt file (`Applies to` in the PROMPT CRITERIA block) that violates those criteria, or whose edit loses a needed directive.
+- Check an artifact that changes what a skill does against PROMPT CRITERIA 1.3.
 - For data loss (silently losing the user's edits included) or a secret leak, also report a path with exactly one point the repository cannot verify; name that point.
 - Fix such a path in this PR or drop it; never file it.
 - Only at issue filing and work start, exempt items the user directed or steered from a hypothesis, and the purpose of an issue the user named for work; quote the user's statement.

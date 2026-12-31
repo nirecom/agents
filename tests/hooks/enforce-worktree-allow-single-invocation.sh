@@ -267,24 +267,26 @@ case_end
 
 # ── S2-1b inventory: every documented NAME=… bash -c prefix is allow-listed ──
 # The ReadOnlyConfigCheck allow-list is CONV_LANG only (#1421). Any other prefix a
-# skill, agent, hook, or rule documents in front of `bash -c` (or of a confirm-off
-# probe) would turn from allow to block, so it has to be added to the list first.
+# skill, agent, hook, rule, or procedure-steps CLI (#3331) puts in front of `bash -c`
+# would turn from allow to block, so it has to be added to the list first.
+# The repo may hold no such prefix; the planted tree proves that the scan can find one.
 case_begin "config-check-prefix-inventory" "hooks/enforce-worktree/main-worktree-allows/standard.js"
-ALLOWED_PREFIX_NAMES=" CONV_LANG "
+INV_DIRS=(skills agents hooks rules bin/lib/procedure-steps)
 # A value may be quoted ("a b" / 'x'), so the value part is any non-space run.
 INV_RE='(^|[^A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+bash[[:space:]]+-[A-Za-z]*c([^A-Za-z]|$)'
-inv_names="$(cd "$SCRIPT_CHECKOUT_ROOT" && grep -rhoE "$INV_RE" skills agents hooks rules 2>/dev/null | sed -E 's/^[^A-Za-z_]//; s/=.*//' | sort -u)"
-inv_bad=""
-for n in $inv_names; do
-    case "$ALLOWED_PREFIX_NAMES" in *" $n "*) ;; *) inv_bad="$inv_bad $n" ;; esac
+# inv_names <root>: the prefix names found; a missing directory leaves grep's error text, which no allow-list accepts.
+inv_names() { (cd "$1" && grep -rhoE "$INV_RE" "${INV_DIRS[@]}") 2>&1 | sed -E 's/^[^A-Za-z_]//; s/=.*//' | LC_ALL=C sort -u | tr '\n' ' '; }
+# inv_rejected <names>: the names the real predicate rejects in front of the probe.
+INV_JS='const [root, probe, names] = process.argv.slice(1), { isAllowedReadOnlyConfigCheck: ok } = require(root + "/hooks/enforce-worktree/main-worktree-allows/standard.js"); process.stdout.write("rejected: " + names.split(" ").filter((n) => n && ok(n + "=ja " + probe) !== true).join(" "))'
+inv_rejected() { run_with_timeout 30 node -e "$INV_JS" "$ROOT_NODE" "$PROBE" "$1" 2>&1; }
+expect_eq "S2-1b every NAME=… bash -c prefix in the repo is allowed by the predicate" "$(inv_rejected "$(inv_names "$SCRIPT_CHECKOUT_ROOT")")" "rejected: "
+for d in "${INV_DIRS[@]}"; do
+    mkdir -p "$TMPDIR_BASE/plant/$d"; printf 'Run `IN_%s="v" bash -c x`.\n' "${d//[^a-z]/_}" > "$TMPDIR_BASE/plant/$d/p.md"
 done
-expect_eq "S2-1b every NAME=… bash -c prefix under skills/agents/hooks/rules is allow-listed" "${inv_bad# }" ""
-probe_count="$(cd "$SCRIPT_CHECKOUT_ROOT" && grep -rlF "bash \"$AMR_REF/bin/confirm-off\"" skills 2>/dev/null | wc -l | tr -d ' ')"
-if [ "${probe_count:-0}" -ge 1 ]; then
-    pass "S2-1b anti-vacuity: confirm-off probes are present in skills/ ($probe_count files)"
-else
-    fail "S2-1b anti-vacuity" "no confirm-off probe found under skills/ — the inventory grep is looking at nothing"
-fi
+printf 'CONV_LANG=ja bash -c x\n' > "$TMPDIR_BASE/plant/skills/allowed.md"
+planted="$(inv_names "$TMPDIR_BASE/plant")"
+expect_eq "S2-1b anti-vacuity: the scan finds the prefix planted in each directory" "$planted" "CONV_LANG IN_agents IN_bin_lib_procedure_steps IN_hooks IN_rules IN_skills "
+expect_eq "S2-1b anti-vacuity: the predicate allows CONV_LANG and rejects each other planted prefix" "$(inv_rejected "$planted")" "rejected: IN_agents IN_bin_lib_procedure_steps IN_hooks IN_rules IN_skills"
 case_end
 
 # ── supervisor-bin path identity: case is folded only on case-insensitive filesystems ──

@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Tests: .env.example, install.ps1, install.sh, install/win/codegraph.ps1, install/linux/codegraph.sh, install/codegraph-mcp.js, bin/codegraph-lifecycle.js, bin/codegraph-lifecycle/index-health.js, hooks/lib/codegraph-boundary.js, hooks/codegraph-context-inject.js, skills/worktree-start/SKILL.md, skills/worktree-end/scripts/cleanup-cascade.md, settings.json
+# Tests: .env.example, install.ps1, install.sh, install/win/codegraph.ps1, install/linux/codegraph.sh, install/codegraph-mcp.js, bin/codegraph-lifecycle.js, bin/codegraph-lifecycle/index-health.js, hooks/lib/codegraph-boundary.js, hooks/codegraph-context-inject.js, settings.json
 # Tags: codegraph, wiring, static, table-driven, TL2, pwsh-not-required, scope:common
 # W1 — presence table. Every row is "this repo-relative file contains this exact
 # text". A missing implementation file fails the row rather than skipping it: the
@@ -45,11 +45,8 @@ W1-14 | bin/codegraph-lifecycle/index-health.js | project_metadata
 W1-15 | bin/codegraph-lifecycle/index-health.js | schema_versions
 W1-16 | bin/codegraph-lifecycle/index-health.js | index_state
 W1-17 | bin/codegraph-lifecycle/index-health.js | nodes
-# worktree lifecycle call sites (ST-12 / ST-13)
-W1-18 | skills/worktree-start/SKILL.md       | WS-7a
-W1-19 | skills/worktree-start/SKILL.md       | codegraph-lifecycle.js
-W1-20 | skills/worktree-end/scripts/cleanup-cascade.md | ## WE-10c
-W1-21 | skills/worktree-end/scripts/cleanup-cascade.md | codegraph-lifecycle.js
+# the worktree start and teardown calls are printed by the drivers (tests/skills/
+# feature-3331-worktree-start-driver.js, feature-3331-drivers-release-worktree-end.js)
 # the one tool the agents deliberately expose is pre-approved (ST-10)
 W1-22 | settings.json                        | mcp__codegraph__codegraph_explore
 # runInit's re-sync note must stay bound to a real daemon replacement (S4-1/S4-4)

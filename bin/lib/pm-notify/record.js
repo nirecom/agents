@@ -66,4 +66,4 @@ function record(argv) {
   return [`ID=${recordFor(sid, o.point, C.refOf(o.issue))}`];
 }
 
-module.exports = { record, recordFor, recordSessionIssues, keep, keepFor };
+module.exports = { record, recordFor, recordSessionIssues, sessionIssues, keep, keepFor };

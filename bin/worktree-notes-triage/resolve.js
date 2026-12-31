@@ -214,7 +214,7 @@ function decide(opts) {
     const notesPath = probe();
     if (notesPath !== null && notesPath !== undefined) {
       // notesPath is later interpolated into a shell command by the caller
-      // (skills/_shared/notes-promotion.md NP-5/NP-8) — screen it here once,
+      // (bin/procedure-steps notes-promotion) — screen it here once,
       // covering all five resolution branches, rather than at each callsite.
       if (hasShellMetachar(notesPath)) {
         return { action: "skip", skipReason: "notes-path-unsafe" };

@@ -13,10 +13,6 @@ DET_ERE='subagent_type|mode: *"default"|Agent tool|Task tool|(launch|dispatch|in
 # Row: file|line-ere|disposition   (the ere is matched against the hit line's text)
 DET_ROWS=(
   'skills/deep-research/SKILL.md|subagent_type: "web-researcher"|inv:13'
-  'skills/issue-create/SKILL.md|^2b\. Invoke the .issue-create-survey-worker.|inv:12'
-  'skills/make-detail-plan/SKILL.md|Delegate to \*\*planner\*\*|inv:4'
-  'skills/make-outline-plan/SKILL.md|Delegate to \*\*outline-planner\*\*|inv:3a'
-  'skills/make-outline-plan/SKILL.md|^MOP-C1\. |inv:3b'
   'skills/resume-session/SKILL.md|launch a subagent per .skills/resume-session/scripts/summarize-transcript-tail\.md|inv:15'
   'skills/review-plan-codex/SKILL.md|launching reviewer subagent|inv:8'
   'skills/review-plan-security/SKILL.md|launch .plan-security-reviewer. subagent|inv:9'

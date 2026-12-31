@@ -38,4 +38,14 @@ function jevMark(kpi) {
   return kpi.jev_part === "unmeasured" && typeof kpi.value === "number" && Number.isFinite(kpi.value) ? " jev=unmeasured" : "";
 }
 
-module.exports = { RANK, shownLine, kindText, formatNumber, jevMark };
+const text = (v) => (v === null || v === undefined ? "n/a" : String(v));
+// measuredAt(kpi) -> the full ledger time, so it can be passed on as it is (`growth --measured-at`); "n/a" without one.
+const measuredAt = (kpi) => (typeof kpi.measured_at === "string" ? kpi.measured_at : "n/a");
+
+// omittedItem(kpi) -> `<id> <WARN|HARD> owner=<PM id> at=<measured_at>`: what a broken KPI leaves in the `omitted:`
+// line (#3331) when its own line is dropped; a promoted WARN is HARD, as on its own line.
+function omittedItem(kpi) {
+  return `${kpi.kpi_id} ${shownLine(kpi).kind === "warn" ? "WARN" : "HARD"} owner=${text(kpi.owner_pm)} at=${measuredAt(kpi)}`;
+}
+
+module.exports = { RANK, shownLine, kindText, formatNumber, jevMark, text, measuredAt, omittedItem };

@@ -15,6 +15,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const F = require("../../bin/feature-3228-qcd-kpi/fixture");
 const P = require("../../lib/pm-state-fixture");
+const OL = require("./omitted-line");
 
 const PROBE = path.join(__dirname, "render-probe.js");
 const STUB = path.join(__dirname, "sets-stub.js");
@@ -30,6 +31,14 @@ const fresh = "2026-12-05T02:00:00.000Z";
 const linesOf = (out) => String(out).split("\n");
 const row = (over) => F.ledgerRow(Object.assign({ owner_pm: "pm-ownerp3001", measured_at: fresh, baseline: 20 }, over));
 const empty = (over) => row(Object.assign({ status: "empty", value: null, reason: "no PR merged in the window", warn:NOT_JUDGED, hard: NOT_JUDGED }, over));
+// dropped(id, kind) -> the item a dropped row() leaves; omittedLast(lines) -> the items, by id, of the omitted line (#3331),
+// which must be the last line and name every dropped row.
+const dropped = (id, kind) => ({ id, kind, owner: "pm-ownerp3001", at: fresh });
+function omittedLast(lines) {
+  const o = OL.omittedOf(lines[lines.length - 1]);
+  assert.ok(o && o.more === 0, `no whole omitted line at the end: ${lines.join("\n")}`);
+  return o.items.sort(OL.byId);
+}
 
 // cases({TMP, CFG, NOW, stateWith}) -> one function per case; block(rows, opts, env) runs renderQcdKpiBlock(NOW, opts)
 // in a child (opts undefined -> no opts argument); env QCD_TEST_SETS_MODE breaks the KPI set dir via sets-stub.js.
@@ -78,7 +87,7 @@ module.exports = function cases({ TMP, CFG, NOW, stateWith }) {
       const out = block([ORC_1208]);
       const q4 = linesOf(out).filter((l) => /^Q-ORC /.test(l));
       assert.strictEqual(q4.length, 1, out);
-      assert.match(q4[0], /^Q-ORC WARN value=21 count baseline=20 line=ratio owner=pm-ownerp3001 measured=2026-12-05$/);
+      assert.match(q4[0], /^Q-ORC WARN value=21 count baseline=20 line=ratio owner=pm-ownerp3001 measured=2026-12-05T02:00:00\.000Z$/);
     });
     test("3228 p3-6: counterpart — a non-reference HARD with a broken WARN shows the HARD line only", () => {
       const out = block([row({ kpi_id: "D-TTR", unit: "h", value: 200, hard: broke(["abs"]), warn:broke(["ratio"]) })]);
@@ -98,7 +107,7 @@ module.exports = function cases({ TMP, CFG, NOW, stateWith }) {
       assert.ok(lines.some((l) => /^H1 HARD /.test(l)), lines.join("\n"));
       assert.ok(!lines.some((l) => /^R1 /.test(l)), `the reference HARD stayed: ${lines.join("\n")}`);
       assert.ok(!lines.some((l) => /^S1 /.test(l)), lines.join("\n"));
-      assert.strictEqual(lines[lines.length - 1], "(2 more broken lines dropped)");
+      assert.deepStrictEqual(omittedLast(lines), [dropped("R1", "HARD"), dropped("S1", "WARN")]);
     });
     test("3228 p3-6: over maxBytes the reference HARD drops before a WARN, the WARN before a non-reference HARD", () => {
       const rows = [
@@ -109,11 +118,14 @@ module.exports = function cases({ TMP, CFG, NOW, stateWith }) {
       const full = linesOf(block(rows));
       const keep = full.filter((l) => !/^R1 /.test(l));
       assert.strictEqual(keep.length, 3, full.join("\n"));
-      const max = Buffer.byteLength([...keep, "(1 more broken lines dropped)"].join("\n"), "utf8");
+      const cut = [...keep, `omitted: R1 HARD owner=pm-ownerp3001 at=${fresh}`];
+      const max = Buffer.byteLength(cut.join("\n"), "utf8");
       const one = linesOf(block(rows, { maxBytes: max }));
-      assert.deepStrictEqual(one, [...keep, "(1 more broken lines dropped)"]);
+      assert.deepStrictEqual(one, cut);
       const two = linesOf(block(rows, { maxBytes: max - 1 }));
       assert.ok(two.some((l) => /^H1 HARD /.test(l)) && !two.some((l) => /^(S1|R1) /.test(l)), two.join("\n"));
+      assert.deepStrictEqual(omittedLast(two), [dropped("R1", "HARD"), dropped("S1", "WARN")]);
+      assert.ok(Buffer.byteLength(two.join("\n"), "utf8") <= max - 1, two.join("\n"));
     });
   }
 
@@ -152,9 +164,9 @@ module.exports = function cases({ TMP, CFG, NOW, stateWith }) {
       assert.deepStrictEqual(lines.slice(0, 2), [PML2_HEADER, LIST]);
       assert.ok(lines.some((l) => /^D-TTR HARD /.test(l)), lines.join("\n"));
     });
-    test("3228 p3-9: pml2 with a WARN line under maxBytes 0 keeps the list line and counts the dropped WARN", () => {
+    test("3228 p3-9: pml2 with a WARN line under maxBytes 0 keeps the list line and names the dropped WARN", () => {
       const lines = linesOf(block([row({ kpi_id: "S1", warn:broke(["ratio"]) })], { level: "pml2", maxBytes: 0, keepHard: true }));
-      assert.deepStrictEqual(lines, [PML2_HEADER, LIST, "(1 more broken lines dropped)"]);
+      assert.deepStrictEqual(lines, [PML2_HEADER, LIST, `omitted: S1 WARN owner=pm-ownerp3001 at=${fresh}`]);
     });
     test("3228 p3-9: counterpart — no level, pml1 and pm give byte-identical output with no list line", () => {
       for (const rows of [null, QUIET, BROKEN]) {

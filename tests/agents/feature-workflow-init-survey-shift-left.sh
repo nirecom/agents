@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: agents/survey-code.md, bin/workflow/lib/workflow-init/phases/write-context.js, skills/_shared/survey-artifact-valid.md, skills/clarify-intent/SKILL.md, skills/survey-code/SKILL.md, skills/survey-history/SKILL.md
+# Tests: agents/survey-code.md, bin/workflow/lib/workflow-init/phases/write-context.js, skills/_shared/survey-artifact-valid.md, skills/survey-code/SKILL.md, skills/survey-history/SKILL.md
 # Tags: workflow, init, routing, clarify-intent, planning, scope:common
 # Static document grep suite for "shift survey-code/survey-history left into
 # workflow-init" (Issue #327) — no process spawning, no network. The files under
@@ -9,7 +9,6 @@ set -uo pipefail
 REPO_ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 SC_SKILL="$REPO_ROOT/skills/survey-code/SKILL.md"
 SH_SKILL="$REPO_ROOT/skills/survey-history/SKILL.md"
-CI_SKILL="$REPO_ROOT/skills/clarify-intent/SKILL.md"
 SC_AGENT="$REPO_ROOT/agents/survey-code.md"
 WC_PHASE="$REPO_ROOT/bin/workflow/lib/workflow-init/phases/write-context.js"
 
@@ -75,19 +74,6 @@ assert_file_not_contains() {
     fi
 }
 
-assert_regex() {
-    local id="$1" desc="$2" file="$3" pattern="$4"
-    if [ ! -f "$file" ]; then
-        fail "${id}. ${desc} — file missing: $file"
-        return
-    fi
-    if run_with_timeout grep -qE -- "$pattern" "$file"; then
-        pass "${id}. ${desc}"
-    else
-        fail "${id}. ${desc} — regex not found: '${pattern}'"
-    fi
-}
-
 # ===========================================================================
 # Group A — context.md schema and the shared subagent dispatch procedure
 # ===========================================================================
@@ -121,32 +107,14 @@ fi
 echo "--- Group B: survey-code/SKILL.md ---"
 assert_file_contains "B1" "SC accepts context.md as fallback input"         "$SC_SKILL" "context.md"
 assert_file_contains "B2" "SC still treats intent.md as primary input"      "$SC_SKILL" "intent.md"
-assert_regex          "B3" "SC flags intent.md as preferred"                "$SC_SKILL" "intent\\.md.*preferred|preferred.*intent\\.md"
-# B4: any of three acceptable phrasings
-if [ ! -f "$SC_SKILL" ]; then
-    fail "B4. SC documents empty-claim fallback — file missing: $SC_SKILL"
-elif run_with_timeout grep -qF -- "empty claim list" "$SC_SKILL" \
-  || run_with_timeout grep -qF -- "empty claim" "$SC_SKILL" \
-  || run_with_timeout grep -qF -- "proceed with an empty claim" "$SC_SKILL"; then
-    pass "B4. SC documents empty-claim fallback"
-else
-    fail "B4. SC documents empty-claim fallback — none of {'empty claim list','empty claim','proceed with an empty claim'} found"
-fi
+# The input precedence, the empty claim list, the keyword-only mode and the history searches are
+# driver behavior: tests/skills/feature-3331-drivers-workflow-surveys.js.
 
 # ===========================================================================
-# Group C — survey-history/SKILL.md keyword-only mode + input precedence
+# Group C — survey-history/SKILL.md input precedence
 # ===========================================================================
 echo "--- Group C: survey-history/SKILL.md ---"
 assert_file_contains "C1" "SH accepts context.md as fallback input"         "$SH_SKILL" "context.md"
-assert_regex          "C2" "SH defines keyword-only mode"                   "$SH_SKILL" "[Kk]eyword-only"
-assert_file_contains "C5" "SH caps git log scope with --since="             "$SH_SKILL" "--since="
-assert_file_contains "C7" "SH mentions gh pr list"                          "$SH_SKILL" "gh pr list"
-
-# ===========================================================================
-# Group D — clarify-intent/SKILL.md skip sentinel
-# ===========================================================================
-echo "--- Group D: clarify-intent/SKILL.md ---"
-assert_file_contains "D2" "CI emits WORKFLOW_RESEARCH_NOT_NEEDED sentinel"  "$CI_SKILL" "WORKFLOW_RESEARCH_NOT_NEEDED"
 
 # ===========================================================================
 # Group E — agents/survey-code.md exists

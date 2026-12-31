@@ -1,19 +1,10 @@
 #!/usr/bin/env bash
-# issue-create-preflight.sh — independent label/project existence checks used by
-# issue-create Phase 0a (label auto-repair) and the /issue-create skill Phase 0b
-# (project AskUserQuestion). The two checks are independent — one's result never
-# affects the other.
-#
-# Usage:
-#   issue-create-preflight.sh --check-labels  [--label NAME] [--repo OWNER/REPO]
-#   issue-create-preflight.sh --check-project [--repo OWNER/REPO]
-#
-# --check-labels : rc=0 when the label exists, rc=1 when absent.
-#                  --label NAME selects which label is checked (default `type:task`);
-#                  the dispatcher uses `--label meta` before make-parent.
-#                  A gh HARD failure (network/auth) fails CLOSED with a distinct
-#                  rc (2) — never conflated with the rc=1 "absent" verdict.
-# --check-project: rc=0 when a Projects v2 board resolves, rc=1 when none.
+# issue-create-preflight.sh — two independent existence checks: labels for issue-create.sh (Phase 0a) and
+# the dispatcher (`--label meta` before make-parent), the board for issue-create-driver.js.
+# Usage: issue-create-preflight.sh --check-labels  [--label NAME] [--repo OWNER/REPO]   (default `type:task`)
+#        issue-create-preflight.sh --check-project [--repo OWNER/REPO]
+# --check-labels : rc=0 the label exists, rc=1 absent, rc=2 gh hard failure (network/auth; fails closed).
+# --check-project: rc=0 a Projects v2 board resolves, rc=1 none.
 set -uo pipefail
 
 MODE=""

@@ -9,19 +9,9 @@
 
 # --- consumer stage wiring -----------------------------------------------------
 d2099_stage_wiring() {
-    local mdp="$SCRIPT_CHECKOUT_ROOT/skills/make-detail-plan/SKILL.md"
     local wcd="$SCRIPT_CHECKOUT_ROOT/skills/write-code/SKILL.md"
-
-    assert_eq "CS-1 MDP-3 reads with --stage detail" "yes" \
-        "$(d2099_has_re "$mdp" 'read-complexity-evaluation.*--stage detail')"
-    assert_eq "CS-3 make-detail-plan never names another stage" "no" \
-        "$(d2099_has_re "$mdp" '--stage (write_tests|write_code)')"
-
     assert_eq "CS-10 write-code never names another stage" "no" \
         "$(d2099_has_re "$wcd" '--stage (detail|write_tests)')"
-
-    assert_eq "CS-11 make-detail-plan parses the signal list its own reader emits" "yes" \
-        "$(d2099_has "$mdp" "signals=")"
 }
 
 # CS-12..14: no consumer may restate a threshold — the routing table owns them.
@@ -39,27 +29,6 @@ d2099_no_thresholds() {
     done
 }
 
-# CS-22: mutation probe for the stored read. Original yes plus both
-# mutants (token dropped / foreign stage) no, in ONE assertion, so a pattern
-# that matches nothing cannot pass vacuously.
-d2099_stage_pattern_teeth() {
-    local mdp="$SCRIPT_CHECKOUT_ROOT/skills/make-detail-plan/SKILL.md"
-    local n=22 row file anchor foreign pattern dropped swapped rest
-    # <file>|<stage-carrying token>|<foreign-stage token>|<pattern>
-    for row in "$mdp|--stage detail|--stage write_code|read-complexity-evaluation.*--stage detail"; do
-        file="${row%%|*}"; rest="${row#*|}"
-        anchor="${rest%%|*}"; rest="${rest#*|}"
-        foreign="${rest%%|*}"; pattern="${rest#*|}"
-        dropped="$TMPDIR_BASE/mut-drop-$n.md"; swapped="$TMPDIR_BASE/mut-swap-$n.md"
-        sed "s/$anchor//g" "$file" > "$dropped" 2>/dev/null
-        sed "s/$anchor/$foreign/g" "$file" > "$swapped" 2>/dev/null
-        assert_eq "CS-$n $(basename "$(dirname "$file")") pattern matches the original and BOTH stage mutants break it" \
-            "original=yes dropped=no swapped=no" \
-            "original=$(d2099_has_re "$file" "$pattern") dropped=$(d2099_has_re "$dropped" "$pattern") swapped=$(d2099_has_re "$swapped" "$pattern")"
-        n=$((n + 1))
-    done
-}
-
 # CS-24: the shared-procedure reference matcher (skill-section-helpers.sh, used by
 # the stage-5 call-site suite) has teeth (synthetic lines, green today).
 d2099_jj_ref_teeth() {
@@ -69,7 +38,7 @@ d2099_jj_ref_teeth() {
         "match=$(d2099_jj_ref_state "$ok" complexity-judge write-tests) stage=$(d2099_jj_ref_state "$ok" complexity-judge write-code) point=$(d2099_jj_ref_state "$ok" outline-skip write-tests) doc=$(d2099_jj_ref_state "${ok/jev-two-stage-judge/other}" complexity-judge write-tests)"
 }
 
-case_begin "consumer-stage-wiring" "skills/make-detail-plan/SKILL.md"
+case_begin "consumer-stage-wiring" "skills/write-code/SKILL.md"
 d2099_stage_wiring
 case_end
 
@@ -77,7 +46,6 @@ case_begin "consumer-no-thresholds" "skills/write-code/SKILL.md"
 d2099_no_thresholds
 case_end
 
-case_begin "consumer-stage-pattern-teeth" "skills/make-detail-plan/SKILL.md"
-d2099_stage_pattern_teeth
+case_begin "consumer-reference-matcher-teeth" "skills/write-code/SKILL.md"
 d2099_jj_ref_teeth
 case_end

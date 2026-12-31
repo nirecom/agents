@@ -89,26 +89,3 @@ assert_count_re() {
         fail "$name: $rel holds $got line(s) matching /$re/, want $want" "$why"
     fi
 }
-
-# assert_before <name> <rel> <early> <late> <why> — line-order assertion. Both
-# anchors must be found: a missing anchor means the step numbering moved and the
-# order claim can no longer be evaluated, which is a failure, not a pass.
-assert_before() {
-    local name="$1" rel="$2" early="$3" late="$4" why="$5" abs="$SCRIPT_CHECKOUT_ROOT/$2"
-    if [ ! -f "$abs" ]; then
-        fail "$name: $rel is absent" "$why"
-        return
-    fi
-    local e_line l_line
-    e_line="$(first_line_of "$abs" "$early")"
-    l_line="$(first_line_of "$abs" "$late")"
-    if [ -z "$e_line" ]; then
-        fail "$name: $rel has no '$early'" "$why"
-    elif [ -z "$l_line" ]; then
-        fail "$name: $rel has no '$late' to order '$early' against" "the anchor step vanished; re-check the step numbering"
-    elif [ "$e_line" -lt "$l_line" ]; then
-        pass "$name: '$early' (L$e_line) precedes '$late' (L$l_line) in $rel"
-    else
-        fail "$name: '$early' is at L$e_line, not before '$late' at L$l_line in $rel" "$why"
-    fi
-}

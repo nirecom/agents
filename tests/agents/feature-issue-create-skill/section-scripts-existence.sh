@@ -33,24 +33,6 @@ case_ic_1467() {
         fail "IC-1467-4: run-phase5-record.sh not executable — RED until implementation"
     fi
 
-    # IC-1467-5: SKILL.md delegates Phase 4 bulk-sub-of to run-bulk-dispatch.sh
-    if [[ ! -f "$SKILL_MD" ]]; then
-        fail "IC-1467-5: SKILL.md missing"
-    elif grep -q "run-bulk-dispatch.sh" "$SKILL_MD"; then
-        pass "IC-1467-5: SKILL.md delegates Phase 4 bulk-sub-of to run-bulk-dispatch.sh"
-    else
-        fail "IC-1467-5: SKILL.md does not reference run-bulk-dispatch.sh — RED until implementation"
-    fi
-
-    # IC-1467-6: SKILL.md delegates Phase 5 record loop to run-phase5-record.sh
-    if [[ ! -f "$SKILL_MD" ]]; then
-        fail "IC-1467-6: SKILL.md missing"
-    elif grep -q "run-phase5-record.sh" "$SKILL_MD"; then
-        pass "IC-1467-6: SKILL.md delegates Phase 5 record loop to run-phase5-record.sh"
-    else
-        fail "IC-1467-6: SKILL.md does not reference run-phase5-record.sh — RED until implementation"
-    fi
-
     # IC-1467-7: run-phase5-record.sh contains worktree-notes-append.js reference
     if [[ ! -f "$PHASE5_SCRIPT" ]]; then
         fail "IC-1467-7: run-phase5-record.sh missing — RED until implementation"
@@ -98,7 +80,8 @@ case_ic_1467() {
 }
 run_case_sync case_ic_1467
 
-# IC-3013-1 through IC-3013-5 (#3013): the manifest path contract is stated in the script header and SKILL.md.
+# IC-3013-1, 4, 5 (#3013): the manifest path contract of both scripts. The driver names, passes and removes the
+# manifest (#3331): tests/skills/feature-3331-issue-create-driver/dispatch-to-record.js.
 case_ic_3013() {
     local lines
 
@@ -107,45 +90,6 @@ case_ic_3013() {
         pass "IC-3013-1: run-bulk-dispatch.sh header Usage states manifest_path"
     else
         fail "IC-3013-1: run-bulk-dispatch.sh header Usage does not state manifest_path"
-    fi
-
-    # IC-3013-2: SKILL.md defines the -bulk-dispatch- manifest path
-    if [[ -f "$SKILL_MD" ]] && grep -q -- '-bulk-dispatch-' "$SKILL_MD"; then
-        pass "IC-3013-2: SKILL.md states the -bulk-dispatch- manifest path"
-    else
-        fail "IC-3013-2: SKILL.md does not state the -bulk-dispatch- manifest path"
-    fi
-
-    # IC-3013-3: SKILL.md passes --remove-manifest to Phase 5 and leaves no bare "<MANIFEST>"
-    if [[ -f "$SKILL_MD" ]] && grep -q -- '--remove-manifest' "$SKILL_MD" && ! grep -qF '"<MANIFEST>"' "$SKILL_MD"; then
-        pass "IC-3013-3: SKILL.md states --remove-manifest and no bare \"<MANIFEST>\" remains"
-    else
-        fail "IC-3013-3: SKILL.md lacks --remove-manifest or still carries a bare \"<MANIFEST>\""
-    fi
-
-    # IC-3013-6 (C1): the deletion policy lives on the procedure side: --remove-manifest is attached only when the
-    # dispatch exits 0, and a non-zero exit / partial failure keeps the manifest for retry.
-    local rm_ctx keep_line
-    rm_ctx="$(grep -iE -B1 -A1 -- '--remove-manifest' "$SKILL_MD" 2>/dev/null)" || true
-    keep_line="$(grep -iE 'manifest' "$SKILL_MD" 2>/dev/null | grep -iE 'non-zero|nonzero|partial|fail' | grep -iE 'retry|kept|keep|remain|not (delete|remove)|left')" || true
-    if [[ -n "$rm_ctx" ]] && printf '%s\n' "$rm_ctx" | grep -qiE 'exits? (code )?0|exit (code )?0|zero exit|exited 0' \
-       && [[ -n "$keep_line" ]]; then
-        pass "IC-3013-6: SKILL.md attaches --remove-manifest only on exit 0 and keeps the manifest on non-zero/partial failure"
-    else
-        fail "IC-3013-6: SKILL.md does not tie --remove-manifest to exit 0 / does not keep the manifest on partial failure (ctx='${rm_ctx:-none}' keep='${keep_line:-none}')"
-    fi
-
-    # IC-3013-7 (C2): Phase 4 (arg 1 of run-bulk-dispatch.sh) and Phase 5 (arg 4 of run-phase5-record.sh) take the
-    # identical manifest-path argument, otherwise Phase 5 reads a different file than Phase 4 wrote.
-    local p4_line p5_line p4_arg="" p5_arg=""
-    p4_line="$(grep -F 'run-bulk-dispatch.sh' "$SKILL_MD" 2>/dev/null | head -n 1)" || true
-    p5_line="$(grep -F 'run-phase5-record.sh' "$SKILL_MD" 2>/dev/null | head -n 1)" || true
-    if [[ "$p4_line" =~ run-bulk-dispatch\.sh\"[[:space:]]+(\"[^\"]*\"|[^[:space:]]+) ]]; then p4_arg="${BASH_REMATCH[1]}"; fi
-    if [[ "$p5_line" =~ run-phase5-record\.sh\"[[:space:]]+(\"[^\"]*\"|[^[:space:]]+)[[:space:]]+(\"[^\"]*\"|[^[:space:]]+)[[:space:]]+(\"[^\"]*\"|[^[:space:]]+)[[:space:]]+(\"[^\"]*\"|[^[:space:]]+) ]]; then p5_arg="${BASH_REMATCH[4]}"; fi
-    if [[ -n "$p4_arg" && "$p4_arg" != '""' && "$p4_arg" == "$p5_arg" && "$p4_arg" != *PLANS_DIR\" ]]; then
-        pass "IC-3013-7: Phase 4 and Phase 5 calls pass the same manifest path argument ($p4_arg)"
-    else
-        fail "IC-3013-7: Phase 4 arg1='${p4_arg:-none}' differs from Phase 5 arg4='${p5_arg:-none}' (or is a bare plans dir)"
     fi
 
     # IC-3013-4: SKILL.md stays within the prompt HARD limit (200 lines)

@@ -106,8 +106,7 @@ function pml2Bullets() {
   return (j < 0 ? rest : rest.slice(0, j)).split(/\r?\n/).filter((l) => /^\s*- /.test(l)).map((l) => l.replace(/^\s*- /, "").trim());
 }
 
-// #3056 p3: the hook shows the recorded PML2 repos and delivers the unread notices; the delta keeps only model-run duties.
-test("I5 the injected PML2 delta is per repo: it names the repo duty, says the hook has shown the recorded repos and delivered the unread notices, and marks the rest model-run", () => {
+test("I5 every bullet of the real md's PML2 delta is injected, and the delta is per repo", () => {
   const r = CALLERS["bin/pm-instructions"](SID.two);
   assert.strictEqual(r.code, 0, brief(r));
   const bullets = pml2Bullets();
@@ -116,9 +115,6 @@ test("I5 the injected PML2 delta is per repo: it names the repo duty, says the h
   const body = bullets.join("\n");
   assert.ok(bullets.some((b) => /\bPML2\b/.test(b) && /\brepos?\b/i.test(b)), `no per-repo duty: ${body}`);
   assert.ok(!body.includes("bin/pm-state pml2 --repo"), `the recorded-repo lookup is still a model step: ${body}`);
-  assert.ok(bullets.some((b) => /\bhook\b/i.test(b) && /\bshown\b/i.test(b) && /\brecorded PML2 repos\b/.test(b)), `no hook-shown recorded repos line: ${body}`);
-  assert.ok(bullets.some((b) => /\bhook\b/i.test(b) && /\bdelivered\b/i.test(b) && /\bunread\b/i.test(b) && /\bnotices?\b/i.test(b)), `no hook-delivered notices line: ${body}`);
-  assert.ok(/\bmodel-run\b/.test(body), `the remaining duties are not marked model-run: ${body}`);
   assert.ok(!/\bthe one PML2\b/.test(body) && !/\ball PMs on this host\b/.test(body), `the host-wide wording remains: ${body}`);
 });
 

@@ -1735,7 +1735,6 @@ tests/skills/feature-worktree-start-non-interactive/self-exclusion-origin.sh	G-f
 tests/skills/feature-worktree-start-non-interactive/self-exclusion-origin.sh	G-unguarded-git-C	9
 tests/skills/feature-worktree-start-non-interactive/session-and-idempotency.sh	G-fragment-no-entry-check	1
 tests/skills/feature-worktree-start-non-interactive/session-and-idempotency.sh	G-unguarded-git-C	9
-tests/skills/feature-worktree-start-non-interactive/skill-static.sh	G-fragment-no-entry-check	1
 tests/skills/feature-worktree-start-non-interactive/slugify-table.sh	G-fragment-no-entry-check	1
 tests/skills/feature-worktree-start-non-interactive/slugify-table.sh	G-unguarded-git-C	2
 tests/skills/fix-1361-review-loop-terminal-guard.sh	G-unguarded-git-C	9

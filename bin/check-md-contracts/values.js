@@ -164,13 +164,12 @@ function planHeadings(tree) {
 }
 
 function alertEligiblePhase(tree) {
-  const file = "skills/session-close/SKILL.md";
   const phases = tree.module("hooks/lib/supervisor-state-schema.js").ALERT_ELIGIBLE_PHASE_VALUES.filter(Boolean);
-  const out = [];
-  for (const m of tree.need(file).matchAll(/--set-alert-eligible-phase (\S+)/g)) {
-    if (!phases.includes(m[1])) out.push({ file, message: `--set-alert-eligible-phase ${m[1]} is not in ALERT_ELIGIBLE_PHASE_VALUES` });
-  }
-  return out;
+  return ["skills/session-close/scripts/session-close-driver.js", "skills/worktree-end/scripts/worktree-end-driver.js"].flatMap((file) => {
+    const set = md.captured(tree.need(file), /"--set-alert-eligible-phase"[:,] "(\w+)"/g);
+    if (set.length === 0) return [{ file, message: "sets no --set-alert-eligible-phase" }];
+    return set.filter((p) => !phases.includes(p)).map((p) => ({ file, message: `--set-alert-eligible-phase ${p} is not in ALERT_ELIGIBLE_PHASE_VALUES` }));
+  });
 }
 
 module.exports = {

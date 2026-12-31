@@ -1,19 +1,17 @@
 #!/bin/bash
 # tests/hooks/feature-2460-jev-call-sites-static/consumer-call-sites.sh
-# Tests: skills/make-detail-plan/SKILL.md, skills/write-code/SKILL.md, skills/_shared/complexity-and-outline-skip.md
+# Tests:skills/write-code/SKILL.md, skills/_shared/complexity-and-outline-skip.md
 # Tags: complexity, prompt-static, consumers, producers, jev, shared-procedure, call-sites, stage-5, scope:issue-specific
 # Sourced by ../feature-2460-jev-call-sites-static.sh — helpers come from there.
 # Moved from feature-2099-complexity-stage-routing/consumers-static.sh with their
 # CS ids kept: these pin the stage-5 end state, which the stage-1 suite must not.
 
-# CS-2/8/9: each consumer's NONE branch is a 1-line shared-procedure reference
-# naming its own point/stage; WCD-3 judges every time.
+# CS-8/9: WCD-3 is a 1-line shared-procedure reference naming its own point/stage
+# and judges every time. make-detail-plan's reference is printed by its driver
+# (tests/skills/feature-3331-make-detail-plan-driver.js).
 d2460cs_consumer_wiring() {
-    local mdp="$SCRIPT_CHECKOUT_ROOT/skills/make-detail-plan/SKILL.md"
     local wcd="$SCRIPT_CHECKOUT_ROOT/skills/write-code/SKILL.md"
 
-    assert_eq "CS-2 MDP-3's NONE branch is the shared procedure (point=complexity-judge, stage=detail)" "yes" \
-        "$(d2099_jj_ref_state "$(d2099_skill_section "$mdp" MDP-3)" complexity-judge detail)"
     # WCD-3 judges every time (S1b/S4 come only from the WCD-2 list), so no
     # stored write_code level or model is consumed anywhere in the skill.
     assert_eq "CS-8 write-code no longer consumes a stored write_code level or model" "no no" \
@@ -43,7 +41,7 @@ d2460cs_skills_retired_refs() {
     assert_eq "CS-32 no SKILL.md, _shared doc or skill script calls normalize-judge-signals directly" "none" "${hits:-none}"
 }
 
-case_begin "consumer-call-sites-reference-shared-judge" "skills/make-detail-plan/SKILL.md"
+case_begin "consumer-call-sites-reference-shared-judge" "skills/write-code/SKILL.md"
 d2460cs_consumer_wiring
 case_end
 

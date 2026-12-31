@@ -23,7 +23,7 @@ const CONTRACT = Object.freeze([
 ]);
 
 // session-start is a bundle per recipient; a PML2 PM is both the pm and the pml2 recipient (#3056).
-// The two review timings leave the workflow bundle (#3144): `## Review request` RR-1 fetches each at its checkpoint.
+// The two review timings leave the workflow bundle (#3144): `## Review request` fetches each at its checkpoint.
 const BUNDLES = Object.freeze({
   pm: ["session-start"],
   pml2: ["session-start"],

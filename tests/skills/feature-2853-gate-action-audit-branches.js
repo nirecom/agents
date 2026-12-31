@@ -1,9 +1,9 @@
 "use strict";
 // tests/skills/feature-2853-gate-action-audit-branches.js
-// Tests: skills/make-outline-plan/SKILL.md, skills/make-detail-plan/SKILL.md, bin/workflow/lib/next-step/gate-mode.js
+// Tests: bin/workflow/lib/next-step/gate-mode.js
 // Tags: scope:issue-specific, TL1, pre-confirm-audit, next-step-gate, confirm-gate, test-lang-exception:text-only, issue-3183
-// #2853: the plan-stage gate gains audit-wait / audit-block; gate-mode.js and the two planner skills
-// name them. CPA-3 and the glossary are matched to gate-mode.js by bin/check-md-contracts (gate-actions).
+// #2853: the plan-stage gate gains audit-wait / audit-block; gate-mode.js names them, and the plan skills take
+// them in their drivers (feature-3331-drivers-workflow-outline-gate.js, feature-3331-make-detail-plan-driver-review.js). CPA-3 and the glossary are matched to gate-mode.js by bin/check-md-contracts (gate-actions).
 // TL3 gap: text-only; whether a live model takes these branches needs a real Claude Code session.
 
 const { caseBegin, caseEnd } = require("../lib/harness");
@@ -28,13 +28,6 @@ const checked = (fn) => () => {
 };
 after(() => console.log(failures === 0 ? "ALL PASS" : `${failures} FAILED`));
 
-// skillNamesBoth(rel): the skill file names both audit branches.
-function skillNamesBoth(rel) {
-  const text = read(rel);
-  check(`(a) ${rel} readable`, text.length > 0, rel);
-  for (const v of NEW) check(`(a) ${rel} mentions ${v}`, text.includes(v), "absent");
-}
-
 // The vocabulary gate-mode.js can print: the keys of its HINTS table.
 function gateVocabulary() {
   const m = /const HINTS = \{([\s\S]*?)\n\};/.exec(read("bin/workflow/lib/next-step/gate-mode.js"));
@@ -43,14 +36,6 @@ function gateVocabulary() {
   for (const k of m[1].matchAll(/^\s{2}(?:"([a-z-]+)"|([a-z]+)):/gm)) keys.push(k[1] || k[2]);
   return keys.sort();
 }
-
-caseBegin("(a) make-outline-plan names both audit branches", "skills/make-outline-plan/SKILL.md");
-test("(a) make-outline-plan names both audit branches", checked(() => skillNamesBoth("skills/make-outline-plan/SKILL.md")));
-caseEnd();
-
-caseBegin("(a) make-detail-plan names both audit branches", "skills/make-detail-plan/SKILL.md");
-test("(a) make-detail-plan names both audit branches", checked(() => skillNamesBoth("skills/make-detail-plan/SKILL.md")));
-caseEnd();
 
 caseBegin("(c) gate-mode.js vocabulary includes the audit values", "bin/workflow/lib/next-step/gate-mode.js");
 test("(c) gate-mode.js vocabulary includes the audit values", checked(() => {

@@ -18,19 +18,14 @@ Receive a JSON object with:
 
 ## Procedure
 
-1. Formulate 3-5 search queries covering the topic from multiple angles.
-2. Run WebSearch for each query and WebFetch its top 2 pages.
-   - Skip a URL whose fetch fails.
-3. Cross-validate the sources: agreement, contradiction, and credibility (primary source vs. blog).
-4. Compile a structured markdown report: key findings, source URLs, credibility notes, recommendations.
-5. Write the report with the Write tool directly under `artifact_dir` as `<timestamp>-web-researcher.md`; never create a subdirectory or put a session id in the name.
-   - Write failure → emit `status: failed`, `summary: "report write failed"`, `artifact_path: (none)` and stop.
-   - Zero sources returned results → emit `status: failed`, `summary: "no search results for topic"`, `artifact_path: (none)` and stop.
-   - Some (not all) queries failed → emit `status: partial`.
+1. Write the JSON object of your prompt to a file in the session scratchpad directory.
+2. Run `node "$AGENTS_MAIN_ROOT/bin/procedure-steps" web-researcher --at start --session $CLAUDE_CODE_SESSION_ID --input <that file>`.
+3. Follow each printed `NEXT_HINT` until it says the procedure ends.
+   - On `ACTION=blocked` or `ACTION=stop`, reply `status: failed` with its reason as the summary.
 
 ## Rules
 
-- Never modify project files; the only write is the report.
+- Never modify project files; write only the report and the scratchpad input files of the procedure.
 - Never emit a workflow sentinel.
 - Never call AskUserQuestion.
 - Never install packages.

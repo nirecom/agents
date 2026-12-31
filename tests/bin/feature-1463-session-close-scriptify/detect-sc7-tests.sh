@@ -152,13 +152,6 @@ space|a b
 empty|
 missing|@MISSING@
 EOF
-    local line
-    line="$(grep -F 'session-close-render-sc7.js' "$SKILL_MD" | head -1)"
-    if printf '%s' "$line" | grep -qF -- '--session' && ! printf '%s' "$line" | grep -qF '<CONTROL_DIR>/'; then
-        pass "T27: SKILL sc7 call passes --session and no control path"
-    else
-        fail "T27: SKILL sc7 call still passes a control path: $line"
-    fi
 }
 
 # ============ Run all ============

@@ -72,19 +72,12 @@ $D2099SF_ROWS
 EOF
 }
 
-D2099SF_SINKS='make-detail-plan|MDP-3|signals: *\[|signals
-write-tests|-|-|task_complexity_signals'
-# skill | section holding the sink | sink line regex | field label. make-detail-plan
-# emits the list as the selection reason inside the read step itself. write-tests
-# has no section/regex: only its read command's output is resolved (CSF-8..10).
-
-d2099sf_sink_lines() {
-    d2099_skill_section "$1" "$2" | grep -E -- "$3"
-}
+D2099SF_SINKS='make-detail-plan|signals
+write-tests|task_complexity_signals'
+# skill | field label. Only what each skill's own read answers is resolved (CSF-8..10).
 
 d2099sf_dispatched_signals() {
-    # The literal the sink would carry, resolved from the read step's OWN command
-    # — the same substitution CO-11..CO-14 perform for the `model:` slot.
+    # The literal the sink would carry, as the consumer's own driver prints it.
     local f="$1" sid="$2" label="$3" read
     read=$(d2099sf_read "$f" "$sid")
     case "$read" in
@@ -94,25 +87,13 @@ d2099sf_dispatched_signals() {
 }
 
 d2099sf_sink_cases() {
-    local sid name step re label f lines n
+    local sid name label f
     sid=$(new_session sfsink)
     run_with_timeout node "$BIN_RECORD" --session "$sid" --signals "$D2099SF_CSV" >/dev/null 2>&1
 
-    while IFS='|' read -r name step re label; do
+    while IFS='|' read -r name label; do
         [ -n "$name" ] || continue
         f=$(d2099_skill_file "$name")
-        if [ "$step" != "-" ]; then
-            lines=$(d2099sf_sink_lines "$f" "$step" "$re")
-            if [ -z "$lines" ]; then
-                fail "CSF-5 $name: the $step section forwards no signal list at all — nothing consumes the reader's signals= line, so it can be dropped unnoticed"
-                continue
-            fi
-            pass "CSF-5 $name: the $step section carries a [$label] sink for the reader's signal list"
-            # Every sink must be a SLOT: a literal signal id there is a hardcoded
-            # list that would survive any change to what the reader returns.
-            n=$(printf '%s\n' "$lines" | grep -cE 'S[0-9][a-z]?-[a-z]')
-            assert_eq "CSF-6 $name: no [$label] sink hardcodes a signal id instead of taking the reader's list" "0" "$n"
-        fi
         assert_eq "CSF-8 $name: the [$label] handoff resolves to the exact recorded list for a 3-signal record" \
             "$label: $D2099SF_CSV" "$(d2099sf_dispatched_signals "$f" "$sid" "$label")"
     done <<EOF
@@ -122,11 +103,10 @@ EOF
 
 # SKIPPED: reading `task_complexity_signals` out of the REAL subagent prompt at WT-7.
 # Because: the Agent tool's prompt exists only inside a live Claude Code session and
-#   reaches no argv, env, file or stdout a bash harness can observe — the same wall
-#   CO-11..CO-14 hit for `model:`.
-# Closest substitute: CSF-8, which resolves the documented sink from the read step's
-#   own command output. L3 gap: a skill that resolves the slot and then hands the
-#   subagent a different list. Only a TL3 transcript review closes it.
+#   reaches no argv, env, file or stdout a bash harness can observe.
+# Closest substitute: CSF-8, which reads the signals the driver prints for the launch.
+#   L3 gap: a session that is told the list and then hands the subagent a different
+#   one. Only a TL3 transcript review closes it.
 
 # CSF-9: mutation-proof twin of CSF-8 (mirrors CFF-10, CPR-ORTH): two DIFFERENT
 # records dispatched through the SAME skill must resolve to two DIFFERENT sink
@@ -140,7 +120,7 @@ d2099sf_sink_is_content_driven() {
     run_with_timeout node "$BIN_RECORD" --session "$sid_a" --signals "$csv_a" >/dev/null 2>&1
     run_with_timeout node "$BIN_RECORD" --session "$sid_b" --signals "$csv_b" >/dev/null 2>&1
 
-    while IFS='|' read -r name _ _ label; do
+    while IFS='|' read -r name label; do
         [ -n "$name" ] || continue
         f=$(d2099_skill_file "$name")
         got_a=$(d2099sf_dispatched_signals "$f" "$sid_a" "$label")
@@ -169,7 +149,7 @@ d2099sf_adversarial_content_is_inert() {
     sid=$(new_session sfadv)
     run_with_timeout node "$BIN_RECORD" --session "$sid" --signals "$D2099SF_ADVERSARIAL" >/dev/null 2>&1
 
-    while IFS='|' read -r name _ _ label; do
+    while IFS='|' read -r name label; do
         [ -n "$name" ] || continue
         f=$(d2099_skill_file "$name")
         # Spec (#2148): hooks/workflow-state/complexity-routing.js canonicalizeSignalsForPersistence

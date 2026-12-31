@@ -53,29 +53,13 @@ assert_all_quoted "P18: hostile metadata produced no document-level line" "$WORK
 assert_out_has "P18: the three bodies survive the hostile headers" '> harmless three'
 
 
-# --- SKILL.md Path B extraction (shared by P19) ---------------------------------
-SKILL_MD="$SCRIPT_CHECKOUT_ROOT/skills/workflow-init/SKILL.md"
-skill_b1_cmd() {  # the backtick span on the `- **B1.**` line naming the CLI
-    node -e '
-const fs = require("fs");
-let lines = [];
-try { lines = fs.readFileSync(process.argv[1], "utf8").split("\n"); } catch (e) { process.stdout.write(""); process.exit(0); }
-const line = lines.find((l) => l.indexOf("- **B1.**") !== -1) || "";
-const spans = line.match(/`[^`]+`/g) || [];
-process.stdout.write((spans.map((s) => s.slice(1, -1)).find((s) => s.indexOf("render-issue-comments") !== -1)) || "");
-' "$SKILL_MD"
-}
-# Substitute the placeholders with a SHELL-QUOTED literal. An agent pasting a raw path
-# into the double-quoted template would let a `$(...)` in the plans dir execute; the
-# harness must not reproduce that hazard while testing something else (see W10).
-shq() { node -e 'process.stdout.write("\x27" + String(process.argv[1]).split("\x27").join("\x27\\\x27\x27") + "\x27");' "$1"; }
-subst_b1() {  # <template> <ckpt-path> <issue-N>
-    local tpl="$1" q
-    q="$(shq "$2")"
-    tpl="${tpl//\"<CHECKPOINT>\"/$q}"
-    tpl="${tpl//<CHECKPOINT>/$q}"
-    tpl="${tpl//<N>/$3}"
-    printf '%s' "$tpl"
+# --- The Path B command the skill driver prints (P19) ----------------------------
+SKILL_DRIVER="$SCRIPT_CHECKOUT_ROOT/skills/workflow-init/scripts/workflow-init-driver.js"
+SKILL_ERR="$WORK/skill-driver.err"
+skill_b1_cmd() {  # <session-id> — feeds $DRIVER_OUT to the skill driver; prints its render-issue-comments command
+    printf '%s\n' "$DRIVER_OUT" > "$WORK/p19-init.txt"
+    AGENTS_MAIN_ROOT="$SCRIPT_CHECKOUT_ROOT" "$TIMEOUT_WRAP" 60 node "$SKILL_DRIVER" --at init --session "$1" --input "$WORK/p19-init.txt" 2>"$SKILL_ERR" \
+        | sed -n 's/^RUN_CONTINUE=\(.*render-issue-comments.*\)$/\1/p' | tr -d '\r'
 }
 B1_OUT=""; B1_ERR=""; B1_RC=0
 run_b1() {  # <command-string> — runs it with the REAL repo as AGENTS_MAIN_ROOT
@@ -87,15 +71,12 @@ run_b1() {  # <command-string> — runs it with the REAL repo as AGENTS_MAIN_ROO
 
 # --- P19 (the accepted tradeoff, end to end): ONE fetch feeds BOTH consumers -----
 # P2 proves the two consumers agree on the bytes; it cannot prove they share the
-# fetch. Here the driver runs, then the command SKILL.md gives the agent for Path B is
+# fetch. Here the driver runs, then the command the skill driver prints for Path B is
 # executed against that same checkpoint, and the call log must still show one
 # `issue view`. The closing move removes gh entirely: Path B has to keep working from
 # the cache alone, which is the only observation that rules out a second fetch.
-B1_TEMPLATE="$(skill_b1_cmd)"
 if [ ! -f "$DRIVER" ]; then
     fail "P19: driver missing — the single-fetch contract is not observable"
-elif [ -z "$B1_TEMPLATE" ]; then
-    fail "P19: SKILL.md Path B has no backtick-quoted render-issue-comments command to execute"
 else
     setup_case ric-p19
     mock_issue 4022 OPEN "type:task"
@@ -103,10 +84,11 @@ else
     set_wip 4022 same
     run_driver '#4022'
     assert_kv "P19: the driver session completes" ACTION done
-    P19_CKPT="$(get_kv CHECKPOINT)" || true
-    assert_count "P19: Path A fetched #4022 exactly once" 1 "$(count_gh_calls '^issue view 4022( |$)')"
-    P19_CMD="$(subst_b1 "$B1_TEMPLATE" "$P19_CKPT" 4022)"
-    run_b1 "$P19_CMD"
+    assert_eq "P19: Path A fetched #4022 exactly once" 1 "$(count_gh_calls '^issue view 4022( |$)')"
+    P19_CMD="$(skill_b1_cmd ric-p19)"
+    if [ -n "$P19_CMD" ]; then pass "P19: the skill driver prints the Path B render command"
+    else fail "P19: the skill driver printed no render-issue-comments command (PATH_DECISION=$(get_kv PATH_DECISION)): $(head -c 300 "$SKILL_ERR")"; fi
+    run_b1 "${P19_CMD:-false}"
     assert_eq "P19: the Path B command succeeds against the driver's own checkpoint" "0" "$B1_RC"
     case "$B1_OUT" in
         *'first remark'*) pass "P19: Path B rendered the cached comments" ;;

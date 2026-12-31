@@ -362,7 +362,7 @@ run_literal_matrix() {
 }
 
 run_literal_matrix <<'MATRIX'
-skills/make-outline-plan/scripts/mop-entry-driver.js|WORKFLOW_MARK_STEP_research_complete
+skills/make-outline-plan/scripts/make-outline-plan-driver/entry.js|WORKFLOW_MARK_STEP_research_complete
 MATRIX
 
 echo ""

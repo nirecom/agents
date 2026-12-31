@@ -1,15 +1,14 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: bin/workflow/lib/next-step/emit.js, bin/workflow/lib/next-step/quiet-exits.js, bin/workflow/lib/workflow-init/directive.js, bin/workflow/lib/directive-output.js, bin/workflow/next-step
-// Tags: TL2, unit, next-step, workflow-init, directive-output, golden, feature-3275, scope:issue-specific, pwsh-not-required
+// Tags: TL2, unit, next-step, workflow-init, directive-output, golden, feature-3275, feature-3331, scope:issue-specific, pwsh-not-required
 // #3275 commit 2: golden comparison of the directive output across the move onto the shared
 // directive-output layer, plus the layer's unit cases. golden.json (feature-3275-directive-golden/)
 // is what the pre-#3275 code printed; cases.js re-runs the same calls now.
-//   - workflow-init: byte-identical.
-//   - next-step: every line but NEXT_HINT byte-identical; NEXT_HINT becomes
-//     "<ACTION_MEANINGS[action]> <old hint>" (meaning alone when the old hint was empty).
+// Both are byte-identical, except next-step's NEXT_HINT: "<ACTION_MEANINGS[action]> <old hint>" (meaning alone when it was empty).
 // TL3 gap (what this test does NOT catch):
 // - whether a live model follows the meaning sentence in NEXT_HINT instead of the retired CLAUDE.md paragraph.
+// Closest-to-action mitigation: checked at WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh category: skill-orchestration.
 
 const { test, after } = require("node:test");
 const assert = require("node:assert");
@@ -154,7 +153,55 @@ test("formatLines writes KEY=value pairs in order", () => {
 });
 caseEnd();
 
-caseBegin("action-meanings", "bin/workflow/lib/directive-output.js");
+// #3331 (assumed API); both throw on \n or \r, like formatRunLine:
+//   formatSteps([text, ...]) -> "STEP=<n> <text>\n" per step, n from 1; "" for no step.
+//   formatRunContinueLine(cmd) -> "RUN_CONTINUE=<cmd>\n", a command whose failure does not stop the rest.
+function loadFn(name) {
+  const fn = load()[name];
+  assert.strictEqual(typeof fn, "function", `${name} is not exported`);
+  return fn;
+}
+const BREAKS = [["LF", "\n"], ["CR", "\r"], ["CRLF", "\r\n"]];
+
+caseBegin("steps", "bin/workflow/lib/directive-output.js");
+for (const [label, steps, want] of [
+  ["one step", ["Read the body."], "STEP=1 Read the body.\n"],
+  ["several steps in order", ["b first", "a second", "KEY=v third"], "STEP=1 b first\nSTEP=2 a second\nSTEP=3 KEY=v third\n"],
+  ["ten steps with plain numbers", Array.from({ length: 10 }, (_, i) => `s${i + 1}`), "STEP=1 s1\nSTEP=2 s2\nSTEP=3 s3\nSTEP=4 s4\nSTEP=5 s5\nSTEP=6 s6\nSTEP=7 s7\nSTEP=8 s8\nSTEP=9 s9\nSTEP=10 s10\n"],
+  ["no step as no line", [], ""],
+]) {
+  test(`formatSteps writes ${label}`, () => {
+    assert.strictEqual(loadFn("formatSteps")(steps), want);
+  });
+}
+for (const [label, br] of BREAKS) {
+  test(`formatSteps refuses a step with an embedded ${label}, whichever step holds it`, () => {
+    const formatSteps = loadFn("formatSteps");
+    assert.throws(() => formatSteps([`one${br}RUN=rm -rf x`, "two"]));
+    assert.throws(() => formatSteps(["one", `two${br}`]));
+  });
+}
+caseEnd();
+
+caseBegin("run-continue-line", "bin/workflow/lib/directive-output.js");
+test("formatRunContinueLine passes spaces, quotes and backslashes through unchanged", () => {
+  const cmd = "node \"C:\\my dir\\it's\\x.js\" --body-file 'a b'";
+  assert.strictEqual(loadFn("formatRunContinueLine")(cmd), `RUN_CONTINUE=${cmd}\n`);
+});
+for (const [label, br] of BREAKS) {
+  test(`formatRunContinueLine refuses a command with an embedded ${label}`, () => {
+    const formatRunContinueLine = loadFn("formatRunContinueLine");
+    assert.throws(() => formatRunContinueLine(`git status${br}rm -rf x`));
+  });
+}
+test("RUN= and RUN_CONTINUE= lines keep the order they were written in", () => {
+  const run = loadFn("formatRunLine");
+  const cont = loadFn("formatRunContinueLine");
+  assert.strictEqual([run("a"), cont("b"), cont("c"), run("d")].join(""), "RUN=a\nRUN_CONTINUE=b\nRUN_CONTINUE=c\nRUN=d\n");
+});
+caseEnd();
+
+caseBegin("action-meanings","bin/workflow/lib/directive-output.js");
 test("ACTION_MEANINGS has exactly one sentence per ACTION kind", () => {
   const m = load().ACTION_MEANINGS;
   assert.deepStrictEqual(Object.keys(m || {}).sort(), ACTIONS.slice().sort());

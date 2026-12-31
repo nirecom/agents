@@ -12,16 +12,8 @@ A flagless run deletes.
 
 SW-1. Invoke `/sweep-worktrees`.
 SW-2. Invoke `/sweep-branches`.
-   When its stdout has no `WORKTREE-LOCKED` line, skip SW-2a–SW-2d.
-SW-2a. Run `echo "<<WORKFLOW_ENFORCE_WORKTREE_OFF: sweep hub — SW-2b/SW-2c worktree-remove/branch-delete fallback>>"`.
-SW-2b. Run `bash "$AGENTS_MAIN_ROOT/bin/main-worktree-root"` as its own call.
-   Use its stdout literally as `TARGET_MAIN_ROOT`.
-   - On a non-zero exit, skip the removals, report "SW-2b stopped: main worktree not resolved", and go to SW-2d.
-   - Per `WORKTREE-LOCKED: branch=X wt=<path>` line, run `git -C "<TARGET_MAIN_ROOT>" worktree remove --force "<path>"`.
-   - Report each path whose removal fails, with git's stderr, and continue.
-SW-2c. Retry `git branch -D` for the `branch=X` of each such line.
-   Ignore failures.
-SW-2d. Whatever the outcome, run `echo "<<WORKFLOW_ENFORCE_WORKTREE_ON: sweep hub — SW-2b/SW-2c fallback complete>>"`.
+   When its stdout has `WORKTREE-LOCKED:` lines, write them verbatim to a file and run the command below.
+   `node "$AGENTS_MAIN_ROOT/skills/sweep/scripts/sweep-driver.js" --at start --session <session-id> --input <file>`
 SW-3. Invoke `/sweep-plans`.
 SW-4. Invoke `/sweep-tests`.
 SW-5. Invoke `/sweep-shell-snapshots`.
@@ -29,7 +21,7 @@ SW-6. Invoke `/sweep-issues` last.
 
 ## Rules
 
-- Continue the chain when a sub-skill fails.
+- Continue the chain when a sub-skill or the SW-2 command fails.
 - Forward `--light`, `--survey-only`, `--deep-count N`, and `--store-dir DIR` to `/sweep-issues` only.
 - Forward every other user flag, `--dry-run` included, verbatim to each sub-skill, except the two below.
 - Never pass `--force` to a sub-skill.

@@ -43,14 +43,11 @@ These formats and `security-code` have no PLANNER_AGENT.
 
 Exit 3 = codex CLI unusable → run the CC REVIEWER_AGENT fallback, one counted round of the loop.
 `test-review` and `security-code` (`security-scanner`): follow the NEXT_HINT and each printed `NEXT:` line.
-Plan formats: run these four standalone steps with the same exports.
-1. Run the stage wrapper with `--fallback-brief`.
-   Build the REVIEWER_AGENT prompt from its stdout, verbatim, and the file of a `FALLBACK_INPUT=<path>` line, to review in place of the full draft.
-2. Silently launch REVIEWER_AGENT.
-3. Write its output with the Write tool to `<PLANS_DIR>/<session-id>-{outline,detail,security-plan}-fallback-raw.md`.
-4. Run the stage wrapper with `--prestaged-report <that file> --prestaged-producer <REVIEWER_AGENT> --prestaged-exec PERFORMED` (`INPUT_ERROR <path>` → exit 4).
+Plan formats: the four fallback steps (brief, launch, save, prestaged run) are what this CLI prints.
+- Run `node "$AGENTS_MAIN_ROOT/bin/procedure-steps" codex-review-fallback --at start --session <session-id> --result <FORMAT>`.
+- Follow each printed `NEXT_HINT` until it says the procedure ends.
 
-In every REVIEWER_AGENT and `security-scanner` launch:
+In every `test-reviewer` and `security-scanner` launch:
 
 - Name the `bin/resolve-accepted-tradeoffs-file` path of the format's chain as the Accepted Tradeoffs file.
 - Pass `model:` = the `model=` line of `node "$AGENTS_MAIN_ROOT/bin/resolve-role-model" --role reviewer`.

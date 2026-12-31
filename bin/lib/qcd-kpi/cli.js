@@ -129,7 +129,7 @@ async function measureOne(row, registry, ctx, ms) {
   const src = registry[row.source];
   if (!src || typeof src.measure !== "function") return { unmeasured: `unknown source: ${row.source}` };
   const deadline = Date.now() + ms;
-  const bound = Object.assign({}, ctx, { gh: runner("gh", ms, deadline), git: runner("git", ms, deadline) });
+  const bound = Object.assign({}, ctx, { deadline, gh: runner("gh", ms, deadline), git: runner("git", ms, deadline) });
   let m;
   try {
     m = await withTimeout(Promise.resolve().then(() => src.measure(bound)), ms);
@@ -166,10 +166,11 @@ async function measure(opts, io) {
     return 1;
   }
   const now = new Date(opts.now || Date.now());
-  const ms = Number(process.env.QCD_KPI_SOURCE_TIMEOUT_MS) > 0 ? Number(process.env.QCD_KPI_SOURCE_TIMEOUT_MS) : DEFAULT_TIMEOUT_MS;
+  const envMs = Number(process.env.QCD_KPI_SOURCE_TIMEOUT_MS);
+  const timeoutOf = (row) => (envMs > 0 ? envMs : row.timeout_ms || DEFAULT_TIMEOUT_MS);
   const env = loadEnvMap();
   for (const w of envWarnings(env, set.kpis)) io.err(`qcd-kpi: ${w}`);
-  const gh = runner("gh", ms);
+  const gh = runner("gh", timeoutOf({}));
   const roots = rootsOf();
   const { rows } = ledger.readRows();
   let written = 0;
@@ -181,11 +182,11 @@ async function measure(opts, io) {
     const row = applyEnvOverrides(raw, env);
     const hash = SET.definitionHash(row);
     const prev = past.filter((r) => r.status === "measured" && r.definition_hash === hash).pop() || null;
-    const ctx = { now, window: row.window, formula: row.formula, roots, env };
-    const m = await measureOne(row, registry, ctx, ms);
+    const ctx = { now, window: row.window, formula: row.formula, roots, env, prev };
+    const m = await measureOne(row, registry, ctx, timeoutOf(row));
     const empty = typeof m.empty === "string";
     const measured = !m.unmeasured && !empty;
-    const baseline = resolveBaseline(row, prev, measured ? m.value : null, hash);
+    const baseline = measured && Number.isFinite(m.baseline) ? m.baseline : resolveBaseline(row, prev, measured ? m.value : null, hash);
     const reasons = [];
     let warn = NOT_JUDGED;
     let hard = NOT_JUDGED;
@@ -203,6 +204,7 @@ async function measure(opts, io) {
       status: measured ? "measured" : empty ? "empty" : "unmeasured", reason: reasons.length ? reasons.join("; ") : null,
       value: measured ? m.value : null, components: (measured && m.components) || {},
     };
+    if (measured && m.track) out.track = m.track;
     if (row.jev_part && !empty) out.jev_part = "unmeasured";
     Object.assign(out, {
       unit: row.unit, measured_at: now.toISOString(), baseline, warn, hard,

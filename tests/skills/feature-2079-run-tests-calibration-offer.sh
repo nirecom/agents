@@ -5,7 +5,7 @@
 # Dispatcher for #2079 R1-R3 (+#2687): /run-tests offers calibration once per session (probe /
 # mark / answer) with a dry-run estimate, a host pin silences it, and the hint opens the gate.
 # TL3 gap (what this test does NOT catch):
-# - the live AskUserQuestion dialog and the Bash run_in_background completion notice in RNT-6a
+# - the live AskUserQuestion dialog and the Bash run_in_background completion notice in RNT-6
 # - a real 90-minute calibration on a multi-core host (P9 replaces the measurement by the seam)
 # Mitigation: WORKFLOW_USER_VERIFIED preflight runs /run-tests once on an uncalibrated host.
 

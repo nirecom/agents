@@ -1,9 +1,9 @@
 #!/bin/bash
-# Tests: skills/make-detail-plan/SKILL.md, hooks/workflow-state.js
+# Tests: hooks/workflow-state.js
 # Tags: skill, static, complexity-evaluation, scope:issue-specific
 #
-# Issue #1350 — make-detail-plan reads the persisted complexity verdict
-# (read-first), and the workflow-state.js barrel re-exports that API.
+# Issue #1350 — the workflow-state.js barrel re-exports the complexity-verdict API
+# (make-detail-plan reads it first: tests/skills/feature-3331-make-detail-plan-driver.js).
 # The runtime barrel probe SKIPs (not FAIL) while the API is absent.
 # The script does not abort on individual assertion failures.
 set -u
@@ -26,47 +26,8 @@ require_file() {
   return 0
 }
 
-# Assert reader-order: read-complexity-evaluation precedes judge-task-complexity.
-# judge-task-complexity may be absent (pure reader) — that is also read-first.
-assert_read_first() {
-  local label="$1" file="$2"
-  local line_read line_judge
-  line_read=$(grep -n "read-complexity-evaluation" "$file" 2>/dev/null | head -1 | cut -d: -f1)
-  line_judge=$(grep -n "judge-task-complexity" "$file" 2>/dev/null | head -1 | cut -d: -f1)
-  if [ -z "$line_read" ]; then
-    fail "$label. read-complexity-evaluation not found (cannot verify read-first)"
-  elif [ -z "$line_judge" ]; then
-    pass "$label. read-complexity-evaluation present, no judge-task-complexity fallback (read-only)"
-  elif [ "$line_read" -lt "$line_judge" ]; then
-    pass "$label. read-complexity-evaluation (L$line_read) precedes judge-task-complexity (L$line_judge)"
-  else
-    fail "$label. ordering wrong: read=L$line_read, judge=L$line_judge (expected read first)"
-  fi
-}
-
-MDP_SKILL="$REPO_ROOT/skills/make-detail-plan/SKILL.md"
 BARREL="$REPO_ROOT/hooks/workflow-state.js"
 BARREL_N="$(cygpath -m "$BARREL" 2>/dev/null || echo "$BARREL")"
-
-# ---------------------------------------------------------------------------
-# MDP-READ-1: make-detail-plan/SKILL.md invokes read-complexity-evaluation
-# ---------------------------------------------------------------------------
-echo "=== MDP-READ-1: make-detail-plan reads persisted verdict ==="
-if require_file "$MDP_SKILL"; then
-  if has_fixed "read-complexity-evaluation" "$MDP_SKILL"; then
-    pass "MDP-READ-1. make-detail-plan/SKILL.md contains 'read-complexity-evaluation'"
-  else
-    fail "MDP-READ-1. make-detail-plan/SKILL.md missing 'read-complexity-evaluation'"
-  fi
-fi
-
-# ---------------------------------------------------------------------------
-# MDP-READ-2: read precedes any judge-task-complexity fallback (C5)
-# ---------------------------------------------------------------------------
-echo "=== MDP-READ-2: make-detail-plan read-first ordering ==="
-if require_file "$MDP_SKILL"; then
-  assert_read_first "MDP-READ-2" "$MDP_SKILL"
-fi
 
 # ---------------------------------------------------------------------------
 # BARREL-1: workflow-state.js re-exports complexity-evaluation API (static)

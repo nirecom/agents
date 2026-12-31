@@ -87,9 +87,8 @@ for reviewer in outline-reviewer detail-reviewer plan-security-reviewer test-rev
     assert_tools_has  "T2223CO-6-$reviewer-tools-has-bash" "$f" "Bash"
 done
 
-# --- security-scanner: reference added; Bash was already present (regression) ---
+# --- security-scanner: Bash runs `bin/procedure-steps`, which prints the calibration step (#3331) ---
 SCANNER="$SCRIPT_CHECKOUT_ROOT/agents/security-scanner.md"
-assert_has       "T2223CO-7-security-scanner-refs-calib-doc" "$SCANNER" "skills/_shared/nfr-severity-calibration.md"
 assert_tools_has "T2223CO-8-security-scanner-tools-has-bash" "$SCANNER" "Bash"
 
 # --- Planner: references the shared doc ----------------------------------------

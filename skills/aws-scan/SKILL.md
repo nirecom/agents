@@ -10,8 +10,7 @@ Exit early on QNAP ($OSDIST = "qnap").
 
 ## Procedure
 
-AS-1. Verify `aws --version`, AWS_PROFILE, and AWS_STATE_DIR (default ~/.aws-state).
-   - Create the dir if absent.
+AS-1. Verify `aws --version`, AWS_PROFILE, and AWS_STATE_DIR; stop when a variable is unset.
 AS-2. Invoke in order: /aws-scan-resources, /aws-scan-security, /aws-scan-cost, /aws-scan-apps.
 AS-3. Write a consolidated summary to $AWS_STATE_DIR/scan-<YYYYMMDD>.md.
 

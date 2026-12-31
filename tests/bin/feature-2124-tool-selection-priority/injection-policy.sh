@@ -71,8 +71,8 @@ policy_row_includes() { # <rule-path> <reader-path> -> yes|no|ERROR
 
 u10_write_tests_coding_row_promotion() {
     # #3275: WT-7's coding.md Read moved into agents/test-writer.md (pinned by
-    # tests/agents/feature-3275-named-writer-agents.sh); write-code's WCD-1 Read stays here.
-    assert_eq "U10a: rules/coding.md row includes skills/write-code/SKILL.md (WCD-1's Read)" \
+    # tests/agents/feature-3275-named-writer-agents.sh); write-code's planning Read stays here.
+    assert_eq "U10a: rules/coding.md row includes skills/write-code/SKILL.md (its Read before planning the edits)" \
         "yes" "$(policy_row_includes "rules/coding.md" "skills/write-code/SKILL.md")"
     assert_eq "U10b: rules/ops.md row does NOT include skills/write-tests/SKILL.md (deliberate C4 omission)" \
         "no" "$(policy_row_includes "rules/ops.md" "skills/write-tests/SKILL.md")"

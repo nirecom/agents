@@ -1,6 +1,6 @@
 "use strict";
-// Contract cases of tests/hooks/feature-3019-pm-instructions.js (#3019): the real SSOT md and the skill
-// text that calls bin/pm-instructions (text-only checks of prompt files). No case markers.
+// Contract cases of tests/hooks/feature-3019-pm-instructions.js (#3019): the real SSOT md and the
+// session-close driver that prints the bin/pm-instructions call (text-only checks). No case markers.
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -13,7 +13,6 @@ const readMd = () => {
   assert.ok(fs.existsSync(SSOT_MD), "skills/_shared/pm-supervisor-duties.md does not exist");
   return fs.readFileSync(SSOT_MD, "utf8");
 };
-const skill = (name) => fs.readFileSync(path.join(ROOT, "skills", name, "SKILL.md"), "utf8");
 // section(text, re) -> the text from the heading matching re up to the next heading of the same or a higher level.
 function section(text, re) {
   const lines = text.split(/\r?\n/);
@@ -23,8 +22,6 @@ function section(text, re) {
   const end = lines.findIndex((l, j) => j > i && /^#+ /.test(l) && /^#+/.exec(l)[0].length <= level);
   return lines.slice(i, end < 0 ? lines.length : end).join("\n");
 }
-const CALL_RE = /bin\/pm-instructions"?\s+--timing\s+([a-z-]+)/g;
-const timingsIn = (text) => [...String(text).matchAll(CALL_RE)].map((m) => m[1]);
 
 // realMd: the SSOT md carries every contract heading once, the interim markers, and stays within its limits.
 function realMd(S) {
@@ -138,15 +135,24 @@ function realDuties(S) {
   });
 }
 
-// skillCalls: the order of session-close's after-final-report call. The calls and references
-// themselves are rows of bin/check-md-contracts.
+// skillCalls: the place of the after-final-report call among the remaining steps of the session-close driver.
 function skillCalls() {
-  test("skill-calls: session-close SC-7a sits between SC-7 and SC-8 and calls after-final-report", () => {
-    const text = skill("session-close");
-    const at = (re) => text.split(/\r?\n/).findIndex((l) => re.test(l));
-    const [i7, i7a, i8] = [at(/^## SC-7 /), at(/^## SC-7a\b/), at(/^## SC-8\b/)];
-    assert.ok(i7 >= 0 && i7a > i7 && i8 > i7a, `SC-7=${i7} SC-7a=${i7a} SC-8=${i8}`);
-    assert.ok(timingsIn(section(text, /^## SC-7a\b/)).includes("after-final-report"));
+  test("skill-calls: the session-close driver prints after-final-report after the alert-phase close and PM notification, before the notes step and completion", () => {
+    const text = fs.readFileSync(path.join(ROOT, "skills/session-close/scripts/session-close-driver.js"), "utf8");
+    const body = (/^const remaining = \(c, last\) => \[\r?\n([\s\S]*?)^\];/m.exec(text) || [])[1];
+    assert.ok(body, "no remaining(c, last) step list in the driver");
+    const at = Object.fromEntries(Object.entries({
+      close: "close-alert-phase.sh",
+      notify: "notify(c),",
+      call: '"bin/pm-instructions", "--timing", "after-final-report"',
+      triage: '"bin/worktree-notes-triage.js", "resolve"',
+      notes: "skills/_shared/notes-promotion.md",
+      complete: '"bin/session-close-complete.js"',
+    }).map(([name, marker]) => [name, body.indexOf(marker)]));
+    const seen = JSON.stringify(at);
+    for (const [name, i] of Object.entries(at)) assert.ok(i >= 0, `${name} not found: ${seen}`);
+    for (const name of ["close", "notify"]) assert.ok(at[name] < at.call, `${name} must precede the call: ${seen}`);
+    for (const name of ["triage", "notes", "complete"]) assert.ok(at.call < at[name], `the call must precede ${name}: ${seen}`);
   });
 }
 

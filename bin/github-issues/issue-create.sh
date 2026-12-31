@@ -132,7 +132,7 @@ if [ -n "$REPO_OVERRIDE" ]; then
     echo "note: REPO_OVERRIDE targets $REPO_OVERRIDE" >&2
 fi
 
-# Phase 0a — label auto-repair, GitHub remotes only (skills/issue-create/SKILL.md).
+# Phase 0a — label auto-repair, GitHub remotes only.
 # Only this checkout's copy decides; a PATH copy may belong to another checkout.
 # An owner/repo target is a github.com slug (same premise as sync-labels.sh --repo).
 _ic_is_github=1

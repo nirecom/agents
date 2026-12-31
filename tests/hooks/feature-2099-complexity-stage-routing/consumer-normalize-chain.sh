@@ -4,9 +4,9 @@
 # Tags: complexity, routing, consumers, helpers, normalize, jev, shared-procedure, scope:issue-specific
 # Sourced by the feature-2099-complexity-stage-routing-*.sh entrypoints before consumer-orchestration-cases.sh.
 # Since #2460 MDP-3 / WT-6 / WCD-3 only name skills/_shared/jev-two-stage-judge.md with a point
-# and a stage; the chain itself (JJ-1 query -> answer file -> JJ-3 finalize -> JJ-4 derive) lives
-# there. The point/stage are read off the skill, the three commands off the shared procedure, and
-# run verbatim with JEV off, so the subagent's answer is the judgment; nothing re-encodes the chain.
+# and a stage; since #3331 `bin/procedure-steps jev-judge` prints the chain (query -> answer file ->
+# finalize -> derive). The point/stage are read off the skill, and every command is a RUN line of
+# that procedure, run verbatim with JEV off, so the subagent's answer is the judgment.
 
 D2099N_NONE="__NO_COMMAND__"
 
@@ -21,6 +21,7 @@ mkdir -p "$D2099N_REPO"
 git init -q "$D2099N_REPO"
 git -C "$D2099N_REPO" config core.hooksPath /dev/null
 D2099N_FIN_OUT="$TMPDIR_BASE/consumer-chain-finalize.txt"
+D2099N_INPUT="$TMPDIR_BASE/consumer-chain-input.txt"
 
 # The model= alias derive prints for a level, taken from the same table the CLI uses.
 d2099n_model_for_level() {
@@ -45,33 +46,8 @@ d2099n_ref() {
     local line
     line=$(d2099_skill_section "$1" "$2" | grep -F 'jev-two-stage-judge.md')
     [ "$(printf '%s\n' "$line" | grep -c .)" = "1" ] || return 0
-    printf '%s|%s' "$(printf '%s' "$line" | sed -nE 's/.*point=`([a-z-]+)`.*/\1/p')" \
-        "$(printf '%s' "$line" | sed -nE 's/.*stage=`([a-z-]+)`.*/\1/p')"
-}
-
-# The one `node ".../bin/workflow/<cli>" ...` command the shared procedure documents for <cli>
-# in one JJ section; $D2099N_NONE when that section holds none or several.
-d2099n_jj_cmd() {
-    local cmds root_tok='AGENTS_MAIN_ROOT'
-    cmds=$(d2099_raw_section "$D2099_JJ_FILE" "$1" \
-        | grep -oE -- '`node "\$'"$root_tok"'/bin/workflow/'"$2"'"[^`]*`' | sed 's/`//g')
-    if [ "$(printf '%s\n' "$cmds" | grep -c .)" = "1" ]; then printf '%s' "$cmds"; else printf '%s' "$D2099N_NONE"; fi
-}
-
-# Fill the procedure's own slots: <cmd> <sid> <point> <stage> <ticket> <csv>.
-d2099n_fill() {
-    local cmd="$1"
-    cmd="${cmd//"<SESSION_ID>"/$2}"
-    cmd="${cmd//"<P>"/$3}"
-    cmd="${cmd//"<S with _ for ->"/${4//-/_}}"
-    cmd="${cmd//"<S>"/$4}"
-    cmd="${cmd//"<TICKET>"/$5}"
-    cmd="${cmd//"<SIGNALS_CSV>"/$6}"
-    printf '%s' "$cmd"
-}
-
-d2099n_stage_of() {
-    printf '%s' "$1" | grep -oE -- '--stage [A-Za-z_-]+' | head -1 | sed 's/^--stage //'
+    printf '%s|%s' "$(printf '%s' "$line" | sed -nE 's/.*point=`?([a-z-]+).*/\1/p')" \
+        "$(printf '%s' "$line" | sed -nE 's/.*stage=`?([a-z-]+).*/\1/p')"
 }
 
 d2099n_kv() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -1; }
@@ -89,40 +65,58 @@ d2099n_jj_run() {
     (cd "$D2099N_REPO" && JEV=off run_with_timeout bash -c "$1" 2>/dev/null)
 }
 
-# JJ-1 only, for one skill: prints query's KEY=VALUE output.
+# d2099n_point <sid> <point> [input text [exit code]]: call the procedure at one point, handing a
+# command's output and exit code back the way the caller does.
+d2099n_point() {
+    local sid="$1" at="$2"
+    local -a args=(--at "$at" --session "$sid")
+    if [ "$#" -ge 3 ]; then printf '%s\n' "$3" > "$D2099N_INPUT"; args+=(--input "$D2099N_INPUT"); fi
+    [ "$#" -lt 4 ] || args+=(--result "$4")
+    (cd "$D2099N_REPO" && JEV=off run_with_timeout node "$SCRIPT_CHECKOUT_ROOT/bin/procedure-steps" jev-judge "${args[@]}" 2>/dev/null)
+}
+
+# The one RUN command of a procedure output; $D2099N_NONE when it holds none or several.
+d2099n_run_line() {
+    local cmds
+    cmds=$(printf '%s\n' "$1" | sed -n 's/^RUN=//p')
+    if [ "$(printf '%s\n' "$cmds" | grep -c .)" = "1" ]; then printf '%s' "$cmds"; else printf '%s' "$D2099N_NONE"; fi
+}
+
+# The start of the procedure for one skill: prints query's KEY=VALUE output.
 d2099n_run_query() {
-    local f="$1" sid="$2" ref qcmd
+    local f="$1" sid="$2" ref cmd
     ref=$(d2099n_ref "$f" "$(d2099n_step_of "$f")")
-    qcmd=$(d2099n_jj_cmd JJ-1 jev-judge)
-    if [ -z "$ref" ] || [ "$qcmd" = "$D2099N_NONE" ]; then echo "$D2099N_NONE"; return; fi
-    d2099n_jj_run "$(d2099n_fill "$qcmd" "$sid" "${ref%%|*}" "${ref#*|}" "" "")"
+    [ -n "$ref" ] || { echo "$D2099N_NONE"; return; }
+    cmd=$(d2099n_run_line "$(d2099n_point "$sid" start "{\"point\":\"${ref%%|*}\",\"stage\":\"${ref#*|}\"}")")
+    [ "$cmd" != "$D2099N_NONE" ] || { echo "$D2099N_NONE"; return; }
+    d2099n_jj_run "$cmd"
 }
 
 # Subagent answer -> query -> answer file -> finalize -> derive. Prints derive's stdout;
 # finalize's own output is left in $D2099N_FIN_OUT. <files> is the size of the WCD-2 list
 # (write-code only; default 1, 0 leaves the list missing).
 d2099n_run_chain() {
-    local f="$1" sid="$2" raw="$3" files="${4:-1}" ref stage fcmd dcmd q fin answer i
+    local f="$1" sid="$2" raw="$3" files="${4:-1}" ref stage cmd q fin answer i
     ref=$(d2099n_ref "$f" "$(d2099n_step_of "$f")")
-    fcmd=$(d2099n_jj_cmd JJ-3 jev-judge)
-    dcmd=$(d2099n_jj_cmd JJ-4 derive-complexity-level)
-    if [ -z "$ref" ] || [ "$fcmd" = "$D2099N_NONE" ] || [ "$dcmd" = "$D2099N_NONE" ]; then
-        echo "$D2099N_NONE"; return
-    fi
+    [ -n "$ref" ] || { echo "$D2099N_NONE"; return; }
     stage="${ref#*|}"
     if [ "$stage" = "write-code" ] && [ "$files" -gt 0 ]; then
         for ((i = 1; i <= files; i++)); do echo "src/f$i.js"; done > "$WORKFLOW_PLANS_DIR/$sid-write-code-files.txt"
     fi
     q=$(d2099n_run_query "$f" "$sid")
-    answer=$(d2099n_kv "$q" ANSWER_FILE)
+    answer=$(d2099n_kv "$(d2099n_point "$sid" queried "$q" 0)" ANSWER_FILE)
     case "$answer" in
         ''|-) echo "__NO_ANSWER_FILE__"; return ;;
     esac
     printf '%s\n' "${raw:-NO_ANSWER}" > "$answer"
-    fin=$(d2099n_jj_run "$(d2099n_fill "$fcmd" "$sid" "${ref%%|*}" "$stage" "$(d2099n_kv "$q" TICKET)" "")")
+    cmd=$(d2099n_run_line "$(d2099n_point "$sid" answered)")
+    [ "$cmd" != "$D2099N_NONE" ] || { echo "$D2099N_NONE"; return; }
+    fin=$(d2099n_jj_run "$cmd")
     printf '%s\n' "$fin" > "$D2099N_FIN_OUT"
     [ "$(d2099n_kv "$fin" RESULT)" = "ok" ] || { echo "__FINALIZE_NOT_OK__"; return; }
-    d2099n_jj_run "$(d2099n_fill "$dcmd" "$sid" "${ref%%|*}" "$stage" "" "$(d2099n_kv "$fin" SIGNALS_CSV)")"
+    cmd=$(d2099n_run_line "$(d2099n_point "$sid" finalized "$fin" 0)")
+    [ "$cmd" != "$D2099N_NONE" ] || { echo "$D2099N_NONE"; return; }
+    d2099n_jj_run "$cmd"
 }
 
 # A signal csv phrased as the judge would: `SIGNALS: <csv>` (`none` for empty).
@@ -130,26 +124,6 @@ d2099n_run_chain_csv() {
     local csv
     csv=$(d2099_csv_for_cli "$3")
     d2099n_run_chain "$1" "$2" "SIGNALS: ${csv:-none}" "${4:-1}"
-}
-
-# CN-1..CN-2c: the three commands must be extractable from the shared procedure with the slots
-# the chain fills, or every fallback case running it would measure a sentinel.
-d2099n_procedure_is_extractable() {
-    local qcmd fcmd dcmd c
-    qcmd=$(d2099n_jj_cmd JJ-1 jev-judge)
-    fcmd=$(d2099n_jj_cmd JJ-3 jev-judge)
-    dcmd=$(d2099n_jj_cmd JJ-4 derive-complexity-level)
-    assert_contains "CN-1 JJ-1: query takes the stage as the caller spells it (HYPHEN form)" ' query --session "<SESSION_ID>" --point <P> --stage <S>' "$qcmd"
-    assert_eq "CN-1a JJ-4: derive takes the UNDERSCORE stage form" "write_tests" \
-        "$(d2099n_stage_of "$(d2099n_fill "$dcmd" s complexity-judge write-tests t "")")"
-    assert_contains "CN-2 JJ-3: finalize is told the session" '--session "<SESSION_ID>"' "$fcmd"
-    assert_contains "CN-2a JJ-3: finalize is told the ticket query issued" '--ticket <TICKET>' "$fcmd"
-    assert_contains "CN-2b JJ-4: derive takes the csv finalize printed" '--signals "<SIGNALS_CSV>"' "$dcmd"
-    assert_not_contains "CN-2c JJ-4: derive never re-reads the fixed signals file through the session" "--session" "$dcmd"
-    for c in "$qcmd" "$fcmd" "$dcmd"; do
-        case "$c" in node\ *) pass "CN-3b shared-procedure command starts with 'node ': [${c%% --*}]" ;;
-            *) fail "CN-3b shared-procedure command does not start with 'node ': [$c]" ;; esac
-    done
 }
 
 # CN-0/CN-3: each consumer step names the procedure once with its own stage, and the chain
@@ -178,7 +152,7 @@ d2099n_chain_is_real() {
         out=$(d2099n_run_chain "$f" "$sid" "SIGNALS: S3-security")
         first=$(printf '%s\n' "$out" | sed -n 1p)
         case "$first" in level=*) ;; *) first="UNPARSEABLE:$first" ;; esac
-        assert_eq "CN-3 $step: the extracted chain runs end to end and derive answers the exact level for S3-security" \
+        assert_eq "CN-3 $step: the printed chain runs end to end and derive answers the exact level for S3-security" \
             "level=$explevel" "$first"
         assert_eq "CN-3d $step: derive's model= line matches the model for that level" \
             "model=$(d2099n_model_for_level "$explevel")" "$(printf '%s\n' "$out" | sed -n 2p)"
@@ -193,7 +167,6 @@ EOF
 }
 
 case_begin "normalize-chain-is-real" "bin/workflow/derive-complexity-level"
-d2099n_procedure_is_extractable
 d2099n_chain_is_real
 case_end
 

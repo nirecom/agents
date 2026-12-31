@@ -233,7 +233,7 @@ function pushTail(payload, ctx, gateEnv, log, finish, resumePrefix) {
   }
 
   // Step 9 — idempotent PR step: pr_reused when one is already OPEN, otherwise
-  // pr_created. CP-2b in the calling skill opens the browser for pr_created only.
+  // pr_created. The caller reports the PR number for either.
   const pr = ensurePullRequest(payload, ctx, log);
   return done(pr.status, pr.summary);
 }
