@@ -732,3 +732,7 @@ Changes: #3380: Start a workflow or PM session in the background with `wf-spawn 
 ### FEATURE: PR #3397 (2026-12-31)
 Background: fix(#2960): offer flat in /migrate-tests and rank layouts by fit
 Changes: #2960: `/migrate-tests` now also offers the `flat` layout when tests sit directly under `tests/`, recommends the layout that leaves the fewest tests unplaced, and shows the unplaced tests for each choice. Folders that hold only the parts of a test suite are no longer proposed as categories.
+
+### FEATURE: PR #3400 (2026-12-31)
+Background: feat(#3396): name sessions from the first request outside VS Code
+Changes: Sessions in Claude Desktop and in a terminal are now named after a summary of your first request, as in VS Code; in a terminal the name appears one prompt later.;A session started by `wf-spawn` or `pm-spawn` is renamed once work begins: find it by the issue number or PM name.
