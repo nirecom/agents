@@ -21,7 +21,7 @@ function capable(W) {
   for (const [label, env, o] of [
     ["SESSION_ATTENDED 0", { CLAUDE_CODE_SESSION_ATTENDED: "0" }],
     ["SESSION_ATTENDED unset", { CLAUDE_CODE_SESSION_ATTENDED: null }],
-    ["ENTRYPOINT cli", { CLAUDE_CODE_ENTRYPOINT: "cli" }],
+    ["ENTRYPOINT cli over an entry of claude-vscode", { CLAUDE_CODE_ENTRYPOINT: "cli" }],
     ["ENTRYPOINT unset", { CLAUDE_CODE_ENTRYPOINT: null }],
     ["an entry of entrypoint cli", {}, { entry: { entrypoint: "cli" } }],
     ["an entry whose entrypoint is a number", {}, { entry: { entrypoint: 5 } }],

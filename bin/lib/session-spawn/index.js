@@ -1,5 +1,5 @@
 "use strict";
-// spawnSession({kind, argv, text, origin, cwd, deadline}) -> Promise<{ok: true, attachId, name, warnings} |
+// spawnSession({kind, argv, text, origin, cwd, deadline}) -> Promise<{ok: true, attachId, name, searchKey, warnings} |
 // {ok: false, exitCode, reason, lines, name}> (#3380): the one place that holds the order of a launch.
 // Everything that can refuse comes before the reservation, and .id is written before the lock of confirmSpawn is taken,
 // so a stop in between leaves nothing that counts as free. origin: "terminal" (argv) | "hook" (text typed by the user).
@@ -85,7 +85,7 @@ function writeSettings(launchId, plan) {
   return settingsFile.write({
     launchId, localLlmFile: plan.values.localLlmFile,
     sessionEnv: sessionEnv({
-      env: process.env, root: plan.root, nodeDir: path.dirname(process.execPath),
+      env: process.env, root: plan.root, nodeDir: path.dirname(process.execPath), name: plan.name,
       settingsEnvs: [path.join(plan.claudeDir, "settings.json"), ...own].map(envOf),
       localEnv: plan.values.localLlmFile ? envOf(plan.values.localLlmFile) : null,
     }),
@@ -132,6 +132,7 @@ async function start(plan, launchId, id, clock) {
     throw e instanceof Stop ? e : new Stop(refuse("settings-file"));
   }
   const { name, folder } = plan;
+  const searchKey = searchKeyOf(plan.parsed);
   const run = await launch({
     claude: plan.claude, prompt: args.firstPrompt(plan.parsed), name, config: plan.values, settingsPath: settings, cwd: folder,
     env: childEnv(process.env), timeoutMs: clock.after("claude"),
@@ -140,16 +141,19 @@ async function start(plan, launchId, id, clock) {
     undo(settings);
     return { ...refuse("launch-failed", { output: run.output }), name };
   }
-  if (run.status === "unconfirmed") return { ...refuse("launch-unconfirmed", { name, output: run.output }), name };
+  if (run.status === "unconfirmed") return { ...refuse("launch-unconfirmed", { name, searchKey, output: run.output }), name };
   const bound = settingsFile.bind(launchId, run.attachId);
   const confirmed = attempt(() => confirmSpawn(id, run.attachId, { maxWaitMs: clock.after("settle") }));
   const warnings = bound || confirmed ? [] : ["warning: the session ID could not be recorded, so this session is not counted from 120 seconds after the launch until its workflow or PM state exists."];
-  return { ok: true, attachId: run.attachId, name, warnings: [...plan.warnings, ...warnings] };
+  return { ok: true, attachId: run.attachId, name, searchKey, warnings: [...plan.warnings, ...warnings] };
 }
 
 function nameOf(parsed) {
   return fitName([parsed.kind === "pm" ? `pm ${parsed.name}` : "wf", ...parsed.refs.map(refLabel)].join(" "));
 }
+
+// searchKeyOf(parsed) -> the part of the name that stays when the title hook replaces it. A later issue may be cut there.
+const searchKeyOf = (parsed) => (parsed.kind === "pm" ? parsed.name : `#${parsed.refs[0].number}`);
 
 // planOf(o, clock) -> everything the launch needs, with nothing written yet.
 async function planOf(o, clock) {
@@ -187,9 +191,9 @@ async function spawnSession(o) {
 // reportOf(result) -> {stdout, stderr, exitCode}: what both commands print.
 function reportOf(result) {
   if (!result.ok) return { stdout: `REASON=${result.reason}\n`, stderr: `${result.lines.join("\n")}\n`, exitCode: result.exitCode };
-  const { attachId, name, warnings } = result;
+  const { attachId, name, searchKey, warnings } = result;
   return {
-    stdout: `ATTACH_ID=${attachId}\nSESSION_NAME=${name}\nATTACH=claude attach ${attachId}\nThe session was started; whether its first command went through is not confirmed. Attach to check.\n`,
+    stdout: `ATTACH_ID=${attachId}\nSESSION_NAME=${name}\nATTACH=claude attach ${attachId}\nThe session name changes later; look for ${searchKey} in the session list.\nThe session was started; whether its first command went through is not confirmed. Attach to check.\n`,
     stderr: warnings.map((w) => `${w}\n`).join(""), exitCode: 0,
   };
 }

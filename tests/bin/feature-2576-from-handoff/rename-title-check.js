@@ -6,8 +6,7 @@ const { test } = require("node:test");
 const W = require("./rename-title-world");
 const { KEY, BAD, ORDINARY } = require("../../hooks/feature-3326-session-title/secret-texts");
 
-const { upstream, downstream, pmValue, from } = W;
-const is = (got, name, asked) => assert.deepStrictEqual(got, { name, is_asked_for: asked });
+const { upstream, downstream, pmValue, from, is } = W;
 const none = (got, msg) => assert.strictEqual(got, undefined, msg);
 
 // NOTED: the session-upstream got the summary note, so a title the LLM gave after it is checked.

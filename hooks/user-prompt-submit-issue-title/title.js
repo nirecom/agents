@@ -3,8 +3,8 @@
 // the work name, a PM session the PM name (#2941), one without gets the none name once. A name the user
 // gave stays (./title-judge.js). The records make each name emit once. After a resume the first prompt gives a
 // " sid-xxxxxxxx" name again while it is still ours; candidateFor is shared with bin/session-name so the
-// CLI names a PM session as the hook does. respond() also returns the text that has the model set the same
-// name with renameSession (#3326, ./rename-note.js).
+// CLI names a PM session as the hook does. A name recorded for the hook is given here (#3396, ./pending-name.js).
+// respond() also returns the text that has the model carry the same name into the app (#3326, ./rename-note.js).
 // deps: {fetchTitle?(ref), now?(), spawnSync?, budget?, origin?} — test seams; fail-open, never throws. budget is the
 // hook's (hooks/pm-session/budget.js): the tracker read gets min(TRACKER_TIMEOUT_MS, left) and is skipped under GH_MIN_CALL_MS.
 
@@ -14,7 +14,8 @@ const { recordSid, readRecord, readOwn, setNewest } = require("./record");
 const TJ = require("./title-judge");
 const { pmCandidate, staleHeadName } = require("./pm-candidate");
 const { NOTHING, saveRecords, publishName } = require("./publish-name");
-const { canRename } = require("./rename-capable");
+const { meansOf, byRecord } = require("./rename-means");
+const { readPending, bindRun, usePending } = require("./pending-name");
 const { noteFor } = require("./rename-note");
 const SN = require("../lib/session-name");
 const { ORIGIN_TIMEOUT_MS } = require("../../bin/lib/forge-kind");
@@ -96,10 +97,10 @@ function repoName(cwd, d, sid) {
 }
 
 // wantsRepoName(rec, d, transcriptPath, o) -> whether a session without issues still has no name of its own: neither one
-// this hook gave nor a custom-title (even an empty one, or a --name). A name a /clear copied over is not its own, and a
-// refused title (./title-check.js) is none.
+// this hook gave nor a custom-title (even an empty one, or a --name). A name a /clear copied over is not its own; a
+// refused title (./title-check.js) and the start name of a spawned session are none.
 function wantsRepoName(rec, d, transcriptPath, o) {
-  if (o) return o.copied || o.refused() || (o.own.last_emitted === null && o.seen.title === null && !o.own.launch_name);
+  if (o) return o.copied || o.refused() || (o.own.last_emitted === null && (o.seen.title === null || TJ.isSpawned(o)) && !o.own.launch_name);
   if (d && d.copiedName) return true;
   return rec.last_emitted === null && (!transcriptPath || require("./custom-title").latestCustomTitleCached(rec, transcriptPath) === null);
 }
@@ -223,41 +224,51 @@ function nameSession(input, deps) {
     const home = target.kind === "none" ? null : homeFor(rec, cwd, d, target.refs, given);
     const prevSid = prevSidOf(state);
     const o = { own, rec, sid, ...TJ.openTitle({ own, rec, d, mark, sid, transcriptPath, launch: input.session_title }) };
+    const real = o.seen;
+    const pend = readPending(sid);
+    bindRun(own, real, pend);
     let judged;
     o.prevLast = () => (prevSid ? readOwn(prevSid) : { last_emitted: null });
     o.noneName = () => repoName(cwd, d, sid);
     o.judge = (candidate) => judged || (judged = TJ.judge(o, candidate));
-    const refusedAt = TJ.refusal(o);
-    o.refused = () => refusedAt !== null;
-    let capable;
-    const able = () => capable ?? (capable = canRename(sid));
+    let found;
+    const means = () => (found === undefined ? (found = meansOf(sid)) : found);
     const mine = target.kind === "pm" || target.kind === "retired";
     const wait = state && state.session_wait;
     const waitHome = home || (wait ? homeFor(rec, cwd, d, wait.refs, given) : null);
     // /resume-session gives a session without issues its name itself, so this prompt gives none (#3326) — unless the
-    // session cannot rename, or shows a title that must not stay.
-    const deferred = target.kind === "none" && isTypedResume(input.prompt) && !o.refused() && able();
+    // session cannot carry a name over, or shows a title that must not stay.
+    const deferred = target.kind === "none" && isTypedResume(input.prompt) && TJ.refusal(o) === null && means() !== null;
+    const used = pend && !deferred && means() ? usePending(o, pend, { prompt: input.prompt, target, waiting: Boolean(wait && Array.isArray(wait.refs) && wait.refs.length > 0) }) : null;
+    const refusedAt = TJ.refusal(o);
+    o.refused = () => refusedAt !== null;
     let name = deferred ? null : tidy(candidateFor(target, rec, d, cwd, now, sid, transcriptPath, home, o));
     // An unresolved home stops every emit of this prompt, the fallbacks included (no candidate is another matter).
     // The wait decoration is skipped with them, so rec.wait_base stays for a later prompt to restore.
-    if (deferred || unresolved(home) || unresolved(waitHome)) name = null;
+    const stopped = deferred || unresolved(home) || unresolved(waitHome);
+    if (stopped) name = null;
     else {
       const refused = o.judge(name).kind === "rejected";
       if (refused && !name) name = tidy(o.noneName());
       // A session wait state decorates a work / none name and restores it on clear (#3228, ./wait-name.js).
       const waited = mine ? null : require("./wait-name").nameFor({ target, rec, own, wait, candidate: name, judged, copied: o.copied, home: waitHome, sid, prevSid });
       if (waited) { name = tidy(waited.name); o.userBase = waited.userBase; }
-      if (!refused && name === (mine ? own.last_emitted : rec.last_emitted)) name = null;
+      if (!refused && !used && name === (mine ? own.last_emitted : rec.last_emitted)) name = null;
       const keep = refused || Boolean(waited && waited.keep);
       if (!name && !keep && mark === "resume") name = tidy(resumeName(sid, rec, o));
       if (!name && !keep) name = tidy(staleHeadName(target, sid, o));
     }
+    const settled = used && used.settle(stopped ? null : name || tidy(pend.name), judged);
+    if (used) name = settled && settled.name;
     rec.manual = o.manual;
     const records = { recSid, sid, rec, own, before, ownBefore, cleared: Boolean(d.copiedName) };
     if (!name) return saveRecords(records);
     const isRepoName = () => target.kind === "none" && name === o.noneName();
-    const note = noteFor({ sid, name, title: o.seen.title, own, judged, now, isRepoName, canRename: able });
-    return publishName({ ...records, name, userBase: o.userBase, seen: o.seen, now, needsOwn: mine || Boolean(o.userBase), note });
+    // A pending name given as it is needs no note where the note asks for a record: that very record is there.
+    const recorded = Boolean(settled) && settled.asIs && byRecord(means());
+    const note = recorded ? null : noteFor({ sid, name, title: real.title, own, judged, now, isRepoName, means });
+    const { adopted, userBase } = settled || { adopted: false, userBase: o.userBase };
+    return publishName({ ...records, name, adopted, pendingId: used && pend.id, userBase, seen: real, now, needsOwn: mine || Boolean(userBase) || Boolean(used), note });
   } catch (_) {
     return NOTHING;
   }

@@ -7,6 +7,7 @@ const { readTitle } = require("./custom-title");
 const renameLog = require("./rename-log");
 const { refusedAt } = require("./title-check");
 const { stripWait } = require("./wait-name");
+const { SPAWN_NAME_KEY } = require("../../bin/lib/session-spawn/env");
 
 const NONE = Object.freeze({ kind: "none", title: null, base: null });
 
@@ -87,6 +88,28 @@ function refusal(o) {
   return refusedAt({ title, renames: o.seen.renames, own: o.own, isHookMade: () => isHookName(o, title) || isNoneName(o, title) });
 }
 
+// isReplaced(s) -> whether the title seen is only the one the hook replaced last (own.replaced), its new name not being
+// in the transcript yet: nothing named the session since (the turns tell a title set away and back), and it is no
+// display of a user's name.
+function isReplaced({ own, seen }) {
+  if (!own.replaced || own.replaced !== seen.title || (own.user_base && own.user_base.shown === seen.title)) return false;
+  if (!Number.isInteger(own.replaced_turns) || own.replaced_turns !== seen.renames.turns) return false;
+  const later = (r) => r.at > (own.emitted_at || 0);
+  return !seen.renames.done.some(later) && !(seen.renames.typed && later(seen.renames.typed));
+}
+
+// isSpawned({own, seen}) -> whether the title is still the start name of bin/wf-spawn or bin/pm-spawn (#3396), which
+// nobody has given again.
+const isSpawned = ({ own, seen }) => own.spawn_name !== undefined && own.spawn_name === seen.title && !renameLog.given(seen.renames, seen.title);
+
+// givenOf({own, seen}, title, run) -> own.given when it still speaks for title: no /rename was typed since, and run is
+// the one it is tied to, if any.
+function givenOf({ own, seen }, title, run) {
+  const g = own.given;
+  if (!g || g.name !== title || (seen.renames.typed && seen.renames.typed.at > g.at)) return null;
+  return g.run_at === undefined || (run && run.at === g.run_at) ? g : null;
+}
+
 // judge({own, rec, seen:{title, renames}, copied, sid, prevLast(), noneName()}, candidate) -> {kind: "user" | "hook" |
 // "rejected" | "none", title, base, adopted, at}: the title in force; for user, the user's own name without the hook's
 // display; for hook, whether the LLM gave it; for rejected, when. own and rec take in a title found to be the hook's,
@@ -109,15 +132,17 @@ function judge(o, candidate) {
     delete own.user_base;
   }
   const run = renameLog.boundRun(seen.renames, title, own.emitted_at ?? own.started_at);
-  if (run && run.asked) return user(stripWait(title));
+  const given = givenOf(o, title, run);
+  if ((run && renameLog.askedOf(run, own)) || (given && given.asked)) return user(stripWait(title));
   if (title === candidate) return asCandidate();
   const at = refusal(o);
   if (at !== null) return { kind: "rejected", title, base: null, at };
-  if (run) {
+  if (run || given) {
     if (isHookName(o, title)) return hook;
     takeIn(own, rec, title, true);
     return { ...hook, adopted: true };
   }
+  if (isSpawned(o)) return hook;
   // A record from before user_base: the decoration of a user name shows in work_user_name only.
   if (!own.user_base && rec.work_user_name !== undefined && stripWait(title) === rec.work_user_name) return user(rec.work_user_name);
   if (isHookName(o, title)) return hook;
@@ -136,14 +161,18 @@ function isAbsent(file) {
 
 // openTitle({own, rec, d, mark, sid, transcriptPath, launch}) -> {seen:{title, renames}, copied, manual}: one read of the
 // transcript for the whole prompt, rec's cache left as it was (manual is the new one). launch, the hook input's
-// session_title, is a --name only on the very first prompt; later it holds the hook's own names too.
+// session_title, is a --name only on the very first prompt; later it holds the hook's own names too. A --name that a
+// spawn command made (it is in SPAWN_NAME_KEY as well) is own.spawn_name, not the user's.
 function openTitle({ own, rec, d, mark, sid, transcriptPath, launch }) {
   const scratch = { manual: rec.manual };
   const seen = readTitle(scratch, transcriptPath);
   const first = !own.exists && !mark && !d.clearInherited && Boolean(transcriptPath);
-  if (first && typeof launch === "string" && launch && isAbsent(transcriptPath)) own.launch_name = launch;
+  const launched = first && typeof launch === "string" && launch && isAbsent(transcriptPath) ? launch : null;
+  const spawned = process.env[SPAWN_NAME_KEY];
+  if (first && spawned && (seen.title ?? launched) === spawned) own.spawn_name = spawned;
+  else if (launched) own.launch_name = launched;
   if (d.copiedName) own.copy_pending = true;
   return { seen, copied: settleCopy(own, seen, sid, transcriptPath), manual: scratch.manual };
 }
 
-module.exports = { judge, refusal, titleInForce, openTitle, sessionTitle, settleCopy };
+module.exports = { judge, refusal, titleInForce, isReplaced, isSpawned, takeIn, openTitle, sessionTitle, settleCopy };

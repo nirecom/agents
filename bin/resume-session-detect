@@ -74,10 +74,16 @@ function pmRetypeNote(upstreamSid) {
   }
 }
 
-// renameOf(downstreamSid, upstreamSid, view) -> {name, is_asked_for}, the title this session takes over (#3326), or null.
+// renameOf(downstreamSid, upstreamSid, view) -> {tool, input}, the call that gives this session the title it takes over
+// (#3326), or null: nothing to take over, or no tool to call. A name the hook must give is recorded for it (#3396).
 function renameOf(downstreamSid, upstreamSid, view) {
   try {
-    return require("../hooks/user-prompt-submit-issue-title/inherited-title").renameFor({ downstreamSid, upstreamSid, view });
+    const taken = require("../hooks/user-prompt-submit-issue-title/inherited-title").renameFor({ downstreamSid, upstreamSid, view });
+    if (!taken) return null;
+    const { name, asked, record, call } = taken;
+    if (!record) return call;
+    const { recordPending } = require("../hooks/user-prompt-submit-issue-title/pending-name");
+    return recordPending(downstreamSid, { name, asked, kind: "resume" }) === "recorded" ? call : null;
   } catch {
     return null; // fail-open: the next prompt's title hook names the session
   }
