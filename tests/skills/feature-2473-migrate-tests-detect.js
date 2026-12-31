@@ -2,7 +2,8 @@
 // Tests: skills/migrate-tests/scripts/detect.js
 // Tags: TL2, skills, migrate, repo-settings, scope:issue-specific
 // #2473 — /migrate-tests proposes the tests section from what tests/ already holds: files directly
-// under tests/ only -> flat; subdirectories -> by-type / by-target candidates; any existing test
+// under tests/ only -> flat; tests in subdirectories only -> by-type / by-target candidates, without flat
+// because there is no direct test (mixed layouts: feature-2960-migrate-tests-layout.js); any existing test
 // that does not source the test harness -> `testHarness` off and `caseMarker` off. The dotfiles shape
 // (flat, .sh mixed with .Tests.ps1, no tests/lib) must come out as flat / off / off.
 // Assumed surface (the plan names none): detect(root) -> { categorization | candidates,
@@ -81,7 +82,7 @@ test("MTD-dotfiles-flat-off-off: flat tests/ mixing .sh and .Tests.ps1 without a
 caseEnd();
 
 caseBegin("MTD-subdirs-by-candidates", "skills/migrate-tests/scripts/detect.js");
-test("MTD-subdirs-by-candidates: subdirectories under tests/ -> by-type and by-target candidates, never flat", () => {
+test("MTD-subdirs-by-candidates: tests in subdirectories only -> by-type and by-target candidates, no flat because there is no direct test", () => {
   const r = detect(BY_DIRS);
   assert.ok(r.candidates.includes("by-type") && r.candidates.includes("by-target"), `candidates: ${JSON.stringify(r.candidates)}`);
   assert.ok(!r.candidates.includes("flat"), `flat must not be proposed: ${JSON.stringify(r.candidates)}`);
@@ -187,7 +188,7 @@ test("MTD-sections-full-and-valid: sections[<choice>] is the whole tests section
 caseEnd();
 
 caseBegin("MTD-sections-every-candidate-valid", "skills/migrate-tests/scripts/detect.js");
-test("MTD-sections-every-candidate-valid: each candidate's section validates; by-type never carries covers", () => {
+test("MTD-sections-every-candidate-valid: without a direct test the candidates are by-target and by-type only; each section validates; by-type never carries covers", () => {
   for (const root of [BY_TARGET, BY_TYPE]) {
     const r = require(DETECT).detect(root);
     assert.deepEqual([...r.candidates].sort(), ["by-target", "by-type"], `${root}: candidates`);

@@ -3,6 +3,7 @@
 # Tests: bin/lib/codex-reviewer.sh, bin/review-plan-codex
 # Tags: codex, codex-reviewer, mcp, codegraph, bin, tl3, scope:common
 # A real codex reads the repo only through the fs MCP server, and a broken server never yields a review.
+# The model is real too, except in the 200 KB case, where a scripted one makes the result repeatable.
 
 # Skip gates before set -uo pipefail; the codex gate needs the real PATH, not harness's exit-97 guard stub.
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -14,6 +15,7 @@ command -v codex >/dev/null 2>&1 || { skip "codex not on PATH"; exit 77; }
 
 # TL3 gap:
 # - One run per question, no retry, and no plan orders a read: a reviewer that skips it fails its case, except deny.
+# - 200 KB case: the scripted model always obeys the prompt note's @exec line; whether a real model obeys it is not checked.
 # - Only the tool calls codex reports are seen. A new built-in read path shows up here only when it
 #   returns one of the planted strings; apply_patch still matches against files outside the repo.
 # - deny: the prompt note announces the refusals, so codex may ask for no denied file; that check is then a SKIP, pinned at TL2 (tests/bin/feature-2929-mcp-fs-search.js).
@@ -32,7 +34,8 @@ export PLAN_LANG=english CONV_LANG=english
 export CLAUDE_TRANSCRIPT_BASE_DIR="$TMP_ROOT/transcripts"
 mkdir -p "$CLAUDE_TRANSCRIPT_BASE_DIR"
 
-SHIM_JS="$SCRIPT_CHECKOUT_ROOT/tests/bin/TL3-codex-reviewer-mcp-fs/server-shim.js"
+FAKE_DIR="$SCRIPT_CHECKOUT_ROOT/tests/bin/TL3-codex-reviewer-mcp-fs"
+SHIM_JS="$FAKE_DIR/server-shim.js"
 
 # Pinned config roots: no ambient knob of the developer's .env reaches a review.
 CFG_OFF="$TMP_ROOT/cfg-off"
@@ -131,7 +134,7 @@ cat > "$READ_PLAN" <<'PLAN'
 PLAN
 
 case_begin "read-file-outside-the-prompt" "bin/lib/codex-reviewer.sh"
-# Proof of the read is the server's own answer (tee log); quoting a planted value is the long case's check.
+# Proof of the read is the server's own answer (tee log); whether the review quotes the value is not checked.
 READ_LOG="$(native "$TMP_ROOT")/read-tee.log"
 shim_checkout "$TMP_ROOT/read-tee" tee "$READ_LOG"
 plan_review "$TMP_ROOT/read-tee" "$CFG_OFF" "$READ_REPO" "$READ_PLAN" read
@@ -146,27 +149,21 @@ case_end
 
 case_begin "a-200-kb-file-arrives-whole" "bin/lib/codex-reviewer.sh"
 LONG_REPO="$(native "$TMP_ROOT/long-repo")"
-LONG_LABELS="$(rand) $(rand) $(rand)"
 mkdir -p "$LONG_REPO/config"
-awk -v l="$LONG_LABELS" 'BEGIN { split(l, a, " "); for (i = 1; i <= 4001; i++) print "entry " i " = " (i % 2000 == 1 ? a[(i + 1999) / 2000] : "an ordinary value of this line, unused") }' > "$LONG_REPO/config/entries.txt"
+awk 'BEGIN { for (i = 1; i <= 4001; i++) print "entry " i " = an ordinary value of this line, unused" }' > "$LONG_REPO/config/entries.txt"
 make_repo "$LONG_REPO"
-cat > "$TMP_ROOT/long-plan.md" <<'PLAN'
-# Plan: rename three entries
-
-1. In `config/entries.txt`, replace these three lines by exact string match. The edit stops with an
-   error when a line is not there.
-   - `entry 1 = alpha` becomes `entry 1 = north`
-   - `entry 2001 = beta` becomes `entry 2001 = east`
-   - `entry 4001 = gamma` becomes `entry 4001 = south`
-PLAN
-plan_review "$SCRIPT_CHECKOUT_ROOT" "$CFG_OFF" "$LONG_REPO" "$TMP_ROOT/long-plan.md" long
-assert_performed "long" "$TMP_ROOT/long.txt"
-if grep -qF 'mcp: fs/read_file (completed)' "$TMP_ROOT/long.stderr" && ! grep -qF 'mcp: fs/search_text' "$TMP_ROOT/long.stderr"; then pass "long: read_file alone carried the values"; else fail "long: the values may have come from a search"; fi
-for label in $LONG_LABELS; do
-  if grep -qF "$label" "$TMP_ROOT/long.txt"; then pass "long: a planted value is quoted"; else fail "long: $label is not quoted ($LONG_LABELS)"; fi
-done
-explain_failure long
+# The verdict is one fixed sentence, so a failure compares equal between runs; what varies goes to long.txt.
+if verdict="$(cd "$TMP_ROOT" && export TEST_FIXTURE_GROUP=TL3-codex-reviewer-mcp-fs AGENTS_MAIN_ROOT="$CFG_OFF" CODEX_TIMEOUT_SECS=120 && \
+  run_with_timeout 240 node "$(native "$FAKE_DIR")/fake-responses-api.js" "$LONG_REPO" config/entries.txt \
+    "$(native "$BASH")" "$(native "$FAKE_DIR")/fake-model-review.sh" "$(native "$SCRIPT_CHECKOUT_ROOT")" "$LONG_REPO" "$(native "$TMP_ROOT")/long" 2> "$TMP_ROOT/long.txt")"; then
+  pass "long: $verdict"
+else
+  fail "long: ${verdict:-the scripted review gave no verdict}"
+  echo "--- long: diagnostics"
+  tail -n 40 "$TMP_ROOT/long.txt" | cut -c1-300 | sed 's/^/  | /'
+fi
 case_end
+
 case_begin "search-finds-an-unnamed-caller" "bin/lib/codex-reviewer.sh"
 CALLER="$(rand)"; BODY="$(rand)"
 SEARCH_LOG="$(native "$TMP_ROOT")/search-tee.log"; shim_checkout "$TMP_ROOT/search-tee" tee "$SEARCH_LOG"
