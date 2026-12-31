@@ -345,6 +345,10 @@
     {"file":"bin/lib/procedure-steps/worker-dispatch.js","allow":["TARGET_MAIN_ROOT"],"forms":[],"reason":"reads the target main root that bin/worker-dispatch-paths prints and names it in the lines it prints"},
     {"file":"skills/issue-create/scripts/issue-create-driver/route.js","allow":["AGENTS_MAIN_ROOT"],"forms":[],"reason":"writes the agents_main_root key of the survey worker's payload"},
     {"file":"skills/worktree-start/scripts/worktree-start-driver.js","allow":["TARGET_MAIN_ROOT"],"forms":[],"reason":"handles the main worktree of the repository it works on"},
+    {"file":"bin/lib/pm-watch/hint.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command a PM session runs, which names the tool of the agents main checkout"},
+    {"file":"bin/lib/pm-watch/run.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command a PM session runs, which names the tool of the agents main checkout"},
+    {"file":"tests/lib/pm-watch-fixture.js","allow":[],"forms":["agents-root-subpath"],"reason":"holds the command line the watch prints, which names a tool of the agents main checkout"},
+    {"file":"tests/hooks/feature-2944-dashboard-display.js","allow":[],"forms":["agents-root-subpath"],"reason":"feeds the Stop hook the command line the model runs, which names the tool of the agents main checkout"},
     {"file":"bin/github-issues/sync-labels.sh","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"copied from the agents repository: reaches the forge detector of the agents main worktree","repo":"dotfiles"}
   ]
 }

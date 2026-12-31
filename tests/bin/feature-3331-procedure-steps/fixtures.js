@@ -70,7 +70,13 @@ const PR = "https://github.com/example/widget/pull/7";
 const preflight = (o = {}) => `RUN_TL4=${o.tl4 || "ON"}\nGATE_RC=${o.rc === undefined ? 0 : o.rc}\n${(o.cats || []).map((c) => `CATEGORY: ${c}\tQUESTION: Did you check ${c}?\n`).join("")}`
   + `${o.extra || ""}PR_URL=${PR}\nPR_NUMBER=7\nPREFLIGHT=${o.status || "ok"}\nPREFLIGHT_REASON=\n`;
 
+// The SEND output of `bin/pm-notify next` (bin/lib/pm-notify/next.js): the fields, then the message between two marks.
+const NOTE_HEAD = "SEND\nID=note-1\nPM_ID=PM1\nPM_NAME=pm-one\nSESSION=pm-full-1\nISSUE=#7\nPOINT=plan-approved\nPR=-\n";
+const NOTE_MESSAGE = ["plan-approved #7", "first summary line of the fixture", "second summary line of the fixture"];
+const note = (message = NOTE_MESSAGE, head = NOTE_HEAD) => `${head}MESSAGE_BEGIN\n${message.map((l) => `${l}\n`).join("")}MESSAGE_END\n`;
+
 module.exports = {
+  NOTE_HEAD, NOTE_MESSAGE, note,
   LIST, PM, askRule, PROBE, PROBED, noPeer, failover, peer, PAUSE, RESUME, timer, wait, gate, DIALOG, RESOLVED, entry, FINAL, prepared, SELF,
   notes, CALLER, tsv, UNSUPPORTED, APPEND, row, SOURCE, source, PR, preflight,
 };

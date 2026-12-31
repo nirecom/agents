@@ -35,7 +35,7 @@ const deleteHead = ({ wt, number }) => [
 ];
 
 function notify(c) {
-  const records = R.pmRecords(c, "merge");
+  const records = R.mergeRecords(c);
   return records.length > 0 ? [records, step("Send them per skills/_shared/pm-notify.md; a failure does not stop you.")] : [];
 }
 
@@ -61,7 +61,7 @@ function start(c) {
   const s = { ...R.checkout(), number: pr.number };
   if (pr.state === "NONE") return bootstrap(c, s);
   need(pr.number, "pr-state named no PR number");
-  if (pr.state === "MERGED") return c.answer("run", [deleteHead(s), DONE]);
+  if (pr.state === "MERGED") return c.answer("run", [deleteHead(s), notify(c), DONE]);
   if (channel === "web-merge") stop("the human merges this PR on the web; run /get-release-approval");
   if (approvedNumber(c) !== pr.number) stop(`the approval names another PR than #${pr.number}; run /get-release-approval again`);
   c.save({ phase: "merge", ...s });

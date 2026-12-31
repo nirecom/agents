@@ -37,6 +37,10 @@ To close an issue as `status:migrated` or `status:cancelled` (uses `--reason "no
 /issue-close-migrated <N> --type cancelled             # cancelled with no successor
 ```
 
+A `meta` issue is refused as `<M>` unless `<N>` is one too, and nothing is written: a meta issue holds no work of its own, so work moved there is not picked up. The refusal lists the open sub-issues of `<M>`; run the command again with the fitting one, or file one with `/issue-create`. `/sweep-issues` applies the same check.
+
+A defect that already has an issue and was hit again is reported on that issue, once per session, with `bin/github-issues/recurrence.sh report --issue <N> --text-file <file>`; `recurrence.sh count --issue <N>` prints how many sessions reported it.
+
 ### Backfill Projects v2 board cards (catch-up) — *Migration (catch-up)*
 
 Open issues with no card (or Content Date) on the repo's resolved board — list, then backfill them:

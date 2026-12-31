@@ -96,6 +96,11 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
   `bin/plan-link` prints a session's plan-link line.
 - **Related**: [architecture/claude-code/plan-sync.md](../architecture/claude-code/plan-sync.md)
 
+### PM dashboard
+- **Definition**: The display in which a PM session shows the user its issue sequence table: one table per wave, with each issue's status worked out at display time and never saved.
+- **Short forms**: `dashboard`
+- **Related**: [architecture/claude-code/pm-progress.md](../architecture/claude-code/pm-progress.md)
+
 ### PM id
 
 - **Definition**: The internal id `/pm-init` assigns to a PM session automatically; it never changes and is never reused.

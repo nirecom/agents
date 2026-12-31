@@ -1,23 +1,36 @@
 "use strict";
 // `bin/pm-notify next` (#2942, #3205): hands out the next pending or undelivered notification of the calling session.
-// The owner is looked up again on every try (owner, 2000 ms), so a resend reaches the current PM. A note tied to
-// a forge state (reopen: OPEN, merge: CLOSED) is dropped once that state no longer holds; a note with no owner
-// is dropped; an undecidable one (several holders included) stays undelivered with its reason. When the owner
+// The owner is looked up again on every try (owner, 2000 ms), so a resend reaches the current PM. A reopen is dropped
+// once its issue is not OPEN, a merge while its PR is not MERGED (without a PR it is sent as unconfirmed), any note
+// with no owner; an undecidable one (several holders included) stays undelivered with its reason. When the owner
 // differs from the first owner record (a detach done outside the workflow), a detach note for the first owner is added.
-// Prints `SEND` with ID/PM_ID/PM_NAME/SESSION/ISSUE/POINT and marks the note sending, or nothing when none is left.
-// A note still `sending` (handed out, never settled: an interrupted send) is handed out again; the PM drops the
-// repeat by id. A note whose issue cannot be read stays undelivered and reaches unassigned.jsonl at close.
+// Prints `SEND` with ID/PM_ID/PM_NAME/SESSION/ISSUE/POINT/PR and the message between MESSAGE_BEGIN and MESSAGE_END,
+// and marks the note sending, or nothing when none is left. A note still `sending` (an interrupted send) is handed out
+// again; the PM drops the repeat by id. A note whose issue cannot be read reaches unassigned.jsonl at close.
 
 const C = require("./common");
+const { prStatesOf } = require("./pr-state");
 const { batchedGraphql, refKey } = require("../forge-issue-links");
-
-const STATE_BOUND = { reopen: "OPEN", merge: "CLOSED" };
 
 // forgeStateOf(ref) -> "OPEN" | "CLOSED" | null (unreadable).
 function forgeStateOf(ref) {
   const r = batchedGraphql([ref], { fields: "number state", readNode: (n) => ({ ok: true, state: n.state || null }) }, { timeoutMs: C.OWNER_TIMEOUT_MS });
   const v = r.ok ? r.results[refKey(ref.repo, ref.number)] : null;
   return v && v.ok ? v.state : null;
+}
+
+// stateStop(note, ref) -> {drop} or {undecidable} when the forge says the point does not hold or cannot tell, else null.
+function stateStop(note, ref) {
+  if (note.point === "reopen") {
+    const st = forgeStateOf(ref);
+    if (!st) return { undecidable: "forge-state-unread" };
+    return st === "OPEN" ? null : { drop: `forge-state-changed: ${st}` };
+  }
+  const pr = note.point === "merge" ? C.prOf(note) : null;
+  if (!pr) return null;
+  const st = prStatesOf([pr], { deadlineAt: Date.now() + C.OWNER_TIMEOUT_MS })[refKey(pr.repo, pr.number)];
+  if (typeof st !== "string") return { undecidable: "pr-state-unread" };
+  return st === "MERGED" ? null : { drop: "pr-not-merged" };
 }
 
 // targetOf(note, ref, ctx) -> {send:{id, name, session}} | {drop: reason} | {undecidable: reason}, plus
@@ -30,12 +43,8 @@ function targetOf(note, ref, ctx) {
     if (g.pm.archived_at) return { drop: "pm-ended" };
     return { send: { id: g.pm.id, name: C.S.nameOf(g.pm), session: g.session_id } };
   }
-  const bound = STATE_BOUND[note.point];
-  if (bound && ctx.forgeState) {
-    const st = forgeStateOf(ref);
-    if (!st) return { undecidable: "forge-state-unread" };
-    if (st !== bound) return { drop: `forge-state-changed: ${st}` };
-  }
+  const stop = ctx.forgeState ? stateStop(note, ref) : null;
+  if (stop) return stop;
   const r = C.decidedOwnerOf(ref, C.OWNER_TIMEOUT_MS, ctx.entries);
   if (!r.ok) return { undecidable: r.reason };
   // --- BEGIN temporary: pm.tag → pm.id migration added 2026-12-02 ---
@@ -79,7 +88,9 @@ function next(argv) {
     C.updateNotes(sid, (ns, rs) => apply(ns, rs, note, t, sid));
     if (t.record) records[C.keyOf(ref)] = t.record;
     if (t.send) {
-      return ["SEND", `ID=${note.id}`, `PM_ID=${t.send.id}`, `PM_NAME=${t.send.name || t.send.id}`, `SESSION=${t.send.session}`, `ISSUE=${note.issue}`, `POINT=${note.point}`];
+      const pr = C.prOf(note);
+      return ["SEND", `ID=${note.id}`, `PM_ID=${t.send.id}`, `PM_NAME=${t.send.name || t.send.id}`, `SESSION=${t.send.session}`, `ISSUE=${note.issue}`, `POINT=${note.point}`,
+        `PR=${pr ? C.prText(pr) : "-"}`, "MESSAGE_BEGIN", ...C.messageLines(note), "MESSAGE_END"];
     }
   }
   return [];

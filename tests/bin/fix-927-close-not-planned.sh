@@ -54,9 +54,24 @@ run_case "P4: missing issue number" 1 \
 run_case "P5: migrated --into present but N missing" 1 \
     --type migrated --into 123
 
+# Helper: gh-view <state> <gh args...> beside a stub — answers `issue view` as gh does, honoring --jq.
+_make_view_stub() {
+    cat > "$1/gh-view" << 'VIEWEOF'
+#!/bin/bash
+state="$1"; filter="."; shift
+while [[ $# -gt 0 ]]; do
+    if [[ "$1" == "--jq" || "$1" == "-q" ]]; then filter="$2"; fi
+    shift
+done
+printf '{"state":"%s","title":"an issue","labels":[]}' "$state" | jq -rc "$filter"
+VIEWEOF
+    chmod +x "$1/gh-view"
+}
+
 # P6: source issue is CLOSED → exit 1 with error mentioning OPEN
 _tmp_p6=$(mktemp -d)
-printf '#!/bin/bash\necho "CLOSED"\n' > "$_tmp_p6/gh"
+_make_view_stub "$_tmp_p6"
+printf '#!/bin/bash\nexec "$(dirname "$0")/gh-view" CLOSED "$@"\n' > "$_tmp_p6/gh"
 chmod +x "$_tmp_p6/gh"
 _rc_p6=0
 _out_p6=$(PATH="$_tmp_p6:$PATH" bash "$SCRIPT" --type cancelled 999 2>&1) || _rc_p6=$?
@@ -71,10 +86,12 @@ rm -rf "$_tmp_p6"
 
 # P7: source OPEN but destination CLOSED (--type migrated --into 222 111) → exit 1
 _tmp_p7=$(mktemp -d)
+_make_view_stub "$_tmp_p7"
 cat > "$_tmp_p7/gh" << 'GHEOF'
 #!/bin/bash
 # Return OPEN for issue 111, CLOSED for issue 222
-if [[ "$*" == *"111"* ]]; then echo "OPEN"; else echo "CLOSED"; fi
+if [[ "$*" == *"111"* ]]; then state=OPEN; else state=CLOSED; fi
+exec "$(dirname "$0")/gh-view" "$state" "$@"
 GHEOF
 chmod +x "$_tmp_p7/gh"
 _rc_p7=0
@@ -95,6 +112,7 @@ rm -rf "$_tmp_p7"
 #   $CAPTURE_DIR/captured_comment — body passed to "gh issue comment"
 _make_capturing_stub() {
     local tmpdir="$1"
+    _make_view_stub "$tmpdir"
     cat > "$tmpdir/gh" << 'GHEOF'
 #!/bin/bash
 # Stub gh: handles view (returns OPEN), edit, comment, close — captures args.
@@ -105,8 +123,7 @@ case "$subcommand" in
         action="$1"; shift
         case "$action" in
             view)
-                echo "OPEN"
-                exit 0
+                exec "$(dirname "$0")/gh-view" OPEN "$@"
                 ;;
             edit)
                 echo "$*" > "$CAPTURE_DIR/captured_edit"

@@ -3,7 +3,7 @@
 // a pm_owner_records value names the PM's id; a PML2 also takes the waits no PM owns in a repo it is the PML2 of.
 
 const path = require("path");
-const { refDisplay } = require("../issue-identity");
+const { refDisplay, refKey, resolveRepo } = require("../issue-identity");
 const { takeCensusDetail, summaryOf } = require("../session-census");
 
 const WAIT_LINES_MAX = 5;
@@ -20,6 +20,19 @@ function ownRefsOf(raw) {
     out.push({ ref: { repo: m[1], number: Number(m[2]) }, pmId: v && typeof v.pm_id === "string" ? v.pm_id : null });
   }
   return out;
+}
+
+// assignedIssuesOf({sid, raw}, homeRepo) -> [{repo, number}]: the issues a session works on, from its pm_owner_records
+// and its intent's `## Issues`, each once; an intent ref without a repo is in homeRepo.
+function assignedIssuesOf(session, homeRepo) {
+  const { getClosesIssues } = require("../../workflow-state/session-facts");
+  const refs = ownRefsOf(session.raw).map((o) => o.ref).concat(getClosesIssues(session.sid) || []);
+  const byKey = new Map();
+  for (const ref of refs) {
+    const key = refKey(ref, homeRepo);
+    if (!byKey.has(key)) byKey.set(key, { repo: resolveRepo(ref, homeRepo), number: ref.number });
+  }
+  return [...byKey.values()];
 }
 
 function defaultPml2Of(repo) {
@@ -122,4 +135,4 @@ function waitLinesOf(role, opts) {
   }
 }
 
-module.exports = { waitsFor, describe, waitLinesOf, WAIT_LINES_MAX };
+module.exports = { ownRefsOf, assignedIssuesOf, waitsFor, describe, waitLinesOf, WAIT_LINES_MAX };

@@ -1,7 +1,7 @@
 "use strict";
 // tests/skills/feature-3331-drivers-release-approval.js
 // Tests: skills/get-release-approval/scripts/get-release-approval-driver.js
-// Tags: TL2, get-release-approval, user-verified, web-merge, skill-driver, directive-output, scope:issue-specific, issue-3331
+// Tags: TL2, get-release-approval, user-verified, web-merge, skill-driver, directive-output, scope:issue-specific, issue-3331, issue-2944
 // #3331: /get-release-approval as driver output. The approval sentinel is printed only by
 // `--at present --result presented`, after every check before it has passed.
 // TL3 gap (what this test does NOT catch): the Stop hook that asks for the echo after the PR line, and the
@@ -210,6 +210,29 @@ test("approval: the web-merge channel asks nothing and never echoes", () => {
     if (action === "run") expectRun(G, r, notify);
     else expectHalt(G, r);
     notPresentable(sid);
+  }
+});
+caseEnd();
+
+caseBegin("approval: a web merge records the PR when pr-state names it", "skills/get-release-approval/scripts/get-release-approval-driver.js");
+test("approval: a web merge records the PR when pr-state names it", () => {
+  const records = (pr) => ["#12", "other/app#13"].map((ref) => `RUN_CONTINUE bin/pm-notify record --point merge --issue ${ref}${pr}`);
+  const answer = (url) => ({ stdout: `PR_STATE=MERGED\nPR_NUMBER=7\nPR_MERGE_STATE=CLEAN\nPR_URL=${url}\nPR_HEAD_SHA=abc1234\n` });
+  const ways = {
+    "preflight saw the merge": (merge) => begin({ [S.nextStep]: step("web-merge-pending"), [S.preflight]: pre({ status: "web_merge_done" }), [S.prState]: merge }).r,
+    "the wait saw the merge": (merge) => {
+      const { sid } = begin({ [S.nextStep]: step("web-merge-pending"), [S.preflight]: pre({ status: "web_merge_pending" }), [S.prState]: merge });
+      return G.at("web-merge", sid, { result: "merged" });
+    },
+  };
+  for (const [name, run] of Object.entries(ways)) {
+    expectRun(G, run([{ match: "--merge-state", ...answer(URL7) }]), records(` --pr ${URL7}`));
+    for (const merge of [{ exit: 1, stderr: "fixture failure" }, { ...answer(URL7), exit: 1 }, answer("")]) {
+      const r = run([{ match: "--merge-state", ...merge }]);
+      expectRun(G, r, records(""));
+      assert.strictEqual(G.calls(S.prState).filter((c) => c.argv.includes("--merge-state")).length, 1, name);
+      unsent(r);
+    }
   }
 });
 caseEnd();

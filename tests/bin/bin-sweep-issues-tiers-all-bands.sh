@@ -37,6 +37,7 @@ make_fixture() {
     mkdir -p "$FAKE/bin/github-issues" "$GHDIR" "$REPO/bin"
     cp -R "$SCRIPT_CHECKOUT_ROOT/bin/sweep-issues" "$SCRIPT_CHECKOUT_ROOT/bin/lib" "$SCRIPT_CHECKOUT_ROOT/bin/sweep-issues.sh" \
           "$SCRIPT_CHECKOUT_ROOT/bin/run-with-timeout.sh" "$SCRIPT_CHECKOUT_ROOT/bin/scan-outbound.sh" "$FAKE/bin/"
+    cp -R "$SCRIPT_CHECKOUT_ROOT/bin/github-issues/lib" "$FAKE/bin/github-issues/"
     printf '#!/bin/bash\nexit 0\n' > "$FAKE/bin/is-github-dotcom-remote"
 
     local h
@@ -107,13 +108,15 @@ STUB
 # A bin/lib/*.sh sourced by the copied entrypoints may resolve a sibling helper by basename;
 # absent from the fixture, its guard fails closed instead of running. Aborts: a setup defect.
 assert_fixture_lib_deps_resolved() {
-    local missing="" lib dep names
+    local missing="" lib file dep names
     names=" $(find "$FAKE/bin" -name '*.sh' | sed 's|.*/||' | tr '\n' ' ')"
     for lib in $(grep -rhoE --include='*.sh' 'lib/[A-Za-z0-9_-]+\.sh' "$FAKE/bin/sweep-issues.sh" "$FAKE/bin/sweep-issues" | sort -u); do
-        if [ ! -f "$FAKE/bin/$lib" ]; then missing="$missing $lib(not-copied)"; continue; fi
+        file="$FAKE/bin/$lib"
+        [ -f "$file" ] || file="$FAKE/bin/github-issues/$lib"
+        if [ ! -f "$file" ]; then missing="$missing $lib(not-copied)"; continue; fi
         while IFS= read -r dep; do
             [[ "$names" == *" $dep "* ]] || missing="$missing $dep(referenced-by:$lib)"
-        done < <(grep -oE '[A-Za-z0-9_-]+\.sh\b' "$FAKE/bin/$lib" | sort -u)
+        done < <(grep -vE '^[[:space:]]*#' "$file" | grep -oE '[A-Za-z0-9_-]+\.sh\b' | sort -u)
     done
     [ -z "$missing" ] && return 0
     fail "fixture: shadow bin/ is missing helper(s) that a sourced library resolves at runtime:$missing"

@@ -314,11 +314,12 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   `additionalContext` at the top level or in `hookSpecificOutput`) is merged into the display guard's
   answer. A guard that crashes or times out never hides the other one.
 - `stop-verbatim-display-guard.js` (Stop, run by the entry above, #3382) — keeps a body a CLI registered
-  for display (`hooks/lib/verbatim-display/`: the Final Report, the session-close findings) from staying
-  in the tool result only:
+  for display (`hooks/lib/verbatim-display/`: the Final Report, the session-close findings, the PM
+  dashboard) from staying in the tool result only:
   - **Unshown body** — blocks once per turn and registration; the reason carries the body itself to print.
   - **Shown body** — records that the findings were surfaced, and asks once per registration to resume
     `/session-close` while its closing marks are open.
+  - **Undecidable body** — never blocks; writes the kind and the reason on one stderr line (#2944).
   - **Exits** — silent under `WORKFLOW_OFF`, for an aborted workflow (`hooks/lib/workflow-exits.js`, which
     also holds the exit text of every reason), and while a plan presentation awaits approval. When it
     already asked in this turn it lets the Stop pass with a `systemMessage` and a warning finding.

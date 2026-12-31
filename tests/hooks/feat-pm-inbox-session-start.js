@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/session-start/pm-inbox.js
-// Tags: TL1, scope:issue-specific, pm-session, session-start, issue-2942
+// Tags: TL1, scope:issue-specific, pm-session, session-start, issue-2942, issue-2944
 // #2942: at SessionStart only a PM session runs its inbox (bin/lib/pm-notify/inbox.js runInbox) within the
 // hook's budget; no budget left or any inbox error gives one fail-open line instead. runInbox is stubbed.
 // TL3 gap (what this test does NOT catch):
@@ -69,5 +69,32 @@ test("IB3 no budget left gives the fail-open line without running the inbox", ()
 test("IB3 an inbox that throws gives the fail-open line", () => {
   const s = pmSid();
   withInbox(() => { throw new Error("lock busy"); }, (lines) => assert.deepStrictEqual(lines(s, 1500), ["", LATER]));
+});
+caseEnd();
+
+caseBegin("pm-inbox-with-watch-hint", "hooks/session-start/pm-inbox.js");
+test("IB4 #2944 a PM with no running watch gets the start hint added; the inbox lines stay whole and in order", (t) => {
+  const savedClaudeDir = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = path.join(process.env.WORKFLOW_STATE_DIR, "no-claude-config");
+  t.after(() => { if (savedClaudeDir === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = savedClaudeDir; });
+  const s = sid();
+  P.seedPm(s, P.pm({ id: "pm-inboxaaaaa", name: "PM-ib4", issues: [] }));
+  const isHint = (l) => l.includes("pm-watch");
+  const cases = [
+    [() => "[pm-inbox] 2 notifications\n- one\n- two", 1500, ["[pm-inbox] 2 notifications", "- one", "- two"]],
+    [() => "", 1500, []],
+    [() => "never", 0, [LATER]],
+    [() => { throw new Error("lock busy"); }, 1500, [LATER]],
+  ];
+  for (const [run, budget, own] of cases) {
+    withInbox(run, (lines) => {
+      const got = lines(s, budget);
+      assert.ok(got.some(isHint), JSON.stringify(got));
+      assert.ok(got.some((l) => l.includes("run_in_background")), JSON.stringify(got));
+      assert.deepStrictEqual(got.filter((l) => l !== "" && (l === LATER || own.includes(l))), own);
+      const at = got.indexOf(own[0]);
+      assert.deepStrictEqual(own.length ? got.slice(at, at + own.length) : [], own);
+    });
+  }
 });
 caseEnd();

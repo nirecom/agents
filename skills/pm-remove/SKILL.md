@@ -26,5 +26,5 @@ When `pm_archived=true`, tell the user that this PM is archived, its PM id is ne
 ### PMR-3 — Issue sequence table (`pm_archived=false` only)
 
 The hook has already dropped the removed issues from the table.
-Run `node "$AGENTS_MAIN_ROOT/bin/pm-state" show --session "$CLAUDE_CODE_SESSION_ID"`.
-Re-check any unverified row per `skills/pm-init/SKILL.md` PMI-4, and present the result to the user.
+Run `node "$AGENTS_MAIN_ROOT/bin/pm-state" show --session "$CLAUDE_CODE_SESSION_ID"` for your own check.
+Re-check any unverified row, save the table when it changed, and show it to the user per `skills/pm-init/SKILL.md` PMI-4.

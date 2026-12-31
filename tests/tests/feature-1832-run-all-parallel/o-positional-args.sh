@@ -115,14 +115,14 @@ case_single_file() {
 }
 
 case_glob_pattern() {
-    run_all "tests/t*.sh"
-    # Pathname expansion is sorted, so the order is a fact, not a coincidence.
+    run_all --lanes 1 "tests/t*.sh"
+    # Expansion is sorted; one lane makes the fixtures' log order follow it.
     assert_eq "o-pos/glob/executed-is-3" "3" "$(executed_of)"
     assert_eq "o-pos/glob/exact-set-and-order" "t1 t2 t3" "$(order_of)"
 }
 
 case_multiple_patterns() {
-    run_all "tests/t3.sh" "tests/t1.sh"
+    run_all --lanes 1 "tests/t3.sh" "tests/t1.sh"
     assert_eq "o-pos/multi/executed-is-2" "2" "$(executed_of)"
     # Argument order wins over lexical order: the runner walks "$@" in order.
     assert_eq "o-pos/multi/runs-in-argument-order" "t3 t1" "$(order_of)"
@@ -131,7 +131,7 @@ case_multiple_patterns() {
 # OBSERVED, NOT DESIRED: overlapping patterns are not de-duplicated — a file named
 # by two patterns runs twice. Pinned so the rewrite can't change it by accident.
 case_overlapping_patterns() {
-    run_all "tests/t1.sh" "tests/t*.sh"
+    run_all --lanes 1 "tests/t1.sh" "tests/t*.sh"
     assert_eq "o-pos/overlap/duplicate-not-deduped-executed-is-4" "4" "$(executed_of)"
     assert_eq "o-pos/overlap/duplicate-runs-twice" "t1 t1 t2 t3" "$(order_of)"
 }
@@ -268,7 +268,7 @@ case_ambient_sanitized() {
     # invocation that silently ran nothing cannot satisfy it.
     export TEST_MAX_LANES_PER_HOST=hostile RUN_ALL_DEADLINE=1 RUN_ALL_PROGRESS=hostile
     export RUN_ALL_REAP=hostile FEATURE_644_PHASE=9
-    run_all "tests/t*.sh"
+    run_all --lanes 1 "tests/t*.sh"
     unset TEST_MAX_LANES_PER_HOST RUN_ALL_DEADLINE RUN_ALL_PROGRESS RUN_ALL_REAP FEATURE_644_PHASE
     assert_eq "o-pos/ambient/glob-verdict-unchanged-under-hostile-ambient" \
         "3/t1 t2 t3" "$(executed_of)/$(order_of)"

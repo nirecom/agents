@@ -9,10 +9,11 @@
 // Only --at present prints the approval sentinel, and only in the phase "present"; every other point leaves it closed.
 
 const F = require("../../../bin/lib/skill-driver/frame");
+const R = require("../../../bin/lib/skill-driver/release");
 const A = require("../../../bin/lib/procedure-steps/user-verified/approval");
 const { getClosesIssues } = require("../../../hooks/workflow-state/session-facts");
 
-const { step, run, cont, line, tool, quoted, relay, parseKv, whyOf, need, stop, isText, oneLine } = F;
+const { step, run, line, tool, quoted, relay, parseKv, whyOf, need, stop, isText, oneLine } = F;
 const NEXT_STEP = "bin/workflow/next-step";
 const PM_DESTINATION = "bin/pm-destination";
 const ROUTE = "bin/session-close-detect-route.js";
@@ -183,7 +184,7 @@ function merged(c) {
   }
   return c.answer("run", [
     unread && step(`Tell the user that the PM was not notified: closes_issues cannot be read (${unread}).`),
-    issues.map(({ number, repo }) => cont(tool("bin/pm-notify", "record", { "--point": "merge", "--issue": `${repo || ""}#${number}` }))),
+    R.mergeRecords(c, issues),
     issues.length > 0 && step("Send them per skills/_shared/pm-notify.md; a failure does not stop you."),
     step(`Then run: ${tool(NEXT_STEP, "--session", c.sid)} and follow its ACTION.`),
   ]);

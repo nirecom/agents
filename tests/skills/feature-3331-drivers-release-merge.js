@@ -1,7 +1,7 @@
 "use strict";
 // tests/skills/feature-3331-drivers-release-merge.js
 // Tests: skills/merge-to-main/scripts/merge-to-main-driver.js, bin/lib/skill-driver/release.js
-// Tags: TL2, merge-to-main, release-channel, skill-driver, directive-output, run-line, scope:issue-specific, issue-3331
+// Tags: TL2, merge-to-main, release-channel, skill-driver, directive-output, run-line, scope:issue-specific, issue-3331, issue-2944
 // #3331: /merge-to-main as driver output. The merge is printed only for the approved, open PR on the
 // dialog channel; everything after it is in the same list, so a failed merge keeps the rest from running.
 // TL3 gap (what this test does NOT catch): a real `gh pr merge` against a protected branch and its failure on a moved base.
@@ -9,7 +9,7 @@
 const { caseBegin, caseEnd } = require("../lib/harness");
 const { test, after } = require("node:test");
 const assert = require("node:assert");
-const { H, S, step, releaseWorld, expectRun, expectHalt, expectContract, handsOff, ADVANCE } = require("./feature-3331-drivers-release/world");
+const { H, S, URL7, step, releaseWorld, expectRun, expectHalt, expectContract, handsOff, ADVANCE } = require("./feature-3331-drivers-release/world");
 
 // Assumed API (the driver reads next-step, the route, the channel and pr-state itself):
 //   start [--input <json {approved_pr}>]     run | stop | blocked. approved_pr is the PR number of the
@@ -90,7 +90,7 @@ caseEnd();
 caseBegin("merge: a PR merged on the web is only settled", "skills/merge-to-main/scripts/merge-to-main-driver.js");
 test("merge: a PR merged on the web is only settled", () => {
   for (const channel of ["web-merge", "user-verified-dialog"]) {
-    expectRun(M, begin({ [S.channel]: `CHANNEL=${channel}\n`, [S.prState]: pr("MERGED") }, {}).r, [HEAD, DONE]);
+    expectRun(M, begin({ [S.channel]: `CHANNEL=${channel}\n`, [S.prState]: pr("MERGED") }, {}).r, [HEAD, NOTIFY(12), DONE]);
   }
 });
 caseEnd();
@@ -112,7 +112,37 @@ test("merge: a moved base prints the merge notice, not another merge", () => {
 });
 caseEnd();
 
-const EMPTY = "{\"preBootstrap\":true,\"classification\":\"empty-repo\"}";
+// pr-state answers the plain read with `state`, and the --merge-state read with `merge`.
+const prWith = (state, merge) => [{ match: "--merge-state", ...merge }, { stdout: pr(state) }];
+const linked = (url) => ({ stdout: `${pr("MERGED")}PR_MERGE_STATE=CLEAN\nPR_URL=${url}\nPR_HEAD_SHA=abc1234\n` });
+const WITH_PR = (n, repo) => `${NOTIFY(n, repo)} --pr ${URL7}`;
+const mergeReads = () => M.calls(S.prState).filter((c) => c.argv.includes("--merge-state")).length;
+// The three ways to a merge record: the approved open PR, a PR already merged, and a failed merge that landed.
+const RECORDING = [
+  { name: "the open PR", list: [MERGE, HEAD], run: (merge, issues) => begin({ [S.prState]: prWith("OPEN", merge) }, APPROVED, issues).r },
+  { name: "a PR already merged", list: [HEAD], run: (merge, issues) => begin({ [S.prState]: prWith("MERGED", merge) }, {}, issues).r },
+  { name: "a failed merge that landed", list: [HEAD], run: (merge, issues) => {
+    const { sid } = begin({}, APPROVED, issues);
+    M.cli({ [S.nextStep]: step("merge_to_main"), [S.prState]: prWith("MERGED", merge) });
+    return M.at("merge", sid, { result: "failed" });
+  } },
+];
+caseBegin("merge: every merge record names the PR when pr-state does", "bin/lib/skill-driver/release.js");
+for (const way of RECORDING) {
+  test(`merge record: ${way.name}`, () => {
+    const issues = ["#12", "other/app#13"];
+    expectRun(M, way.run(linked(URL7), issues), [...way.list, WITH_PR(12), WITH_PR(13, "other/app"), DONE]);
+    for (const unnamed of [{ exit: 1, stderr: "fixture failure" }, { ...linked(URL7), exit: 1 }, linked("")]) {
+      expectRun(M, way.run(unnamed, issues), [...way.list, NOTIFY(12), NOTIFY(13, "other/app"), DONE]);
+      assert.strictEqual(mergeReads(), 1);
+    }
+    expectRun(M, way.run(linked(URL7), []), [...way.list, DONE]);
+    assert.strictEqual(mergeReads(), 0, "no issue, no read");
+  });
+}
+caseEnd();
+
+const EMPTY ="{\"preBootstrap\":true,\"classification\":\"empty-repo\"}";
 const BOOT = "RUN skills/merge-to-main/scripts/bootstrap-complete.sh <wt> feature/3331-demo example/widget <sid>";
 caseBegin("merge: only an empty remote is bootstrapped", "skills/merge-to-main/scripts/merge-to-main-driver.js");
 test("merge: only an empty remote is bootstrapped", () => {

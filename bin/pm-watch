@@ -1,0 +1,12 @@
+#!/usr/bin/env node
+"use strict";
+// bin/pm-watch — run by a PM session in the background: ends with an alert when a session of its issues is stalled or
+// every issue a session waits on is closed (#2944). Usage: pm-watch run
+// Prints WATCH=alert | WATCH=already-registered | WATCH=ended REASON=<why>. Exit: 0 printed, 1 not started, 2 usage.
+
+const { main } = require("./lib/pm-watch/run");
+
+main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => {
+  process.stderr.write(`pm-watch: ${e.message}\n`);
+  process.exitCode = 1;
+});

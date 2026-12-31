@@ -3,15 +3,15 @@
 #
 # Apply status label, post a comment, and close issue N with --reason "not planned".
 # --into M  required when --type migrated; prohibited when --type cancelled.
+# Exit 0: success. 1: pre-condition failure or gh error. 3: M is refused as the target.
 #
-# Exit 0: success.
-# Exit 1: pre-condition failure or gh error.
-#
-# Note: gh issue close here is a subprocess of the bash script — enforce-issue-close.js
-# (PreToolUse) fires only on the Bash tool command head, not on subprocess calls.
-# No ISSUE_CLOSE_SKILL=1 bypass is required here.
+# enforce-issue-close.js (PreToolUse) sees only the Bash tool command head, not the
+# `gh issue close` in here, so no ISSUE_CLOSE_SKILL=1 bypass is required.
 
 set -euo pipefail
+
+# shellcheck source=lib/not-planned-close.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/not-planned-close.sh"
 
 TYPE=""
 INTO=""
@@ -36,28 +36,5 @@ else
     [[ -z "$INTO" ]] || { echo "Error: --into is not allowed for --type cancelled" >&2; exit 1; }
 fi
 
-STATE=$(gh issue view "$N" --json state --jq .state 2>/dev/null) || { echo "Error: cannot view issue #$N" >&2; exit 1; }
-if [[ "$STATE" != "OPEN" ]]; then
-    echo "Error: issue #$N is not OPEN (current state: $STATE)" >&2
-    exit 1
-fi
-
-if [[ "$TYPE" == "migrated" ]]; then
-    DEST_STATE=$(gh issue view "$INTO" --json state --jq .state 2>/dev/null) || { echo "Error: cannot view destination #$INTO" >&2; exit 1; }
-    if [[ "$DEST_STATE" != "OPEN" ]]; then
-        echo "Error: destination issue #$INTO is not OPEN (current state: $DEST_STATE)" >&2
-        exit 1
-    fi
-fi
-
-LABEL="status:$TYPE"
-gh issue edit "$N" --add-label "$LABEL"
-
-if [[ "$TYPE" == "migrated" ]]; then
-    COMMENT="Closing as migrated — work continues in #${INTO}."
-else
-    COMMENT="Closing as cancelled."
-fi
-gh issue comment "$N" --body "$COMMENT"
-
-gh issue close "$N" --reason "not planned"
+npc_check "$TYPE" "$N" "$INTO" || exit $?
+npc_write "$TYPE" "$N" "${INTO:--}" -

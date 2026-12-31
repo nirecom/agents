@@ -106,7 +106,7 @@ cat > "$DRIVER" <<'DRIVERJS'
 const fs = require("fs");
 const { spawnSync } = require("child_process");
 const args = JSON.parse(process.argv[2]);
-const r = spawnSync("bash", [process.argv[3]].concat(args), {
+const r = spawnSync("bash", [process.argv[3]].concat(process.argv.slice(6), args), {
   cwd: process.argv[4], shell: false, encoding: "utf8",
   timeout: 60000, windowsHide: true,
 });
@@ -125,7 +125,7 @@ drive() {
     : > "$LOG"; : > "$CHILD_OUT"
     senv bash "$RWT" 90 node "$(nodepath "$DRIVER")" "$1" \
         "$(nodepath "$ROOT/bin/run-all.sh")" "$(nodepath "$ROOT")" \
-        "$(nodepath "$CHILD_OUT")" >/dev/null 2>&1
+        "$(nodepath "$CHILD_OUT")" "${@:2}" >/dev/null 2>&1
 }
 
 # expected_block <semicolon-separated-paths> — the exact log a correct run leaves.
@@ -181,7 +181,8 @@ case_argv_table() {
         args="$(printf '%s' "$args" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
         want_argv="$(printf '%s' "$want_argv" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
 
-        drive "$args"
+        # One lane: the log must list the children in work-list order.
+        drive "$args" --lanes 1
         want="$(expected_block "$want_argv")"
         got="$(cat "$LOG" 2>/dev/null)"
         assert_eq "o2/argv/$name" "$want" "$got"

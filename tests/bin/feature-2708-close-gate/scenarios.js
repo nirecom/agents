@@ -71,8 +71,8 @@ function rewrite(n, it = {}, over = {}) {
   return row(full, { category: "6", operation: "rewrite-paths", ...over }, [], { commits: [{ sha: HEAD, at: OLD }], paths: [{ path: "bin/old-tool.sh", state: "moved", target: "bin/new-tool.sh" }] });
 }
 // Issue n goes into another issue; `seen` is what the approval saw of the target when it has changed since.
-function migrate(n, into, seen = {}) {
-  const target = issue(into);
+function migrate(n, into, seen = {}, over = {}) {
+  const target = issue(into, over);
   const hash = snapshot && snapshot.hashTitleBody ? snapshot.hashTitleBody({ title: target.title, body: target.body, ...seen }) : "0";
   return row(issue(n), { category: "4", operation: "migrated", merge_into: { number: into, overlap: "full", explanation: "the target covers all of it", hash } }, [target], { body_quote: `dummy issue ${n}` });
 }
@@ -121,6 +121,11 @@ if claimed 51 && [ ! -e hook-51 ]; then
   printf '\\n- [ ] added after the approval' >>issues/61/body
   touch hook-51
 fi
+`;
+
+// Once #98 is claimed its target closes, and once #100 is claimed a word of its comment is blocked.
+const LATE_REFUSALS = `${HOOK_HEAD}if claimed 98; then printf CLOSED >issues/99/state; touch hook-98; fi
+if claimed 100 && [ ! -e hook-100 ]; then printf 'late-blocked-word\\n' >>../../agents/.private-info-blocklist; touch hook-100; fi
 `;
 
 // Loaded into every node of the run (see close_batch): the disk is full when the claim of #105 writes
@@ -189,6 +194,10 @@ const SCENARIOS = {
     ],
   },
   merge: { rows: [migrate(91, 94), migrate(92, 95, { body: "what the approval saw of the target" })] },
+  metatarget: {
+    hook: LATE_REFUSALS,
+    rows: [migrate(93, 96, {}, { labels: ["meta"] }), migrate(98, 99), cancel(100, { comment: "a late-blocked-word" }), cancel(110)],
+  },
   content: {
     rows: [
       cancel(81, {}, { body: `this is a dummy issue 81\n${BLOCK}` }), rewrite(82, { comments: [BLOCK] }),

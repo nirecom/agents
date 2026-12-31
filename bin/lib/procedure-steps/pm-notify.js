@@ -1,7 +1,7 @@
 "use strict";
 // Send the recorded notifications to the issues' PM (#3331): start -> note -> peer -> [probed] -> sent -> ack -> note.
 // No failure here blocks the workflow: it settles the notification and takes the next one.
-const { step, run, tool, parseKv, need } = require("./lib/core");
+const { step, run, tool, quoted, parseKv, need } = require("./lib/core");
 const P = require("./lib/peer");
 
 const NOTIFY = "bin/pm-notify";
@@ -12,11 +12,18 @@ function settle(c, s, result, before = []) {
   c.save({});
   return c.go("note", [...before, run(tool(NOTIFY, "settle", { "--id": s.note.ID, "--result": result })), next()], "Never resend a settled notification.");
 }
+// splitMessage(text) -> {fields, message}: the message is text of others, so its lines never reach the key reader.
+function splitMessage(text) {
+  const lines = text.split(/\r?\n/);
+  const from = lines.indexOf("MESSAGE_BEGIN");
+  const to = lines.lastIndexOf("MESSAGE_END");
+  if (from < 0 || to < from) return { fields: text, message: "" };
+  return { fields: lines.slice(0, from).join("\n"), message: lines.slice(from + 1, to).join("\n").trim() };
+}
 function send(c, s) {
-  const { POINT, ISSUE } = s.note;
   c.save(s);
-  return c.go("sent", [...P.messageLines(s, false),
-    step(`SendMessage to DESTINATION: the HEADER value as the first line, then one line \`${POINT} ${ISSUE}\` with a one-sentence summary.`)]);
+  return c.go("sent", [...P.messageLines(s, false), quoted(s.text, "MESSAGE"),
+    step("SendMessage to DESTINATION: the HEADER value as the first line, then the text after `MESSAGE: ` of each such line, verbatim and in order; add no words of your own.")]);
 }
 function reached(c, s, r) {
   if (r.probes) {
@@ -43,10 +50,12 @@ module.exports = { points: {
     input: "text", inputNote: `the output of ${NOTIFY} next`,
     run(c) {
       c.load();
-      if (!/^SEND\s*$/m.test(c.input)) return c.done([], "No notification is left.");
-      const note = parseKv(c.input);
+      const { fields, message } = splitMessage(c.input);
+      if (!/^SEND\s*$/m.test(fields)) return c.done([], "No notification is left.");
+      const note = parseKv(fields);
       need(note.ID && note.SESSION && note.ISSUE && note.POINT, "the SEND output has no ID, SESSION, ISSUE or POINT");
-      c.save({ note: { ...note } });
+      need(message, "the SEND output has no message between MESSAGE_BEGIN and MESSAGE_END");
+      c.save({ note: { ...note }, text: message });
       return c.go("peer", [P.LIST_STEP]);
     },
   },

@@ -71,8 +71,15 @@ function issues(c) {
   }
 }
 
-// pmRecords(c, point, refs) -> one record line per issue; a failed notification never stops the caller.
-const pmRecords = (c, point, refs = issues(c)) => refs.map(({ number, repo }) => F.cont(tool("bin/pm-notify", "record", { "--point": point, "--issue": `${repo || ""}#${number}` })));
+// pmRecords(c, point, refs, pr) -> one record line per issue; a failed notification never stops the caller.
+const pmRecords = (c, point, refs = issues(c), pr = undefined) => refs.map(({ number, repo }) => F.cont(tool("bin/pm-notify", "record", { "--point": point, "--issue": `${repo || ""}#${number}`, "--pr": pr })));
+
+// mergeRecords(c, refs) -> the merge records, with the PR of this branch when pr-state names it.
+function mergeRecords(c, refs = issues(c)) {
+  if (refs.length === 0) return [];
+  const r = c.cli(PR_STATE, ["--merge-state"]);
+  return pmRecords(c, "merge", refs, (r.code === 0 && parseKv(r.out).PR_URL) || undefined);
+}
 
 const controlFile = (sid, name) => controlPath(sid, name).replace(/\\/g, "/");
 
@@ -89,4 +96,4 @@ function controlJson(sid, name) {
   return value;
 }
 
-module.exports = { NEXT_STEP, currentStep, route, prState, forge, git, checkout, ownerRepo, issues, pmRecords, controlFile, controlJson };
+module.exports = { NEXT_STEP, currentStep, route, prState, forge, git, checkout, ownerRepo, issues, pmRecords, mergeRecords, controlFile, controlJson };
