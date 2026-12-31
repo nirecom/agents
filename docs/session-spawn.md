@@ -23,11 +23,15 @@ Run the command anywhere inside the repository to work on. A success prints this
 ATTACH_ID=1a2b3c4d
 SESSION_NAME=wf #12
 ATTACH=claude attach 1a2b3c4d
+The session name changes later; look for #12 in the session list.
 The session was started; whether its first command went through is not confirmed. Attach to check.
 ```
 
 Attach once to see that the first command went through. When the session does not open yet, wait a few seconds and
 attach again: a new session takes a moment to appear in the list.
+
+`SESSION_NAME` is the name the session starts under. It is renamed once work begins, so look for `#12` in the list, or
+for the PM name of a PM session.
 
 ## Before the first start
 
@@ -152,7 +156,7 @@ Nothing falls back silently: stdout gives `REASON=<code>`, and stderr gives the 
 | `claude-config-dir` | Point `CLAUDE_CONFIG_DIR` at an existing folder with an absolute path, or unset it. |
 | `lock-timeout`, `busy` | Wait a moment and retry. |
 | `launch-failed`, `settings-file` | Fix the printed cause and retry. |
-| `launch-unconfirmed` | Do not retry yet. Look for the printed session name with `claude agents`. |
+| `launch-unconfirmed` | Do not retry yet. Look for `#N` or the PM name with `claude agents`. |
 | `internal-error` | Check `claude agents` for the session before a retry. |
 
 For the other codes of exit 4, check the printed file and retry. When it is urgent, start the session yourself in a
@@ -201,7 +205,8 @@ Use this when a session is stuck or lost and you need its work back. The steps u
 transcript files. They need neither this repository nor a PM session. Stop at the first step that gives you what you
 need.
 
-1. **Find the session.** Run `claude agents`, and look for the session name (`wf #12`, `pm ops #12`).
+1. **Find the session.** Run `claude agents`, and look for the issue number or the PM name (`#12`, `ops`). The name
+   it started under (`wf #12`) changes once work begins.
 2. **Open it.** Run `claude attach <id>`. If it answers, ask it for the state of its work. If it does not open, read
    `claude logs <id>`.
 3. **Resume the conversation.** End the stuck session with `claude stop <id>`. Go to the folder the session worked in,

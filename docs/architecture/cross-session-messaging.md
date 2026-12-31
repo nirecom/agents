@@ -42,15 +42,9 @@ for a manual `/rename` of a workflow session.
 - The issue-title hook names a PM session from its state, so the name follows `/pm-rename` and each
   change of the list. `/rename` with the output of `bin/session-name --kind pm` returns a session
   the user named to automatic naming.
-- Whose name it is (#3326, `title-judge.js`): the hook replaces only its own names and titles the LLM
-  gave unasked; a user's name stays (#3283). A `renameSession` call in the transcript tells them
-  apart by `isAskedFor`, as long as no other title or `/rename` came after it. A title of unknown
-  origin counts as the user's, and so does `--name` at launch.
-- A `sessionTitle` does not reach the Claude app (last item), so in an attended VS Code session the hook also
-  asks the LLM to call `renameSession`: with the same name, or, once per session for a `none` name, with a short
-  summary of the first request plus the session-name suffix. A summary that looks like a secret is replaced (`title-check.js`).
-- `/resume-session --from` hands the session-upstream's title over, unless the user already named this session or
-  the inherit failed. Only a session-name suffix that is the session-upstream's own becomes this session's; none is added.
+- The hook never replaces a user's name (#3283). How it tells whose a title is, how a name reaches the app
+  (VS Code, Claude Desktop, terminal), and the `/resume-session` hand-over:
+  [session-title.md](cross-session-messaging/session-title.md).
 - While the home repo cannot be read, the hook leaves the name as it is: it never falls back to
   the full `<owner/repo>#N` form on a failed read.
 - `none` name: the repo part of the origin URL, falling back to the cwd basename.
@@ -83,15 +77,8 @@ for a manual `/rename` of a workflow session.
 - When you `/rename` by hand, keep the session-name suffix `bin/session-name` prints. A session
   whose session-name suffix was removed is found by `find-peer` only through its Claude Code
   sessions entry, so not from another machine or when that entry cannot be read (§5).
-- Title in the Claude app (#3258): in a session hosted by the VS Code extension and reached through
-  Remote Control, the `sessionTitle` the hook returns names the local session only; the Claude
-  app list keeps its own title. Checked on Claude Code 2.1.339. Upstream sources: anthropics/claude-code
-  issues #114456 (UserPromptSubmit `sessionTitle` not reaching the app, 2.1.337, no fix) and #104473
-  (open; a VS Code host ignores SessionStart `sessionTitle` too, while `/rename` reaches the app);
-  the CHANGELOG 2.1.336 SessionStart title fix covers `claude remote-control` only, and SessionStart
-  runs before `/wf-init`, so it cannot carry the issue title. Hook output contract:
-  <https://code.claude.com/docs/en/hooks>, <https://code.claude.com/docs/en/remote-control>.
-  Workaround: run `bin/session-name --kind work --session <sid> -- <N>` and pass its output to `/rename`.
+- Some apps do not show the hook's title (#3258):
+  [session-title.md](cross-session-messaging/session-title.md#apps-that-do-not-show-the-hooks-title).
 
 How and when the hook emits the name, including sessions without workflow state:
 [claude-code/settings/hooks.md](claude-code/settings/hooks.md) (`user-prompt-submit-issue-title.js`).

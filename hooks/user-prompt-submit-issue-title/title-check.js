@@ -4,7 +4,7 @@
 
 const SN = require("../lib/session-name");
 const { secretHits } = require("../lib/output-sanitize");
-const { boundRun } = require("./rename-log");
+const { boundRun, askedOf } = require("./rename-log");
 
 const DIGIT_OR_SYMBOL_RE = /[0-9!-/:-@[-`{-~]/;
 
@@ -19,7 +19,7 @@ function looksSecret(title) {
 // summary note, not the last emit: a title the model leaves in place must stay refused after the hook named again.
 function refusedAt({ title, renames, own, isHookMade }) {
   const run = boundRun(renames, title, own.summary_noted_at);
-  return run && !run.asked && looksSecret(title) && !isHookMade() ? run.at : null;
+  return run && !askedOf(run, own) && looksSecret(title) && !isHookMade() ? run.at : null;
 }
 
-module.exports = { refusedAt };
+module.exports = { looksSecret, refusedAt };

@@ -36,7 +36,7 @@ const capacity = (c) => [
 const launchNotice = (d) => [
   `The session name is: ${d.name}`,
   "`claude` was run, but whether the session started is not confirmed; do not retry yet.",
-  "Look for that name with `claude agents`, and attach to it when it is there.",
+  `The name changes once the session runs: look for ${d.searchKey} with \`claude agents\`, and attach to it when it is there.`,
   "Its reservation is kept: without an ID it is released 120 seconds after the launch.",
 ];
 

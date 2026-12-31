@@ -124,6 +124,10 @@ Three layers, each for a reason the one before cannot cover:
    from a desktop do not pass through the launcher. `install/win/session-env.ps1` and `install/linux/session-env.sh`
    record both values with a `node` path that survives a version change.
 
+The settings file also carries the start name in `AGENTS_SPAWN_SESSION_NAME`, and a child start drops the caller's.
+The title hook reads it to replace that name, which it would otherwise keep as the user's
+([session-title.md](../cross-session-messaging/session-title.md#whose-name-it-is)).
+
 Model, effort and the `manual` permission mode are passed as flags. Model and effort come only from the global `.env`:
 an environment variable or `.env.local` of the calling project must not change which model a session runs on.
 

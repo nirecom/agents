@@ -5,6 +5,7 @@
 // condition, or was reversed, fails as well. note-text-check.js gives every element its right and wrong texts.
 const assert = require("node:assert");
 const { noteOf } = require("./world");
+const { recordNoteOf } = require("./hosts");
 
 // clauses(t) -> the sentences of t, each cut again where a contrast or a semicolon starts another statement.
 const clauses = (t) => t.split(/[.!?](?=\s|$)|\n|;|,?\s+(?:but|while|whereas|however)\b/i);
@@ -99,4 +100,33 @@ function isNote(r, kind, o = {}) {
   assert.doesNotMatch(text, /isAskedFor\W{0,5}true/);
 }
 
-module.exports = { isNote, EVERY, SAME, SUMMARY };
+// The note of a host without renameSession (#3396): it asks for bin/record-session-title. o.tool: the host has a tool
+// that cannot say who asked for the name.
+const COMMAND = (flag) => new RegExp(`node "\\$AGENTS_MAIN_ROOT/bin/record-session-title" --${flag}\\b`);
+const BY_COMMAND = SUMMARY.filter(([label]) => label !== "this session's sid at the end").concat([
+  ["no character the shell would act on", clause([/\b(never|not|without)\b|n't\b/i, /quot/i, /backslash|\\/i, /\$|dollar/i, /backtick|`/i])],
+]);
+const BY_BLIND_TOOL = [
+  ["a rename the user asks for in this turn goes first", clause([/\buser\b/i, /\b(ask|asks|asked|request\w*|want\w*)\b/i, /\bturn\b/i, /renam|title|name/i])],
+  ["a failed record means no tool call", clause([/\bfail\w*|\berror|non-?zero/i, /\b(not|never)\b|n't\b/i, /\btool\b|\brename\b/i])],
+];
+
+function isRecordNote(r, kind, o = {}) {
+  assert.strictEqual(recordNoteOf(r), kind, `context: ${r.context}`);
+  assert.strictEqual(noteOf(r), "none", `the note names a tool this host does not have: ${r.context}`);
+  if (kind === "none") {
+    if (!o.other) assert.ok(!r.context, `context without a note: ${r.context}`);
+    return;
+  }
+  assert.match(r.context, COMMAND(kind === "same" ? "noted" : "summary"));
+  const at = r.context.lastIndexOf("[pm-session]");
+  const quoted = JSON.stringify(r.title);
+  const text = r.context.slice(at < 0 ? 0 : r.context.indexOf("\n", at) + 1).split(quoted).join("<name>");
+  assert.ok(!text.includes(r.title), `the name is outside a JSON string: ${text}`);
+  const named = kind === "same" && r.context.includes(quoted) ? [SAME[0]] : [];
+  const wanted = (kind === "same" ? named : BY_COMMAND).concat(o.tool ? BY_BLIND_TOOL : []);
+  assert.deepStrictEqual(wanted.filter(([, ok]) => !ok(text)).map(([label]) => label), [], `elements missing in the ${kind} note: ${text}`);
+  if (kind === "same") assert.doesNotMatch(text, /--noted["'` ]*<name>/, "the name is on the command line");
+}
+
+module.exports = { isNote, isRecordNote, EVERY, SAME, SUMMARY };

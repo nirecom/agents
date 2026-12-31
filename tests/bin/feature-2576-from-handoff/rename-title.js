@@ -1,14 +1,15 @@
 "use strict";
-// #3326: `resume-session-detect --from` returns rename {name, is_asked_for}: the title this session takes over. A run
+// #3326: `resume-session-detect --from` returns rename {tool, input}: the title this session takes over. A run
 // without --from returns none. No case markers; each export registers its tests.
 const assert = require("node:assert");
+const fs = require("node:fs");
 const { test } = require("node:test");
+const { HOSTS, PENDING } = require("../../hooks/feature-3326-session-title/hosts");
 const W = require("./rename-title-world");
 
-const { upstream, downstream, pmValue, from } = W;
+const { upstream, downstream, pmValue, from, is } = W;
 const work = (sfx) => `#9 Old${sfx}`;
 const user = { by: "user" };
-const is = (got, name, asked) => assert.deepStrictEqual(got, { name, is_asked_for: asked });
 const none = (got, msg) => assert.strictEqual(got, undefined, msg);
 
 function order() {
@@ -204,10 +205,11 @@ function assembly() {
     }
     const e = downstream();
     const r = from(upstream((sfx) => "m".repeat(200 - sfx.length) + sfx, { by: "user", wait: true }), e, here);
-    assert.ok(r, "no rename");
-    assert.ok(r.name.length > 195 && r.name.length <= 200, `${r.name.length}: ${r.name}`);
-    assert.ok(/^-wait #7600 m+…? sid-/.test(r.name) && r.name.endsWith(e.sfx), r.name);
-    assert.strictEqual(r.is_asked_for, true);
+    assert.ok(r && r.input, `no rename call: ${JSON.stringify(r)}`);
+    const { name, isAskedFor } = r.input;
+    assert.ok(name.length > 195 && name.length <= 200, `${name.length}: ${name}`);
+    assert.ok(/^-wait #7600 m+…? sid-/.test(name) && name.endsWith(e.sfx), name);
+    assert.strictEqual(isAskedFor, true);
   });
   for (const [head, want] of [["[PM]", "[PM] mine"], ["[PML2]", "[PML2] mine"], ["[PM]-obsolete", "[PM] mine"], ["[PM-retired]", "mine"], ["[PML2-retired]", "mine"]]) {
     test(`a user title with the head ${head} -> "${want}", in a session without a PM and in a PM session`, () => {
@@ -246,4 +248,40 @@ function assembly() {
   });
 }
 
-module.exports = { order, choice, assembly };
+// A -> B -> C in terminals (#3396): B gets A's title from the hook, so only B's records tell C whose title it is.
+function chain() {
+  const { env, entry } = HOSTS.cli;
+  const recordOf = (d) => {
+    const file = W.control(d.sid, PENDING);
+    assert.ok(fs.existsSync(file), "no record");
+    const { name, asked, kind } = JSON.parse(fs.readFileSync(file, "utf8"));
+    return { name, asked, kind };
+  };
+  const summary = () => {
+    const a = upstream((sfx) => `r${sfx}`, { own: { emitted_at: 1 } });
+    a.rename(`Fix login${a.sfx}`);
+    return a;
+  };
+  for (const [label, up, nameOf, asked] of [
+    ["the user's title", () => upstream(() => "mine", user), () => "mine", true],
+    ["an applied summary", summary, (sfx) => `Fix login${sfx}`, false],
+  ]) {
+    for (const later of [false, true]) {
+      test(`A -> B -> C: ${label} keeps its origin in C's record${later ? ", also after one more prompt in B" : ""}`, () => {
+        const b = downstream({ entry });
+        W.hook(b, W.RESUME, env);
+        none(from(up(), b, { env }));
+        const name = nameOf(b.sfx);
+        assert.deepStrictEqual(recordOf(b), { name, asked, kind: "resume" });
+        assert.strictEqual(W.hook(b, "hello", env).title, name);
+        b.title(name);
+        if (later) assert.strictEqual(W.hook(b, "hello", env).title, null);
+        const c = downstream({ entry });
+        none(from(b, c, { env }));
+        assert.deepStrictEqual(recordOf(c), { name: nameOf(c.sfx), asked, kind: "resume" });
+      });
+    }
+  }
+}
+
+module.exports = { order, choice, assembly, chain };

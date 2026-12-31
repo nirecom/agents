@@ -1,20 +1,22 @@
 "use strict";
-// The renameSession runs a transcript records (#3326), read row by row from ./custom-title.js:
+// The runs of a rename tool (./rename-means.js) a transcript records (#3326), read row by row from ./custom-title.js:
 // {done:[{name, asked, at, off?}], pending:[{id, name, asked}], turns, typed?:{name|null, at}}.
 // done: the runs that succeeded (at: ms of the result row), oldest first, the newest KEEP; off: a custom-title of
 // another name or a typed /rename came after it, so it no longer tells where the title came from. pending: runs
-// whose result row has not come. turns: how often the custom-title changed its name. typed: the last typed /rename;
-// its name is null until the title row when no argument was given.
+// whose result row has not come. asked is null for a tool that cannot tell whether the user asked. turns: how often the
+// custom-title changed its name. typed: the last typed /rename; its name is null until the title row when no argument
+// was given.
 
-const RENAME_TOOL = "mcp__claude-vscode__renameSession";
+const { TOOLS, toolNamed } = require("./rename-means");
+
 const TYPED_RENAME = "<command-name>/rename</command-name>";
 const ARGS_RE = /<command-args>([\s\S]*?)<\/command-args>/;
 const TYPED_TAGS = [TYPED_RENAME, /<command-message>[^<]*<\/command-message>/, ARGS_RE];
-const NEEDLES = ["custom-title", "renameSession", TYPED_RENAME];
+const NEEDLES = ["custom-title", ...TOOLS.map((m) => m.tool), TYPED_RENAME];
 const KEEP = 20;
 
 const isObj = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
-const isRun = (v) => isObj(v) && typeof v.name === "string" && typeof v.asked === "boolean";
+const isRun = (v) => isObj(v) && typeof v.name === "string" && (v.asked === null || typeof v.asked === "boolean");
 const isTyped = (v) => isObj(v) && (v.name === null || typeof v.name === "string") && Number.isFinite(v.at);
 
 const emptyLog = () => ({ done: [], pending: [], turns: 0 });
@@ -35,10 +37,12 @@ const blocksOf = (row) => (isObj(row.message) && Array.isArray(row.message.conte
 const timeOf = (row) => Date.parse(row.timestamp) || 0;
 
 function takeUse(log, block) {
-  if (block.type !== "tool_use" || block.name !== RENAME_TOOL || typeof block.id !== "string" || !block.id) return;
+  if (block.type !== "tool_use" || typeof block.id !== "string" || !block.id) return;
+  const means = toolNamed(block.name);
   const input = block.input;
-  if (!isObj(input) || typeof input.name !== "string") return;
-  log.pending = [...log.pending.filter((p) => p.id !== block.id), { id: block.id, name: input.name, asked: input.isAskedFor !== false }].slice(-KEEP);
+  if (!means || !isObj(input) || typeof input[means.nameKey] !== "string") return;
+  const asked = means.askedKey ? input[means.askedKey] !== false : null;
+  log.pending = [...log.pending.filter((p) => p.id !== block.id), { id: block.id, name: input[means.nameKey], asked }].slice(-KEEP);
 }
 
 function takeResult(log, block, at) {
@@ -90,4 +94,12 @@ const boundRun = (log, title, after) => (Number.isFinite(after) && log.done.filt
 // given(log, title) -> whether this transcript itself gave title, by a run or a typed /rename.
 const given = (log, title) => log.done.some((d) => d.name === title) || Boolean(log.typed) && log.typed.name === title;
 
-module.exports = { RENAME_TOOL, emptyLog, isLog, cloneLog, wants, apply, boundRun, given };
+// askedOf(run, own) -> whether the user asked for the run's name. A run that cannot tell is the user's unless own.given
+// (./pending-name.js bindRun) ties a record to this very run.
+function askedOf(run, own) {
+  if (run.asked !== null) return run.asked;
+  const g = own.given;
+  return g && g.run_at === run.at && g.name === run.name ? g.asked : true;
+}
+
+module.exports = { emptyLog, isLog, cloneLog, wants, apply, boundRun, given, askedOf };

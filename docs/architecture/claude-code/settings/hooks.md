@@ -401,9 +401,9 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   (#299, #2668) built by `composeSessionName` from a typed `/workflow-init` whose arguments are issue tokens (`#N`, or a bare `N` when every word is one) or the intent's `## Issues`; format and
   ` sid-xxxxxxxx` suffix, 200-unit length and `#N` display: [cross-session-messaging.md §2](../../cross-session-messaging.md#2-session-name-format).
   Titles come from the forge tracker (`issueTitle`), cached in `<first_session_id>.control/issue-title.json` (a session
-  without workflow state uses its own control dir) with the home repo (kept while the git config's path, mtime and size match) and the title and `renameSession` calls of the transcript (re-read past a hashed anchor, #3026).
+  without workflow state uses its own control dir) with the home repo (kept while the git config's path, mtime and size match) and the title and rename tool calls of the transcript (re-read past a hashed anchor, #3026).
   A user's name stays; the session's own record, `<sid>.control/issue-title-own.json`, helps tell it from the hook's ([§2](../../cross-session-messaging.md#2-session-name-format)).
-  In an attended VS Code session (#3326) a new name also adds context asking the LLM to call `renameSession`: a summary of the request for a `none` name (once per session), the same name otherwise.
+  Where the session's app has a means (#3326, #3396), a new name also adds context that has the model carry it over: a summary of the request for a `none` name (once per session), the same name otherwise ([session-title.md](../../cross-session-messaging/session-title.md)).
   There, the `none` name waits a prompt when `/resume-session` is typed. Fail-open: errors never stop the prompt.
 - `user-prompt-submit-pm-spawn.js` (UserPromptSubmit, 10 s) — starts a background PM session when the user typed `/pm-spawn`, and passes the result to the model as `[pm-spawn]` context; prints nothing for any other prompt and never blocks one (#3380). See [../session-spawn.md](../session-spawn.md).
 - `pm-duties-slot.js <k>` (SessionStart, UserPromptSubmit; k = 1..3, one registration each) — prints part k of the
