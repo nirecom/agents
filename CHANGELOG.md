@@ -728,3 +728,7 @@ Changes: The nightly test debt audit no longer passes `.env` settings to the tes
 ### FEATURE: PR #3393 (2026-12-31)
 Background: feat(#3380): start workflow and PM sessions from the CLI with wf-spawn and pm-spawn
 Changes: #3380: Start a workflow or PM session in the background with `wf-spawn 12` or `pm-spawn ops 12` in a terminal, or `/wf-spawn` and `/pm-spawn` inside a session.;#3380: Set the model and effort of these sessions in `.env` with `WORKFLOW_SESSION_MODEL`, `WORKFLOW_SESSION_EFFORT`, `PM_SESSION_MODEL` and `PM_SESSION_EFFORT`.;#3380: Re-run the installer to get the new commands. See `docs/session-spawn.md`.
+
+### FEATURE: PR #3397 (2026-12-31)
+Background: fix(#2960): offer flat in /migrate-tests and rank layouts by fit
+Changes: #2960: `/migrate-tests` now also offers the `flat` layout when tests sit directly under `tests/`, recommends the layout that leaves the fewest tests unplaced, and shows the unplaced tests for each choice. Folders that hold only the parts of a test suite are no longer proposed as categories.
