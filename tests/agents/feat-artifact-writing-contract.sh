@@ -116,22 +116,11 @@ assert_eq "$EXCL_ON" ""
 assert_eq "$EXCL_OFF" "supervisor supervisor-audit "
 case_end
 
-case_begin "web-researcher-writes-flat-under-artifact-dir" "agents/web-researcher.md"
+# Where the report goes is printed by `bin/procedure-steps web-researcher` (#3331).
+case_begin "web-researcher-holds-the-write-tool" "agents/web-researcher.md"
 WR="$AGENT_DEFS_DIR/web-researcher.md"
 if awc_has_write "$WR"; then pass "web-researcher: frontmatter tools includes Write"
 else fail "web-researcher: frontmatter tools includes Write" "Write not listed"; fi
-# The write step: the numbered line naming the report file, plus its indented sub-bullets.
-WR_LINE="$(awc_body "$WR" | awk 'f && /^[^[:space:]]/{exit} f{print; next} /^[0-9]+\..*-web-researcher\.md/ && /artifact_dir/{f=1; print}')"
-if [[ -n "$WR_LINE" ]]; then pass "web-researcher: a procedure step names artifact_dir and the report file"
-else fail "web-researcher: a procedure step names artifact_dir and the report file" "no such step"; fi
-if printf '%s' "$WR_LINE" | grep -qE 'Write tool'; then pass "web-researcher: the report is written via the Write tool"
-else fail "web-researcher: the report is written via the Write tool" "line: $WR_LINE"; fi
-if printf '%s' "$WR_LINE" | grep -qF -- '<timestamp>-web-researcher.md'; then pass "web-researcher: name is <timestamp>-web-researcher.md"
-else fail "web-researcher: name is <timestamp>-web-researcher.md" "line: $WR_LINE"; fi
-if printf '%s' "$WR_LINE" | grep -qiE '\b(no|not|never|without)\b[^.]*subdirector'; then pass "web-researcher: no subdirectory is created"
-else fail "web-researcher: no subdirectory is created" "line: $WR_LINE"; fi
-if printf '%s' "$WR_LINE" | grep -qiE '\b(no|not|never|without)\b[^.]*session[ _-]?id'; then pass "web-researcher: the name carries no session id"
-else fail "web-researcher: the name carries no session id" "line: $WR_LINE"; fi
 case_end
 
 case_begin "every-listed-agent-exists" "agents/survey-code.md"

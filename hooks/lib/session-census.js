@@ -1,10 +1,11 @@
 "use strict";
 // The session census of this host (#3228): the one implementation of the QCD fixer-session max
-// qcdMaxFixerSessions = max(0, floor(max - workflow - PM_WEIGHT * pm - reserved)), counted over the live Claude Code
-// sessions (hooks/lib/claude-sessions.js) by their workflow state, less the host-wide reservations
-// (hooks/lib/session-reservations.js) no live session stands for yet. One deadline covers the dir scan, the pid
-// probes and the state reads; passing it, a missing sessions dir or an invalid reservations file gives
-// {unknown: true, max}. Never throws; reads the global .env for the max, never loads it into process.env.
+// qcdMaxFixerSessions = max(0, floor(max - workflow - PM_WEIGHT * pm - reserved - unstated)), counted over the live
+// Claude Code sessions (hooks/lib/claude-sessions.js) by their workflow state. reserved: the host-wide reservations
+// (hooks/lib/session-reservations.js) no live session stands for yet; unstated: the live sessions with no state file
+// that no reservation stands for (#3380). One deadline covers the dir scan, the pid probes and the state reads; passing
+// it, a missing sessions dir or an invalid reservations file gives {unknown: true, max}. Never throws and never writes;
+// reads the global .env for the max, never loads it into process.env.
 
 const { readSessionsEntries, isPidAlive, UNAVAILABLE, DEADLINE_EXCEEDED } = require("./claude-sessions");
 const { readRawState, readState } = require("../workflow-state/state-io");
@@ -12,23 +13,44 @@ const { isPreviousCycleClosed } = require("../workflow-state/cycle-state");
 const { readWorkflowAbort } = require("../workflow-state/workflow-abort");
 const { isActivePm } = require("../pm-session/schema");
 const R = require("./session-reservations");
-const { readDefaultEnvFile } = require("./load-env");
+const { PM_WEIGHT } = require("./session-reservations/record");
+const { settle } = require("./session-reservations/settle");
+const { readDefaultEnvFile, readDefaultEnvReport } = require("./load-env");
 
 const CENSUS_BUDGET_MS = 500;
 const DEFAULT_MAX_SESSIONS = 7;
-const PM_WEIGHT = 0.25;
+const MAX_KEY = "MAX_SESSIONS_PER_HOST";
+
+// positiveInt(text) -> the number, or null.
+function positiveInt(text) {
+  const n = /^\d+$/.test(text) ? Number(text) : NaN;
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+const maxTextOf = (map) => String(map[MAX_KEY] || "").trim();
 
 // maxSessions() -> MAX_SESSIONS_PER_HOST of the global .env when it is a positive integer, else DEFAULT_MAX_SESSIONS.
 // Not process.env nor the project-local overlay: the limit is one per host, so no project may change it.
 function maxSessions() {
-  let raw = "";
-  try { raw = String(readDefaultEnvFile().MAX_SESSIONS_PER_HOST || "").trim(); } catch { /* unreadable: default */ }
-  const n = /^\d+$/.test(raw) ? Number(raw) : NaN;
-  return Number.isSafeInteger(n) && n > 0 ? n : DEFAULT_MAX_SESSIONS;
+  let text = "";
+  try { text = maxTextOf(readDefaultEnvFile()); } catch { /* unreadable: default */ }
+  return positiveInt(text) || DEFAULT_MAX_SESSIONS;
 }
 
-// kindOf(sessionId) -> {kind: "pm" | "workflow" | "waiting" | "pending" | "closed" | null, raw, wait?}. A live session
-// still occupies the host while paused or WORKFLOW_OFF, and an unreadable state errs toward less capacity ("workflow").
+// maxSessionsStrict() -> {ok: true, max} | {ok: false, reason: "unreadable" | "invalid", key}: a launch refuses a value
+// that maxSessions would replace with the default. An empty value counts as unset.
+function maxSessionsStrict() {
+  const r = readDefaultEnvReport();
+  if (r.unreadable) return { ok: false, reason: "unreadable", key: MAX_KEY };
+  if (r.errors.some((e) => e.key === MAX_KEY)) return { ok: false, reason: "invalid", key: MAX_KEY };
+  const text = maxTextOf(r.map);
+  const max = text === "" ? DEFAULT_MAX_SESSIONS : positiveInt(text);
+  return max ? { ok: true, max } : { ok: false, reason: "invalid", key: MAX_KEY };
+}
+
+// kindOf(sessionId) -> {kind: "pm" | "workflow" | "waiting" | "pending" | "closed" | null, raw, wait?, corrupt?}. A live
+// session still occupies the host while paused or WORKFLOW_OFF, and an unreadable state errs toward less capacity
+// ("workflow", marked corrupt); kind null: no state file.
 function kindOf(sessionId) {
   let raw = null;
   try {
@@ -36,44 +58,21 @@ function kindOf(sessionId) {
     if (!raw) return { kind: null, raw };
     if (isActivePm(raw)) return { kind: "pm", raw };
     const state = readState(sessionId);
-    if (!state) return { kind: "workflow", raw };
+    if (!state) return { kind: "workflow", raw, corrupt: true };
     const init = state.steps && state.steps.workflow_init;
     if (!init || init.status !== "complete") return { kind: "pending", raw };
     if (isPreviousCycleClosed(state) || readWorkflowAbort(state)) return { kind: "closed", raw };
     if (state.session_wait) return { kind: "waiting", raw, wait: state.session_wait };
     return { kind: "workflow", raw };
   } catch {
-    return { kind: "workflow", raw };
+    return { kind: "workflow", raw, corrupt: true };
   }
 }
 
-const ownsIssue =(raw, issue) => !!raw && !!raw.pm_owner_records && typeof raw.pm_owner_records === "object"
-  && Object.keys(raw.pm_owner_records).some((k) => k.toLowerCase() === issue);
-
-// A waiting session stands for its reservations like a workflow session; only the counts leave it out.
-const standsAsWorkflow = (kind) => kind === "workflow" || kind === "waiting";
-
-// standing(records, live, atMs) -> {reserved, consumedIds}: decision 2 over the unexpired records. live: sid -> kindOf.
-function standing(records, live, atMs) {
-  let reserved = 0;
-  const consumedIds = [];
-  for (const r of records) {
-    if (!R.isLive(r, atMs)) continue;
-    if (r.claimed_by) {
-      const k = live.get(r.claimed_by);
-      const kind = k && k.kind;
-      if (kind === "pending") reserved += 1;
-      else if (!standsAsWorkflow(kind) && kind !== "pm") consumedIds.push(r.id);
-      continue;
-    }
-    const owned = [...live.values()].some((k) => standsAsWorkflow(k.kind) && ownsIssue(k.raw, r.issue));
-    if (!owned) reserved += 1;
-  }
-  return { reserved, consumedIds };
-}
-
-// takeCensusDetail({now, budgetMs, atMs}) -> takeCensus's result plus consumedIds (the reserve-fixer prune list).
-// atMs is the reservation clock (default Date.now()), apart from the now() deadline clock.
+// takeCensusDetail({now, budgetMs, atMs, strictList}) -> takeCensus's result plus live (sid -> kindOf), waitingSessions
+// and consumedIds (the claimed reservations no live session stands for). atMs is the reservation clock (default
+// Date.now()), apart from the now() deadline clock. strictList: an empty sessions dir is zero sessions, and one entry
+// that cannot be read makes the result unknown.
 function takeCensusDetail(opts) {
   const o = opts || {};
   const now = typeof o.now === "function" ? o.now : Date.now;
@@ -82,7 +81,10 @@ function takeCensusDetail(opts) {
   try {
     const budget = Number.isFinite(o.budgetMs) ? Math.max(0, o.budgetMs) : CENSUS_BUDGET_MS;
     const deadline = now() + budget;
-    const entries = readSessionsEntries(["sessionId", "pid"], { deadline, now });
+    // Before the sessions dir: a launch that ends between the two reads is then counted twice, never missed.
+    const file = R.readAll();
+    if (!file.ok) return unknown;
+    const entries = readSessionsEntries(["sessionId", "pid"], { deadline, now, strict: !!o.strictList, emptyOk: !!o.strictList });
     if (entries === UNAVAILABLE || entries === DEADLINE_EXCEEDED || !Array.isArray(entries)) return unknown;
     const live = new Map();
     for (const e of entries) {
@@ -90,23 +92,25 @@ function takeCensusDetail(opts) {
       if (!isPidAlive(e.pid)) continue;
       live.set(e.sessionId, kindOf(e.sessionId));
     }
+    const { reserved, linked, consumedIds } = settle(file.records, { live, nowMs: Number.isFinite(o.atMs) ? o.atMs : Date.now() });
+    if (now() >= deadline) return unknown;
     const counts = { workflow: 0, pm: 0, waiting: 0 };
+    let unstated = 0;
     const waitingSessions = [];
     for (const [sid, k] of live) {
       if (k.kind in counts) counts[k.kind] += 1;
+      if (k.kind === null && !linked.has(sid)) unstated += 1;
       if (k.kind === "waiting") waitingSessions.push({ sid, raw: k.raw, wait: k.wait });
     }
-    const file = R.readAll();
-    if (!file.ok || now() >= deadline) return unknown;
-    const { reserved, consumedIds } = standing(file.records, live, Number.isFinite(o.atMs) ? o.atMs : Date.now());
-    const qcdMaxFixerSessions = Math.max(0, Math.floor(max - counts.workflow - PM_WEIGHT * counts.pm - reserved));
-    return { qcdMaxFixerSessions, max, workflow: counts.workflow, pm: counts.pm, reserved, waiting: counts.waiting, consumedIds, waitingSessions };
+    const qcdMaxFixerSessions = Math.max(0, Math.floor(max - counts.workflow - PM_WEIGHT * counts.pm - reserved - unstated));
+    return { qcdMaxFixerSessions, max, workflow: counts.workflow, pm: counts.pm, reserved, waiting: counts.waiting, unstated, consumedIds, waitingSessions, live };
   } catch {
     return unknown;
   }
 }
 
-// takeCensus({now, budgetMs, atMs}) -> {qcdMaxFixerSessions, max, workflow, pm, reserved, waiting} | {unknown: true, max}.
+// takeCensus({now, budgetMs, atMs}) -> {qcdMaxFixerSessions, max, workflow, pm, reserved, waiting, unstated} |
+// {unknown: true, max}.
 function takeCensus(opts) {
   return summaryOf(takeCensusDetail(opts));
 }
@@ -114,7 +118,7 @@ function takeCensus(opts) {
 // summaryOf(detail) -> takeCensus's shape of a takeCensusDetail result.
 function summaryOf(c) {
   if (c.unknown) return c;
-  return { qcdMaxFixerSessions: c.qcdMaxFixerSessions, max: c.max, workflow: c.workflow, pm: c.pm, reserved: c.reserved, waiting: c.waiting };
+  return { qcdMaxFixerSessions: c.qcdMaxFixerSessions, max: c.max, workflow: c.workflow, pm: c.pm, reserved: c.reserved, waiting: c.waiting, unstated: c.unstated };
 }
 
-module.exports = { takeCensus, takeCensusDetail, summaryOf, CENSUS_BUDGET_MS, DEADLINE_EXCEEDED };
+module.exports = { takeCensus, takeCensusDetail, summaryOf, maxSessionsStrict, CENSUS_BUDGET_MS, DEADLINE_EXCEEDED };

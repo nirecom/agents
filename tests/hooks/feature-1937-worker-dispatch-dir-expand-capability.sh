@@ -72,9 +72,10 @@ PLANS="$(nodepath "$PLANS_RAW")"
 DOUT=""; DRC=0
 dispatch_backup() {
     DRC=0
-    printf '%s' "$2" > "$PLANS_RAW/$1.json"
+    mkdir -p "$TMPD/wf/wd-fixture.control"
+    printf '%s' "$2" > "$TMPD/wf/wd-fixture.control/worker-$1.json"
     DOUT="$(run_with_timeout 90 env -u CLAUDE_CODE_SESSION_ID "WORKFLOW_PLANS_DIR=$PLANS" "WORKFLOW_STATE_DIR=$WF_PIN" \
-        node "$(nodepath "$DISPATCH_JS")" worktree-backup "$MAIN" "$PLANS/$1.json" 2>/dev/null)" || DRC=$?
+        node "$(nodepath "$DISPATCH_JS")" worktree-backup "$MAIN" "$WF_PIN/wd-fixture.control/worker-$1.json" 2>/dev/null)" || DRC=$?
 }
 field_of() {
     local v
@@ -121,7 +122,7 @@ group_omitted_is_accepted() {
         "{\"mode\":\"dry_run\",\"worktree_path\":\"$LINKED\",\"branch\":\"$BRANCH\",\"docker_check\":false,\"artifact_dir\":\"$PLANS\"}"
     assert_eq "omit/exit0" "0" "$DRC"
     case "$(field_of summary)" in
-        *"dir_expand"*) fail "omit/no-dir_expand-complaint" "summary='$(field_of summary)'" ;;
+        payload:*|*"dir_expand"*) fail "omit/no-dir_expand-complaint" "summary='$(field_of summary)'" ;;
         *) pass "omit/no-dir_expand-complaint" ;;
     esac
 }

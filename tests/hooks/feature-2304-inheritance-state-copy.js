@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 "use strict";
-// Tests: hooks/workflow-state/inheritance/apply.js, hooks/workflow-state/state-io/events.js, hooks/workflow-state/state-io.js, hooks/lib/supervisor-state-writer/copy.js, hooks/workflow-state/inheritance/adopt.js, hooks/workflow-state/lifecycle.js, hooks/session-start.js, bin/lib/resume-session/render.js
+// Tests: hooks/workflow-state/inheritance/apply.js, hooks/workflow-state/state-io/events.js, hooks/workflow-state/state-io.js, hooks/lib/supervisor-state-writer/copy.js, hooks/workflow-state/inheritance/adopt.js, hooks/workflow-state/lifecycle.js, hooks/session-start.js, bin/lib/resume-session/render.js, hooks/lib/supervisor-state-writer/lock.js
 // Tags: TL2, session-inherit, workflow-state, supervisor-state, event-stream, regression-2304, scope:issue-specific, pwsh-not-required
 // #2304 (#2633 Step 2a): the session downstream receives a verbatim copy of the session upstream's
 // state (only session_id / created_at change), bounded by upstream_copy_seq, with the revert events
@@ -63,6 +63,8 @@ function throwsIt(fn, what) {
   try { fn(); } catch (e) { return e; }
   throw new Error(`${what}: did not throw`);
 }
+const eventCases = require("./feature-2304-inheritance-state-copy/event-cases");
+const T = { F, check, eq, throwsIt, writes };
 const apply = () => F.mod("hooks/workflow-state/inheritance/apply");
 const DEGRADED = { granularity: "context-independent-only" };
 const STEP_FIELDS = ["kind", "step", "status", "key", "value", "provenance", "origin"];
@@ -352,61 +354,13 @@ caseEnd();
 
 caseBegin("compose-appended-state-is-pure", "hooks/workflow-state/state-io/events.js");
 test("compose-appended-state-is-pure", () => noNewFailures(failures, () => {
-  check("C9: composeAppendedState is exported from events.js and the state-io barrel", () => {
-    eq(typeof F.mod("hooks/workflow-state/state-io/events").composeAppendedState, "function", "events.js");
-    eq(typeof F.S().composeAppendedState, "function", "state-io.js");
-  });
-  check("C9: it returns {state, appended} with renumbered seq and performs no I/O", () => {
-    const base = F.S().createInitialState("compose-pure", F.UP_CTX);
-    base.events = [{ kind: "step_status", step: "workflow_init", status: "complete", provenance: "observed", origin: "mark-step", at: "2026-01-01T00:00:00.000Z", seq: 1 }];
-    let seen = null;
-    writes.length = 0;
-    const out = F.S().composeAppendedState("compose-pure", base, (events, projection) => {
-      seen = [events.length, projection.steps.workflow_init.status];
-      return [{ kind: "step_status", step: "research", status: "skipped", provenance: "observed", origin: "mark-step" }];
-    }, { now: "2026-02-02T00:00:00.000Z" });
-    eq(seen, [1, "complete"], "builder arguments");
-    eq(out.appended.map((e) => [e.seq, e.at, e.step]), [[2, "2026-02-02T00:00:00.000Z", "research"]], "appended");
-    eq(out.state.events.map((e) => e.seq), [1, 2], "state seq");
-    eq([fs.existsSync(F.statePath("compose-pure")), writes.length], [false, 0], "file written / writeStateLocked calls");
-  });
-  check("C9: a corrupt base stream or a throwing builder throws without writing", () => {
-    eq(typeof F.S().composeAppendedState, "function", "composeAppendedState export");
-    const base = F.S().createInitialState("compose-bad", F.UP_CTX);
-    base.events = [{ kind: "step_status", step: "workflow_init", status: "complete", provenance: "observed", origin: "mark-step", at: "x", seq: 3 }];
-    throwsIt(() => F.S().composeAppendedState("compose-bad", base, []), "corrupt base");
-    base.events[0].seq = 1;
-    throwsIt(() => F.S().composeAppendedState("compose-bad", base, () => { throw new Error("builder"); }), "builder throw");
-    eq(fs.existsSync(F.statePath("compose-bad")), false, "file written");
-  });
+  eventCases.compose(T);
 }));
 caseEnd();
 
 caseBegin("append-events-regression-after-extraction", "hooks/workflow-state/state-io/events.js");
 test("append-events-regression-after-extraction", () => noNewFailures(failures, () => {
-  const io = F.S();
-  check("C10: appendEvents still stamps at, renumbers seq and returns the full stream", () => {
-    io.writeState("append-reg", io.createInitialState("append-reg", F.UP_CTX));
-    io.markStep("append-reg", "workflow_init", "complete");
-    const out = io.appendEvents("append-reg", (events, cur) => (cur.steps.workflow_init.status === "complete"
-      ? [{ kind: "step_status", step: "research", status: "skipped", provenance: "observed", origin: "mark-step" }] : []),
-    { now: "2026-03-03T00:00:00.000Z" });
-    eq(out.map((e) => e.seq), [1, 2], "seq");
-    eq(out[1].at, "2026-03-03T00:00:00.000Z", "at");
-    eq(F.raw("append-reg").events.length, 2, "persisted");
-  });
-  check("C10: an invalid event or a throwing builder leaves the bytes unchanged", () => {
-    const before = F.bytes("append-reg");
-    throwsIt(() => io.appendEvents("append-reg", [{ kind: "nope", provenance: "observed", origin: "x" }]), "invalid kind");
-    throwsIt(() => io.appendEvents("append-reg", () => { throw new Error("builder"); }), "builder throw");
-    eq(F.bytes("append-reg"), before, "bytes");
-  });
-  check("C10: an empty batch writes nothing", () => {
-    const before = F.bytes("append-reg");
-    writes.length = 0;
-    io.appendEvents("append-reg", []);
-    eq([F.bytes("append-reg") === before, writes.length], [true, 0], "unchanged / writes");
-  });
+  eventCases.append(T);
 }));
 caseEnd();
 
@@ -451,18 +405,90 @@ test("session-start-corrupt-upstream-unlinks-state", () => noNewFailures(failure
     F.seedUpstream("up-ss");
     F.corruptSeq("up-ss");
     const preload = path.join(SCRATCH, "force-upstream.js");
-    fs.writeFileSync(preload, `const b = require(${JSON.stringify(path.join(F.ROOT, "hooks/workflow-state"))});\n` +
-      "b.resolveInheritanceUpstream = () => ({ upstream: { session_id: 'up-ss' }, decision: 'inherited', candidateSessionId: 'up-ss', ancestors: [] });\n");
+    fs.writeFileSync(preload, "const answer = () => ({ upstream: { session_id: 'up-ss' }, decision: 'inherited', candidateSessionId: 'up-ss', ancestors: [] });\n" +
+      ["hooks/workflow-state/inheritance", "hooks/workflow-state"].map((rel) => `require(${JSON.stringify(path.join(F.ROOT, rel))}).resolveInheritanceUpstream = answer;\n`).join(""));
     const home = fs.mkdtempSync(path.join(SCRATCH, "home-"));
     const tbase = fs.mkdtempSync(path.join(SCRATCH, "transcripts-"));
-    const env = Object.assign({}, process.env, { HOME: home, USERPROFILE: home, CLAUDE_TRANSCRIPT_BASE_DIR: tbase });
+    // #3380: the lineage is decided in a child process, which only NODE_OPTIONS reaches.
+    const env = Object.assign({}, process.env, {
+      HOME: home, USERPROFILE: home, CLAUDE_TRANSCRIPT_BASE_DIR: tbase, NODE_OPTIONS: `--require ${preload.replace(/\\/g, "/")}`,
+    });
     delete env.CLAUDE_CODE_SESSION_ID;
-    const run = spawnSync(process.execPath, ["-r", preload, path.join(F.ROOT, "hooks/session-start.js")], {
+    const run = spawnSync(process.execPath, [path.join(F.ROOT, "hooks/session-start.js")], {
       cwd: home, env, encoding: "utf8", timeout: 60000,
       input: JSON.stringify({ session_id: "down-ss", source: "resume", transcript_path: path.join(tbase, "down-ss.jsonl") }),
     });
     eq(fs.existsSync(F.statePath("down-ss")), false, "downstream state file exists");
     eq(/inheritance failed for down-ss/.test(run.stderr || ""), true, "stderr names the failure (" + show(run.stderr) + ")");
   });
+}));
+caseEnd();
+
+// ---- #3380: one write from an in-memory start state, and one deadline over both locks ----
+
+const DOWN_CTX = { cwd: "/fixture/down", git_branch: "feature/down", transcript_path: "/fixture/t/down.jsonl" };
+const holdStateLock = (sid) => fs.writeFileSync(`${F.statePath(sid)}.lock`,
+  JSON.stringify({ pid: process.pid, host: os.hostname(), at: new Date().toISOString(), token: "held" }));
+function timed(fn) {
+  const t0 = process.hrtime.bigint();
+  let error = null;
+  let value = null;
+  try { value = fn(); } catch (e) { error = e; }
+  return { value, error, ms: Number(process.hrtime.bigint() - t0) / 1e6 };
+}
+
+caseBegin("initial-state-option", "hooks/workflow-state/inheritance/apply.js");
+test("initial-state-option", () => noNewFailures(failures, () => {
+  check("C14: with no state file, initialState supplies the downstream facts and the state is written once", () => {
+    F.seedUpstream("up-initial");
+    const initial = F.S().createInitialState("down-initial", DOWN_CTX);
+    writes.length = 0;
+    apply().applyInheritance("down-initial", initial.created_at, "up-initial", { initialState: initial });
+    eq(writes, ["down-initial"], "writeStateLocked calls");
+    const down = F.raw("down-initial");
+    eq([down.session_id, down.created_at, down.upstream_session_id], ["down-initial", initial.created_at, "up-initial"], "identity");
+    eq(down.session_start_context, initial.session_start_context, "session_start_context");
+  });
+  check("C14: a state file on disk wins over initialState", () => {
+    F.seedUpstream("up-disk");
+    const createdAt = F.seedDownstream("down-disk", DOWN_CTX);
+    const other = F.S().createInitialState("down-disk", { ...DOWN_CTX, git_branch: "feature/not-used" });
+    apply().applyInheritance("down-disk", createdAt, "up-disk", { initialState: other });
+    eq(F.raw("down-disk").session_start_context.git_branch, "feature/down", "git_branch");
+  });
+  check("C14: a broken upstream with initialState writes no state file", () => {
+    F.seedUpstream("up-broken");
+    F.corruptSeq("up-broken");
+    const initial = F.S().createInitialState("down-broken", DOWN_CTX);
+    throwsIt(() => apply().applyInheritance("down-broken", initial.created_at, "up-broken", { initialState: initial }), "corrupt upstream");
+    eq(F.bytes("down-broken"), null, "downstream state file");
+  });
+}));
+caseEnd();
+
+caseBegin("inheritance-deadline", "hooks/workflow-state/inheritance/apply.js");
+test("inheritance-deadline", () => noNewFailures(failures, () => {
+  check("C15: a held state lock ends at deadlineAt and writes nothing", () => {
+    F.seedUpstream("up-late");
+    const createdAt = F.seedDownstream("down-late");
+    const before = F.bytes("down-late");
+    holdStateLock("down-late");
+    const r = timed(() => apply().applyInheritance("down-late", createdAt, "up-late", { deadlineAt: Date.now() + 200 }));
+    eq([r.error && r.error.name, r.ms < 1500], ["StateLockTimeoutError", true], `failure in time (${Math.round(r.ms)} ms)`);
+    eq(F.bytes("down-late"), before, "bytes");
+  });
+  for (const [name, opts, longWait] of [["deadlineAt", () => ({ deadlineAt: Date.now() + 500 }), false], ["no deadlineAt", () => undefined, true]]) {
+    check(`C15: a held supervisor lock with ${name} reports "failed" and keeps the inheritance`, () => {
+      const [up, down] = [`up-sup-${longWait}`, `down-sup-${longWait}`];
+      F.seedUpstream(up);
+      F.seedSupervisor(up);
+      const createdAt = F.seedDownstream(down);
+      fs.mkdirSync(`${F.supervisorPath(down)}.lock`, { recursive: true });
+      const r = timed(() => apply().applyInheritance(down, createdAt, up, opts()));
+      eq([r.error && r.error.message, r.value && r.value.supervisor_state], [null, "failed"], "outcome");
+      eq(r.ms > 1500, longWait, `waited ${Math.round(r.ms)} ms`);
+      eq([F.raw(down).upstream_session_id, fs.existsSync(F.supervisorPath(down))], [up, false], "state / supervisor record");
+    });
+  }
 }));
 caseEnd();

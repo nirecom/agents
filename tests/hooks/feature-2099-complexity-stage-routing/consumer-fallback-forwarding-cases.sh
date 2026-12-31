@@ -47,7 +47,9 @@ d2099ff_fallback_entry_gate() {
     while IFS='|' read -r name stage; do
         [ -n "$name" ] || continue
         f=$(d2099_skill_file "$name")
-        assert_eq "CFF-1 $name: an unrecorded session reads NONE, which is what routes it to the signals-file fallback" \
+        # write-code judges every time and has no stored read to answer NONE
+        # (feature-3331-drivers-workflow-write-code.js owns that).
+        [ "$name" = "write-code" ] || assert_eq "CFF-1 $name: an unrecorded session reads NONE, which is what routes it to the signals-file fallback" \
             "NONE" "$(d2099sf_read "$f" "$sid")"
         assert_not_contains "CFF-2 $name: the fallback's own command answers with a level only — no signals= line comes back out of it" \
             "signals=" "$(d2099n_run_chain_csv "$f" "$sid" "S3-security")"
@@ -185,11 +187,6 @@ EOF
         "level=low" "$(d2099ff_derive "$f_wt" "$sid" "")"
 }
 
-# CFF-12: SOURCE GAP, deliberately not asserted as a contract.
-d2099ff_wt6_signals_line_gap() {
-    skip "CFF-12 SOURCE GAP: skills/write-tests/SKILL.md WT-7 requires \`task_complexity_signals\`: the \`signals=\` line from WT-6 verbatim, but WT-6's fallback branch follows the shared procedure, which hands back SIGNALS_CSV and a derive-complexity-level answer with no signals= line (CFF-2). On the NONE path the field has no \`signals=\` producer"
-}
-
 case_begin "cff-fallback-entry-and-paths" "skills/write-tests/SKILL.md"
 d2099ff_fallback_entry_gate
 d2099ff_paths_are_stage_distinct
@@ -202,5 +199,4 @@ d2099ff_undecidable
 case_end
 case_begin "cff-file-content-decides" "bin/workflow/derive-complexity-level"
 d2099ff_file_content_is_what_decides
-d2099ff_wt6_signals_line_gap
 case_end

@@ -39,6 +39,21 @@ for (const [label, sameTree, want] of [["another input_version", false, "pending
     assert.deepStrictEqual((e.run_parts_open || []).flatMap((f) => [...(f.selection || [f.path])]), sameTree ? [] : [X.T_IN], "the open UNRUNNABLE");
   });
 }
+test("an old accept where no run has an input_version: only the last run's UNRUNNABLE is covered", () => {
+  const s = K.session("legacy-null");
+  X.git(s.dir, "branch", "-m", "main", "topic-base");
+  s.run([X.T_IN], K.unrunRes(X.T_IN));
+  s.run([C], K.unrunRes(C));
+  const parts = structuredClone(X.rt(s.sid).run_parts);
+  assert.deepStrictEqual(parts.map((p) => p.input_version), [null, null], "fixture: no merge base");
+  K.userAccept(s);
+  toLegacy(Object.assign(s, { kind: "unrunnable" }));
+  s.run([X.T_OUT], { pass: [X.T_OUT] });
+  const e = structuredClone(X.rt(s.sid));
+  assert.deepStrictEqual([e.status, e.run_parts_open.map((f) => [f.kind, f.selection])], ["pending", [["unrunnable-unlisted", [X.T_IN]]]], "only the earlier UNRUNNABLE is open");
+  // The old form names no path, so the accept is bound to the run it was given for.
+  assert.deepStrictEqual(e.failure_accepts.map((a) => [a.path, a.state, a.at_part]), [[null, "valid", parts[1].seq]], "only the last run's accept is carried");
+});
 caseEnd();
 
 caseBegin("accept-without-its-binding-is-unreadable", "hooks/workflow-run-tests/accept-record.js");
@@ -104,4 +119,46 @@ test("UNRUNNABLE, then another test passes, then the accept: the message names t
   assert.doesNotMatch(a.info, /\bunknown\b/);
   assert.match(String(K.note(s)), /\buv\b/);
 });
+caseEnd();
+
+// disclosed(s, count, words) - one line in all, with that count and every word, also after an unrelated run.
+function disclosed(s, count, words) {
+  const look = (label) => {
+    const lines = String(K.note(s)).split("\n");
+    assert.strictEqual(lines.length, 1, `${label}: one line: ${lines.join(" / ")}`);
+    assert.ok(lines[0].startsWith(`- Unverified tests: ${count} `), `${label}: count ${count}: ${lines[0]}`);
+    for (const w of words) assert.ok(lines[0].includes(w), `${label}: names ${w}: ${lines[0]}`);
+  };
+  look("after the accept");
+  K.kept(s, () => s.run([X.T_UND], { pass: [X.T_UND] }), "after an unrelated pass");
+  look("after an unrelated pass");
+}
+caseBegin("disclosure-counts-every-accept-of-a-kind", "hooks/lib/run-tests-completion-note.js");
+test("two UNRUNNABLE tests lack different runtimes: one line, count 2, both runtimes", () => {
+  const s = K.session("two-runtimes");
+  s.run([X.T_IN, C], { unrun: [{ path: X.T_IN, missing: "uv" }, { path: C, missing: "pwsh" }] });
+  K.userAccept(s);
+  disclosed(s, 2, ["UNRUNNABLE", "uv", "pwsh"]);
+});
+test("one UNRUNNABLE test lacks a second runtime, accepted later: one line, count 1, both runtimes", () => {
+  const s = K.accepted("unrunnable", "second-runtime");
+  s.late([s.path], K.unrunRes(s.path, "uv"));
+  assert.strictEqual(X.rt(s.sid).status, "pending", "fixture: the second shortage is open");
+  K.userAccept(s);
+  disclosed(s, 1, ["UNRUNNABLE", RUNTIME, "uv"]);
+});
+for (const [kind, words, specs] of [
+  ["block", ["accepted by the user"], [{ path: X.T_IN, detail: "unrunnable-at-base" }, { path: C, cls: "file-verdict-preexisting", detail: "test-file-changed" }]],
+  ["auto", ["auto-accepted"], [{ path: X.T_OUT, detail: "skip-at-base" }, { path: C, detail: "timeout-at-base" }]],
+]) {
+  test(`two failures settled as ${kind} for different causes: one line, count 2, both causes`, () => {
+    const s = K.session(`two-${kind}`);
+    const paths = specs.map((x) => x.path);
+    s.run(paths, { fail: paths, exits: Object.fromEntries(paths.map((p) => [p, 1])) });
+    const r = K.classify(s, specs);
+    if (kind === "block") K.userAccept(s);
+    assert.deepStrictEqual(K.verdict(s).slice(0, 2), ["complete", K.KINDS[kind].basis], `fixture: accepted: ${r.err}`);
+    disclosed(s, 2, [...words, ...specs.map((x) => x.detail)]);
+  });
+}
 caseEnd();

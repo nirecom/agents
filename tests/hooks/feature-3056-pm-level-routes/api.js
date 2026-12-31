@@ -10,14 +10,19 @@ const path = require("node:path");
 const { contextOf } = require("../../lib/hook-context");
 const F =require("../feature-3056-pm-level/fixture.js");
 const B = require("../feature-3056-pm-level/budget-world.js");
-const { PML1_NOW } = require("../feature-3056-pm-level/route-table.js");
+const O = require("../feature-3228-qcd-kpi/omitted-line.js");
+const { PML1_NOW } =require("../feature-3056-pm-level/route-table.js");
 
 const { P } = F;
 const ROOT = P.ROOT;
 const { MD_ENV, SSOT_MD } = B.W8;
 const PM_BODY = B.sectionLines("PM session", "Session start");
 const DELTA = B.sectionLines("PML2 delta", "Session start");
-const HARD_IDS = B.bigLedgerSpec().filter((r) => r[1] === "HARD").map((r) => r[0]);
+// 6 HARD + 10 SOFT rows: over the 2048-byte block, while the omitted line still leaves room for some SOFT details.
+const LEDGER = B.bigLedgerSpec().slice(0, 16);
+const HARD_IDS = LEDGER.filter((r) => r[1] === "HARD").map((r) => r[0]);
+// shownIds(text) -> the sorted ids the QCD-KPI detail lines and the omitted line of text carry.
+const shownIds = (text) => O.detailsOf(text).concat((O.omittedOf(text) || { items: [] }).items).map((x) => x.id).sort();
 const HEADER_RE = /^\[pm-instructions role=pm level=pml[12] timing=[\w-]+\]$/m;
 const CUT = "the PM block above was cut";
 const PART_HEAD_RE = /^\[PM duties part (\d+)\/(\d+) set=([0-9a-f]{12})\]/;
@@ -60,7 +65,7 @@ function make(ctx) {
     api.inProcess = (fn) => withEnv(vars(), fn);
     api.ledger = (on) => {
       api.hasLedger = Boolean(on);
-      if (on) fs.writeFileSync(ledgerFile, B.ledgerRows(B.bigLedgerSpec()).map((r) => JSON.stringify(r)).join("\n") + "\n");
+      if (on) fs.writeFileSync(ledgerFile, B.ledgerRows(LEDGER).map((r) => JSON.stringify(r)).join("\n") + "\n");
       else fs.rmSync(ledgerFile, { force: true });
     };
     api.brokenMd = () => { api.md = path.join(TMP, `no-such-duties-${n}.md`); };
@@ -102,6 +107,7 @@ function make(ctx) {
       return r.ctx;
     };
     api.sessionStart = (sid, source) => api.hook(sid, "session-start.js", "SessionStart", { source });
+    api.sessionStartFollowup = (sid, source) => api.hook(sid, "session-start-followup.js", "SessionStart", { source });
     api.postCompact = (sid) => api.hook(sid, "post-compact.js", "PostCompact");
     api.reinject = (sid) => api.hook(sid, "conv-lang-reinject.js", "PostToolUse");
     api.prompt = (sid, text) => api.hook(sid, "user-prompt-submit-issue-title.js", "UserPromptSubmit", { prompt: text });
@@ -171,17 +177,21 @@ function make(ctx) {
     return api;
   }
 
-  // qcdExpect(api) -> {full, hard}: the QCD-KPI body lines in full and in the minimal form (every HARD line), header
-  // dropped; null when the row has no ledger (the no-ledger line instead).
+  // qcdExpect(api) -> {full, hard, ids}: the QCD-KPI body lines in full, the HARD lines of the minimal form and every
+  // broken id; null when the row has no ledger (the no-ledger line instead). The minimal form names each other row in
+  // its omitted line (#3331).
   function qcdExpect(api) {
     if (!api.hasLedger) return null;
     const body = (s) => String(s || "").split("\n").slice(1).filter((l) => l.trim());
     return api.inProcess(() => withEnv({ AGENTS_MAIN_ROOT: CFG }, () => {
       const q = load("hooks/lib/qcd-kpi/inject.js");
       const full = body(q.renderQcdKpiBlock(new Date()));
-      const hard = body(q.renderQcdKpiBlock(new Date(), { maxBytes: 0, keepHard: true })).filter((l) => !/more broken lines dropped/.test(l));
-      assert.ok(full.length > hard.length && hard.length === HARD_IDS.length, `QCD-KPI fixture: full ${full.length} / hard ${hard.length}`);
-      return { full, hard };
+      const min = body(q.renderQcdKpiBlock(new Date(), { maxBytes: 0, keepHard: true }));
+      const hard = min.filter((l) => !l.startsWith("omitted:"));
+      assert.ok(full.length > min.length && hard.length === HARD_IDS.length, `QCD-KPI fixture: full ${full.length} / minimal ${min.length} / hard ${hard.length}`);
+      const ids = LEDGER.map((r) => r[0]);
+      assert.deepStrictEqual(shownIds(min.join("\n")), ids, "the minimal form shows or names every broken row");
+      return { full, hard, ids };
     }));
   }
   const outputs = (res) => [res.first].concat(res.slots || [], res.rest || []);
@@ -212,8 +222,10 @@ function make(ctx) {
       assert.match(res.first, HEADER_RE, "the first output has no PM header (minimal form)");
       if (res.level === "pml2") for (const l of DELTA) assert.ok(res.first.includes(l), `minimal form: the first output lacks a delta line: ${l.slice(0, 100)}`);
       assert.ok(/\[qcd-kpi[ \]]/.test(res.first), "minimal form: the first output lacks the QCD-KPI header");
-      if (q) for (const l of q.hard) assert.ok(res.first.includes(l), `minimal form: the first output lacks the HARD line ${l.slice(0, 100)}`);
-      else assert.ok(/no QCD-KPI ledger/.test(res.first), "minimal form: the first output lacks the no-ledger line");
+      if (q) {
+        for (const l of q.hard) assert.ok(res.first.includes(l), `minimal form: the first output lacks the HARD line ${l.slice(0, 100)}`);
+        assert.deepStrictEqual(shownIds(res.first), q.ids, "minimal form: a broken row is neither shown nor in the first output's omitted line");
+      } else assert.ok(/no QCD-KPI ledger/.test(res.first), "minimal form: the first output lacks the no-ledger line");
     },
     // full-duties-drain: an event no slot prints for (row 6) — every slot silent, part 0 announces n and set, and the
     // drain delivers parts 1..n of that set once each, in order; together they hold the full duties.

@@ -65,4 +65,12 @@ function typedSlashCommand(prompt, names) {
   return c.status === "hit" ? { name: c.name, args: c.args } : null;
 }
 
-module.exports = { classifyTypedSlashCommand, typedSlashCommand };
+// hasLaterLineText(prompt) -> whether a bare command is followed by text on a later line, which its args do not hold
+// (#3380). false for the wrapped form, whose args keep their line breaks.
+function hasLaterLineText(prompt) {
+  if (typeof prompt !== "string") return false;
+  const w = stripLeadingWrappers(prompt);
+  return w.ok && w.text.startsWith("/") && w.text.split(/\r?\n/).slice(1).some((line) => line.trim() !== "");
+}
+
+module.exports = { classifyTypedSlashCommand, typedSlashCommand, hasLaterLineText };

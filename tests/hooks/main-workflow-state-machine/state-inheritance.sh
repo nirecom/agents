@@ -17,7 +17,7 @@ run_state_inheritance_tests() {
     echo "=== Section 1: State Inheritance ==="
 
     # L1-a: upstream with research=complete + fork lineage → resolveInheritanceUpstream returns it
-    CWD_1A="/users/test/repo-l1a-$$"
+    CWD_1A="/repo-fixture/repo-l1a-$$"
     ENC_1A=$(encode_path "$CWD_1A")
     HOME_1A="$TMPDIR_BASE/home-1a"
     mkdir -p "$HOME_1A/.claude/projects/$ENC_1A"
@@ -37,7 +37,7 @@ run_state_inheritance_tests() {
     # L1-b: upstream with user_verification=complete → NOT inherited (S1 boundary),
     # even though the lineage evidence itself is impeccable.
     HOME_1B="$TMPDIR_BASE/home-1b"
-    CWD_1B="/users/test/repo-l1b-$$"
+    CWD_1B="/repo-fixture/repo-l1b-$$"
     ENC_1B=$(encode_path "$CWD_1B")
     mkdir -p "$HOME_1B/.claude/projects/$ENC_1B"
     SID_1B="l1b-$(printf '%04x%04x' $RANDOM $RANDOM)"
@@ -65,7 +65,7 @@ run_state_inheritance_tests() {
     # exactly like a `forkedFrom` row (#1305 / CPR-ORTH). This replaces the old
     # "newest transcript mtime wins" case — mtime no longer selects a upstream.
     HOME_1D="$TMPDIR_BASE/home-1d"
-    CWD_1D="/users/test/repo-l1d-$$"
+    CWD_1D="/repo-fixture/repo-l1d-$$"
     ENC_1D=$(encode_path "$CWD_1D")
     mkdir -p "$HOME_1D/.claude/projects/$ENC_1D"
     SID_1D_PC="l1d-pc-$(printf '%04x%04x' $RANDOM $RANDOM)"   # upstream: research+outline+detail=complete
@@ -134,7 +134,7 @@ EOF
 # Set up an isolated cwd-context + transcript dir. Sets CWD_X / ENC_X / HOME_X.
 derivation_ctx() {
     local tag="$1"
-    D_CWD="/users/test/repo-${tag}-$$"
+    D_CWD="/repo-fixture/repo-${tag}-$$"
     D_ENC=$(encode_path "$D_CWD")
     D_HOME="$TMPDIR_BASE/home-${tag}"
     mkdir -p "$D_HOME/.claude/projects/$D_ENC"
@@ -227,7 +227,7 @@ run_state_inheritance_derivation_tests() {
     "review_security":   {"status": "pending",  "updated_at": null},')"
     printf 'intent\n'  > "$TEST_PLANS_DIR/${SID_1H}-intent.md"
     printf 'outline\n' > "$TEST_PLANS_DIR/${SID_1H}-outline.md"
-    printf '2\n'       > "$TEST_PLANS_DIR/${SID_1H}-outline-plan-round-number.txt"
+    mkdir -p "$WORKFLOW_DIR/$SID_1H.control" && printf '2\n' > "$WORKFLOW_DIR/$SID_1H.control/outline-plan-round-number.txt"
     DOWNSTREAM_1H="l1hdownstream-$(printf '%04x%04x' $RANDOM $RANDOM)"
     seed_lineage "$SID_1H" "$DOWNSTREAM_1H"
     RESULT_1H=$(call_resolve_upstream "$D_CWD" "main" "$D_HOME" "$DOWNSTREAM_1H")

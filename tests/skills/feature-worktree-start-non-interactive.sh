@@ -1,7 +1,7 @@
 #!/bin/bash
 # tests/skills/feature-worktree-start-non-interactive.sh
 # Tests: skills/worktree-start/SKILL.md, skills/worktree-start/scripts/derive-worktree-name.sh
-# Tags: worktree, start, prompts, skill, static, TL2, scope:issue-specific
+# Tags: worktree, start, skill, TL2, scope:issue-specific
 # Issue #1910 — /worktree-start never asks; derive-worktree-name.sh auto-derives the
 # task name and branch type. Dispatcher: one case per sub-file under
 # feature-worktree-start-non-interactive/ (each sub-file's header names its cases);
@@ -116,9 +116,6 @@ selftest_dispatcher
 case_end
 
 # Each sub-file runs as one case; the number is its min PASS (current baseline).
-case_begin "skill-static-suite" "skills/worktree-start/SKILL.md"
-run_sub "$SUB_DIR/skill-static.sh"            17
-case_end
 case_begin "derive-core-suite" "skills/worktree-start/scripts/derive-worktree-name.sh"
 run_sub "$SUB_DIR/derive-core.sh"             42
 case_end

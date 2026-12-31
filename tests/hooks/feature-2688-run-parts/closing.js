@@ -86,9 +86,17 @@ caseBegin("later-failure-adds-to-earlier-failure", "hooks/workflow-run-tests/run
 function laterFailureAddsUp() {
   for (const kind of ROUTES) {
     const r = R.route(kind);
-    r.run([r.A], { fail: [r.A] });
-    r.run([r.B], { fail: [r.B] });
+    const exits = (label, want) => check(`${label} [${kind}]: failing prints each exit unchanged`, () => {
+      const out = F.run("bin/workflow/run-tests-baseline-evidence", ["failing", "--session", r.sid]);
+      eq([out.status, out.stdout.split("\n").filter((l) => l.startsWith("EXIT\t")).sort()], [0, want.sort()], `[rc, EXIT lines] ${out.stderr}`);
+    });
+    r.run([r.A], { fail: [r.A], exits: { [r.A]: 124 } });
+    r.run([r.B], { fail: [r.B], exits: { [r.B]: 1 } });
     R.want("A failed, then B failed too", r, "pending", [r.A, r.B]);
+    exits("A failed with 124, then B with 1", [`EXIT\t124\t${r.A}`, `EXIT\t1\t${r.B}`]);
+    if (kind !== "dispatch") continue; // one route is enough here: the merge no longer sees it
+    r.run([r.B], { pass: [r.B] });
+    exits("then B passed",[`EXIT\t124\t${r.A}`]);
   }
 }
 caseEnd();

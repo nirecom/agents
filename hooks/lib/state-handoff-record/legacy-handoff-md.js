@@ -28,7 +28,7 @@ function isRegularFile(file) {
 // { files, error }: files lists, in read order, the regular files among <sid>.control/handoff.md
 // and the not-yet-migrated plans-dir copy (legacyBasename). error is true only when the control dir
 // cannot be resolved (or is a symlink / non-directory); the plans-dir copy is still tried then.
-// Never throws, never writes or migrates (controlPath would); lstat, so a symlink is never followed.
+// Never throws, never writes; lstat, so a symlink is never followed.
 function findLegacyHandoffPaths(sid) {
   if (typeof sid !== "string" || !SESSION_ID_VALID_RE.test(sid)) return { files: [], error: false };
   let controlFile = null;

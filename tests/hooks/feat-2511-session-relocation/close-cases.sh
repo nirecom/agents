@@ -12,7 +12,7 @@ c_m9_remaining() {
   printf '{}\n' >"$LEG/$u.json"
   printf '{}\n' >"$LEG/20260101-120000.json"
   printf 'x\n' >"$LEG/$m.turn-marker"
-  printf 'log\n' >"$LEG/control-migration.log"
+  printf 'log\n' >"$LEG/global-tool.log"
   mv_run remaining
   eq "M9 sessions left -> exit 1" "$MV_RC" "1"
   eq "M9 REMAINING_SIDS counts every discriminator-file shape" "$(grep -c '^REMAINING_SIDS=4$' <<<"$MV_OUT" || true)" "1"
@@ -22,7 +22,7 @@ c_m9_remaining() {
   like "M9 c1-sid is classified other" "$(line_for c1-sid)" "*other*"
   eq "M9 a marker-only sid is not counted" "$(line_for "$m")" ""
   eq "M9 an instructions-loaded-only sid is not counted" "$(line_for "$i")" ""
-  eq "M9 global files are not counted" "$(grep -cE 'control-migration|cache' <<<"$MV_OUT" || true)" "0"
+  eq "M9 global files are not counted" "$(grep -cE 'global-tool|cache' <<<"$MV_OUT" || true)" "0"
   rm -rf "$LEG"
   mkdir -p "$LEG"
   printf 'x\n' >"$LEG/$m.turn-marker"

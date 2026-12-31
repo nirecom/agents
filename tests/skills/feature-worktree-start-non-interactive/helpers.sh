@@ -9,7 +9,6 @@
 set -u
 
 _HELPERS_SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-SKILL_MD="$_HELPERS_SCRIPT_CHECKOUT_ROOT/skills/worktree-start/SKILL.md"
 SCRIPT="$_HELPERS_SCRIPT_CHECKOUT_ROOT/skills/worktree-start/scripts/derive-worktree-name.sh"
 # shellcheck source=tests/lib/script-checkout-fixture.sh
 . "$_HELPERS_SCRIPT_CHECKOUT_ROOT/tests/lib/script-checkout-fixture.sh"

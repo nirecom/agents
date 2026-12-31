@@ -42,8 +42,8 @@ fs.writeFileSync(p, JSON.stringify({
 setup_case wid-c17a
 mock_issue 695 OPEN "type:task"
 set_wip 695 same
-c17_stale "$PLANS/wid-c17a-wi-checkpoint.json" wid-c17a
-run_driver --resume "$PLANS/wid-c17a-wi-checkpoint.json" --answer adopt
+c17_stale "$(ctrl_file wi-checkpoint.json)" wid-c17a
+run_driver --resume "$(ctrl_file wi-checkpoint.json)" --answer adopt
 assert_kv "C17a: adopt answer on a stale checkpoint → ACTION=done" ACTION done
 CKPT2="$(get_kv CHECKPOINT)" || true
 assert_ckpt "C17a: the answer is carried onto the fresh state" "$CKPT2" state.adopt_decision adopt
@@ -67,8 +67,8 @@ module.exports = {
   listAdoptCandidates: () => ({ ok: true, candidates: [] }),
 };
 ADOPTJS
-c17_stale "$PLANS/wid-c17b-wi-checkpoint.json" wid-c17b
-run_driver --resume "$PLANS/wid-c17b-wi-checkpoint.json" --answer adopt
+c17_stale "$(ctrl_file wi-checkpoint.json)" wid-c17b
+run_driver --resume "$(ctrl_file wi-checkpoint.json)" --answer adopt
 assert_kv "C17b: adopt answer completes the restarted pipeline → ACTION=done" ACTION done
 if [ -f "$INH/adopt-calls.log" ] && grep -q '^adopt downstream=wid-c17b upstream=upstream-sid-c17$' "$INH/adopt-calls.log"; then
     pass "C17b: restart re-entered at adopt-prior-state and adopted the recorded upstream"
@@ -93,8 +93,8 @@ module.exports = {
   listAdoptCandidates: () => { fs.appendFileSync(LOG, "list\n"); return { ok: true, candidates: [] }; },
 };
 ADOPTJS
-c17_stale "$PLANS/wid-c17c-wi-checkpoint.json" wid-c17c
-run_driver --resume "$PLANS/wid-c17c-wi-checkpoint.json" --answer fresh
+c17_stale "$(ctrl_file wi-checkpoint.json)" wid-c17c
+run_driver --resume "$(ctrl_file wi-checkpoint.json)" --answer fresh
 assert_kv "C17c: fresh answer on a stale checkpoint → ACTION=done" ACTION done
 if [ -f "$INH/adopt-calls.log" ]; then
     fail "C17c: fresh performed adoption or re-listed candidates: [$(tr '\n' ';' < "$INH/adopt-calls.log")]"

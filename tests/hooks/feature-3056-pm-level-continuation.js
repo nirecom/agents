@@ -1,10 +1,12 @@
 "use strict";
 // Tests: hooks/lib/pm-instructions/continuation.js, hooks/lib/pm-instructions/delivery.js, hooks/lib/periodic-reinject.js, hooks/session-start.js
-// Tags: TL2, scope:issue-specific, issue-3056, pm-level, pm-duties-delivery, continuation-sidecar, concurrency, utf8, fail-closed, sidecar
+// Tags: TL2, scope:issue-specific, issue-3056, pm-level, pm-duties-delivery, continuation-sidecar, concurrency, utf8, fail-closed, sidecar, issue-3331, omitted-line
 // #3056 p3 Step 2: the duties rest waits in <sid>.control/pm-duties-continuation.json; enqueue / consume run under withStateLock.
 // Assumed contract (detail plan step 1-2; open names fixed here): continuation.enqueue(sid, chunks, {mode}) -> {ok:true} |
 // {ok:false, reason}; consume(sid) -> the first chunk | null; delivery.enqueue splits to CHUNK_MAX_BYTES (< 8192) on bounds.
-// TL3 gap: two real Claude Code hook processes racing on one session are approximated by two node children.
+// TL3 gap (what this test does NOT catch):
+// - two real Claude Code hook processes racing on one session (two node children stand in for them).
+// Closest-to-action mitigation: checked at WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh category: hook-registration.
 
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const { test, after } = require("node:test");
@@ -26,7 +28,7 @@ const FILE = "pm-duties-continuation.json";
 const LIMIT = 8192;
 // mod(rel) -> the module, or a throw that names the missing module (red before the implementation exists).
 function mod(rel) {
-  try { return require(path.join(ROOT, rel)); } catch (e) { throw new Error(`${rel} could not be loaded (not implemented yet?): ${e.message}`); }
+  try { return require(path.join(ROOT, rel)); } catch (e) { throw new Error(`${rel} could not be loaded (not implemented yet?): ${e.message}`, { cause: e }); }
 }
 const CT = () => mod("hooks/lib/pm-instructions/continuation.js");
 const DL = () => mod("hooks/lib/pm-instructions/delivery.js");
@@ -224,6 +226,17 @@ test("SessionStart over budget with the continuation lock held ends the PM block
   assert.notStrictEqual(block2[block2.length - 1], B.POINTER, "lock free: the PM block must end with the parts notice, not POINTER");
   assert.match(block2[block2.length - 1], PARTS_NOTICE_RE, "lock free: the part 0 ends with the parts notice (S1-2)");
 });
+test("3331: a part 0 left alone by a held lock names every WARN row with its kind, owner and full time", () => {
+  const B = require(path.join(__dirname, "feature-3056-pm-level", "budget-world.js"));
+  const O = require(path.join(__dirname, "feature-3228-qcd-kpi", "omitted-line.js"));
+  const X = B.make(path.join(TMP, "budget-omitted"));
+  const spec = O.smallSpec(1, 4);
+  const r = X.hookLocked(X.scenario({ level: "pml2", issues: 4, ledger: spec, ui: 0, inbox: 0 }), "session-start.js", "SessionStart");
+  assert.strictEqual(r.code, 0, r.err);
+  const block = B.pmBlock(r.ctx);
+  assert.ok(block.split("\n").includes(B.POINTER), `not the part 0 of a failed arm: ${block.slice(-300)}`);
+  assert.strictEqual(O.checkCover(block, O.wantOf(spec), "part 0").omitted.length, 4, block.slice(-900));
+});
 // p3 S1-3: SessionStart emits a fresh part 0 and replaces the queue with parts 1..n of partsOf (a stale chunk is dropped).
 const PARTS_NOTICE_RE = /parts 1\.\.(\d+) \(set=([0-9a-f]{12})\)/;
 const PART_HEAD_RE = /^\[PM duties part (\d+)\/(\d+) set=([0-9a-f]{12})\]/;
@@ -275,4 +288,30 @@ test("a single line longer than CHUNK_MAX_BYTES of 3-byte characters is cut on U
   }
   assert.strictEqual(got.join(""), line, "the pieces do not join back to the line");
 });
+caseEnd();
+
+caseBegin("continuation-deadline", "hooks/lib/pm-instructions/continuation.js");
+// #3380: with deadlineAt a held lock is given up at that time; without it the wait stays at about 2 s (50 ms x 40).
+const FACE = { minimalBytes: 7, renderWithin: () => "POINTER", part0: (notice) => (notice ? "PART0" : "POINTER") };
+const LOCK_USERS = [
+  ["enqueue", (sid, o) => CT().enqueue(sid, ["new"], { mode: "replace", ...o }).ok, false],
+  ["clear", (sid, o) => CT().clear(sid, o), false],
+  ["delivery.splitDelivery", (sid, o) => DL().splitDelivery(sid, FACE, { ...o }), { queued: false, text: "POINTER" }],
+];
+for (const [name, call, failed] of LOCK_USERS) {
+  for (const [label, wait, min, max] of [["deadlineAt in 200 ms", 200, 0, 1200], ["no deadlineAt", null, 1800, 6000]]) {
+    test(`${name}, ${label}: gives up within ${min}..${max} ms and keeps the waiting chunks`, () => {
+      const sid = newSid();
+      CT().enqueue(sid, ["waiting"], { mode: "replace" });
+      const free = holdLock(sid);
+      const t0 = Date.now();
+      let got;
+      try { got = call(sid, wait === null ? undefined : { deadlineAt: Date.now() + wait }); } finally { free(); }
+      const took = Date.now() - t0;
+      assert.deepStrictEqual(got, failed);
+      assert.ok(took >= min && took <= max, `waited ${took} ms`);
+      assert.deepStrictEqual(drain(sid), ["waiting"]);
+    });
+  }
+}
 caseEnd();

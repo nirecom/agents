@@ -16,23 +16,9 @@ Otherwise stop and use `/issue-close-stage` + `/issue-close-finalize` (the stand
 
 ## Procedure
 
-ICV-1. List the target issue numbers, one line each, with the reason the standard path does not apply.
-Drop a number you cannot justify in one line and route it to the standard path.
-If no number survives, stop.
-Run `bash "$AGENTS_MAIN_ROOT/skills/issue-close-verified/scripts/check-wip-owner.sh" <N>...` with the surviving numbers.
-Show each `warn:` line to the user.
-Drop its number unless the user confirms the close via `AskUserQuestion` (`metadata.source=issue-close-verified.wip-override`).
+Write a scratchpad JSON file `{"reason": "<why the window opens>", "issues": [{"number": <N>, "why": "<one line>"}]}`.
+`why` says why the standard path does not apply; leave out a number you cannot justify in one line.
 
-ICV-2. Open the window: `echo "<<WORKFLOW_ISSUE_CLOSE_VERIFIED: {reason}>>"`.
-If the user declines the permission prompt, stop; run neither ICV-3 nor ICV-4.
-
-ICV-3. Close the issues one at a time with `gh issue close <N> --comment "<why>"`.
-   Record a failure and continue.
-
-ICV-4. Restore the guard in the same turn as ICV-2: `echo "<<WORKFLOW_ISSUE_CLOSE_VERIFIED_END: {reason}>>"`.
-Do this even when closes failed, the run was interrupted, or an error is being reported.
-
-ICV-5. Report the numbers closed, and the numbers not closed with the reason for each.
-
-ICV-6. Run `/supervisor-report` (category `workflow`, severity `notice` or higher).
-   Never skip it, it is the only record of the window.
+Run `node "$AGENTS_MAIN_ROOT/skills/issue-close-verified/scripts/issue-close-verified-driver.js" --at start --session <session-id> --input <file>`.
+Follow what each call prints until the report is done.
+It asks about an issue another session holds by AskUserQuestion with `metadata.source=issue-close-verified.wip-override`.

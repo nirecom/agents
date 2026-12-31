@@ -5,7 +5,7 @@
 # scripts/delete-deprecated.js with --repo, hands it --apply / --keep, and is a no-op (ABSENT=, no gh) off GitHub.
 # gh is fake-gh.js board mode on a PATH dir, HOME and cwd of this fragment only, so forge.log stays untouched.
 # delete-deprecated.js alone: tests/bin/feature-3205-tracker-pm-field-retire.js; MT-1b prompt contract:
-# tests/skills/feature-2473-migrate-subskills-skill.sh.
+# tests/skills/feature-3331-drivers-issues-tracker.js.
 # TL3 gap: the real GitHub board API, and the model following MT-1b of skills/migrate-tracker/SKILL.md.
 
 DD_RIS="$SCRIPT_CHECKOUT_ROOT/$RIS_REL"

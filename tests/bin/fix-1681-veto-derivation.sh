@@ -1,19 +1,18 @@
 #!/usr/bin/env bash
 # filename: tests/bin/fix-1681-veto-derivation.sh
-# Tests: bin/workflow/next-step, hooks/workflow-gate.js, hooks/session-start.js, hooks/workflow-state/effective-state.js, hooks/workflow-state/state-io.js, bin/workflow/lib/next-step/
-# Tags: workflow, skip-verdict, veto, derivation, next-step, workflow-gate, session-start, TL2, scope:common
+# Tests: bin/workflow/next-step, hooks/workflow-gate.js, hooks/workflow-state/effective-state.js, hooks/workflow-state/state-io.js, bin/workflow/lib/next-step/
+# Tags: workflow, skip-verdict, veto, derivation, next-step, workflow-gate, TL2, scope:common
 # #1681: a vetoed outline skip must read back effective-pending, every later step too,
 #   via read-time derivation only (#1352 reset contract; state.json never rewritten).
 #   V6 and V9 are regression guards that pass both before and after the fix.
-# TL3 gap: real CLAUDE_CODE_SESSION_ID propagation from a live `claude -p` session and
-#   real SessionStart hook firing in the CC host. Mitigation: WORKFLOW_USER_VERIFIED
+# TL3 gap: real CLAUDE_CODE_SESSION_ID propagation from a live `claude -p` session.
+#   Mitigation: WORKFLOW_USER_VERIFIED
 #   preflight via bin/check-verification-gate.sh category: skill-orchestration.
 
 set -u
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 NEXT_STEP="$SCRIPT_CHECKOUT_ROOT/bin/workflow/next-step"
-SESSION_START="$SCRIPT_CHECKOUT_ROOT/hooks/session-start.js"
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/script-checkout-fixture.sh"
 
 PASS=0
@@ -217,19 +216,8 @@ check_contains "V6: gate blocks on the genuinely pending run_tests" "run_tests" 
 check_not_contains "V6: docs stays exempt via staged docs evidence" "  docs: run" "$V6_RESULT"
 
 # ---------------------------------------------------------------------------
-# V7: session-start must surface the raw recorded status alongside the derived
-# effective one — never silently replace it.
-# ---------------------------------------------------------------------------
-V7_SID="v7-$(printf '%04x%04x' $RANDOM $RANDOM)"
-V7_REPO="$(setup_repo)"
-write_state "$V7_SID" "{$PRE_OUTLINE,$VETOED_OUTLINE,\"detail\":{\"status\":\"pending\"}}"
-V7_OUT=$(echo "{\"session_id\":\"$V7_SID\"}" | \
-    CLAUDE_PROJECT_DIR="$V7_REPO" \
-    run_with_timeout 60 node "$SESSION_START" 2>/dev/null || true)
-check_contains "V7: workflow status shows 'pending (recorded: skipped)' for the vetoed step" \
-    "pending (recorded: skipped)" "$V7_OUT"
-
-# ---------------------------------------------------------------------------
+# V7 (SessionStart shows recorded and derived status side by side) moved to
+# tests/hooks/feature-3380-session-start-followup-state.js (#3380).
 # V8 (#1352 reset contract): later steps already recorded complete must read as
 # effective-pending once an earlier step is vetoed — without a state rewrite and
 # without tripping the inconsistency abort.

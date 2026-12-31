@@ -205,7 +205,8 @@ if have_impl "RM-7"; then
     rm_run "" node "$ROLES_JS
 process.stdout.write(Object.keys(rm.ROLE_TABLE).map((r) => { const x = rm.resolveRoleModel(r); return x.key + '=' + x.model; }).sort().join(','));"
     table="$RM_OUT"
-    example="$(grep -E '^[A-Z0-9_]+_MODEL=' "$ENV_EXAMPLE" | grep -vE '^(ANTHROPIC|CLAUDE)_' | tr -d '\r' | sort | paste -sd, -)"
+    # The two session models (#3380) are no roles; named in full, so any other new *_MODEL key still needs a role.
+    example="$(grep -E '^[A-Z0-9_]+_MODEL=' "$ENV_EXAMPLE" | grep -vE '^(ANTHROPIC|CLAUDE)_' | grep -vE '^(PM_SESSION_MODEL|WORKFLOW_SESSION_MODEL)=' | tr -d '\r' | sort | paste -sd, -)"
     if [ -z "$table" ]; then
         fail "RM-7" "ROLE_TABLE produced nothing (rc=$RM_RC err=$RM_ERR)"
     elif [ -z "$example" ]; then

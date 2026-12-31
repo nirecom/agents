@@ -10,7 +10,7 @@
 
 const path = require("path");
 const { execSync, execFileSync } = require("../lib/limited-child-process");
-const { controlPath, diagnoseControlMigration } = require("./state-io/control-dir");
+const { controlPath } = require("./state-io/control-dir");
 const { SESSION_ID_VALID_RE } = require("./state-io");
 const { hasStagedDocChanges, hasStagedTestChanges } = require("../workflow-gate/staged-evidence");
 const { hasWorktreeNotesDocEvidence } = require("../workflow-gate/worktree-context");
@@ -49,8 +49,7 @@ function hasCommittedTestChanges(repoDir) {
 // "the loop reached a terminal verdict" — draft existence alone is not proof
 // of approval, since outline.md/detail.md is the same file the planner
 // overwrites on every revision round.
-// A legacy file that cannot be migrated throws ControlMigrationError, which the
-// caller's fail-open catch diagnoses on stderr and turns into "no evidence" (never a legacy-path read).
+// A refused control dir throws; the caller's catch turns it into "no evidence".
 function hasUnresolvedReviewCycle(sessionId, format) {
   const fs = require("fs");
   if (fs.existsSync(controlPath(sessionId, format + "-round-number.txt"))) return true;
@@ -159,8 +158,7 @@ function hasCompletionEvidence(step, sessionId, opts = {}) {
     // itself (record-run.js, the baseline record, the UNRUNNABLE accept); a declaration
     // is checked by record-step-verdict/run-tests-evidence.js (#2472).
     return false;
-  } catch (e) {
-    diagnoseControlMigration(e, "evidence-resolver");
+  } catch (_e) {
     return false;
   }
 }

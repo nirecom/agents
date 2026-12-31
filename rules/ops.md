@@ -24,27 +24,14 @@ These categories require **user escalation**.
 
 ## Diverged Main Worktree Recovery
 
-When the main worktree branch is ahead of AND behind its remote, first run `git merge-base --is-ancestor origin/<branch>@{1} origin/<branch>`.
+When the main worktree branch is ahead of AND behind its remote, run this with the main worktree as the cwd:
 
-If it fails or cannot resolve `@{1}`, treat the remote history as rewritten and never merge:
+`node "$AGENTS_MAIN_ROOT/bin/procedure-steps" diverged-main --at start --session <session-id>`
 
-- First choice: `git rebase --onto origin/<branch> origin/<branch>@{1} <branch>` — **user escalation required**.
-- `@{1}` missing: ask the user for the pre-rewrite remote commit and use it in place of `origin/<branch>@{1}`; with none, stop and report.
-- Only when no local commit exists: `git reset --hard origin/<branch>` — **user escalation required**.
-- Show `git cherry` / `git range-diff` to the user as supporting information only; they miss a rewrite that changes trees.
-
-If it succeeds, pick in this order:
-
-1. `git merge --no-edit origin/<branch>` — **sanctioned**; run it directly.
-2. `git rebase origin/<branch>` — **user escalation required**; only when no other device holds the same local commits.
-3. `git reset --hard origin/<branch>` — **user escalation required**.
-   - Discards local commits and all tracked changes.
-
-Before any `git reset --hard`:
-
-- Run `git status --porcelain`.
-  - Save non-empty output with `git stash push` or a commit.
-- Preserve local commits with `git branch backup-<date>`.
+- Follow each printed `NEXT_HINT` until it says the procedure ends.
+- `git merge --no-edit origin/<branch>`, when printed, is **sanctioned**; run it directly.
+- Any `git rebase` or `git reset --hard`: **user escalation required**.
+- Never merge when the remote history was rewritten.
 
 ## Key and Secret Generation
 

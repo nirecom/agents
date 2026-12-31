@@ -374,10 +374,20 @@ caseEnd();
 
 caseBegin("session-start-uses-decide-granularity", "hooks/session-start.js");
 test("session-start-uses-decide-granularity", () => noNewFailures(failures, () => {
-check("the automatic inheritance path decides granularity through decideInheritanceGranularity", () => {
-  const src = fs.readFileSync(F.rel("hooks/session-start.js"), "utf8");
-  assert.match(src, /decideInheritanceGranularity/);
-});
+// The upstream of the degraded row started in main and moved to W1, so main still matches its start context.
+for (const [name, start, moved, want, wtStep] of [["same", SB.W1, null, FULL, "complete"], ["moved", SB.M, SB.W1, DEGRADED, "pending"]]) {
+  check(`automatic inheritance, upstream in the ${name} checkout -> ${want}, as decideInheritanceGranularity judges`, () => {
+    const [up, down] = [`up-c14-${name}`, `down-c14-${name}`];
+    F.seedUpstream(up, start, F.branchOf(start));
+    if (moved) F.enterWorktree(up, moved);
+    assert.strictEqual(decideGran()(start, read(up)), want, "fixture: the judge's own verdict");
+    const text = F.resumeBySessionStart(down, up, start);
+    assert.strictEqual(F.io().readRawState(down).upstream_session_id, up, `not inherited: ${text.slice(0, 200)}`);
+    assert.strictEqual(F.statusOf(down, "research"), "complete");
+    assert.deepStrictEqual(["branching_complete", "write_tests"].map((s) => F.statusOf(down, s)), [wtStep, wtStep]);
+    assert.ok(text.includes(`at granularity ${want}`), "the notice names another granularity");
+  });
+}
 }));
 caseEnd();
 

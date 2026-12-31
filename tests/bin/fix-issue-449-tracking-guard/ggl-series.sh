@@ -42,7 +42,7 @@ if [ -x "$GUARD_LOOP" ]; then
         --session-id "test-sid" \
         --plans-dir "$TMP" 2>/dev/null)
     RC=$?
-    COUNTER_FILE="$TMP/test-sid-guard-attempt.tmp"
+    COUNTER_FILE="$CONTROL_DIR/guard-attempt.tmp"
     COUNTER_VAL=""
     if [ -f "$COUNTER_FILE" ]; then COUNTER_VAL=$(cat "$COUNTER_FILE"); fi
     if [ "$RC" -eq 0 ] && [ "$OUT" = "NEED_ISSUE" ] && [ "$COUNTER_VAL" = "1" ]; then
@@ -67,7 +67,7 @@ if [ -x "$GUARD_LOOP" ]; then
         --session-id "test-sid" \
         --plans-dir "$TMP" 2>/dev/null)
     RC=$?
-    COUNTER_FILE="$TMP/test-sid-guard-attempt.tmp"
+    COUNTER_FILE="$CONTROL_DIR/guard-attempt.tmp"
     COUNTER_VAL=""
     if [ -f "$COUNTER_FILE" ]; then COUNTER_VAL=$(cat "$COUNTER_FILE"); fi
     if [ "$RC" -eq 0 ] && [ "$OUT" = "NEED_ISSUE" ] && [ "$COUNTER_VAL" = "2" ]; then
@@ -84,7 +84,7 @@ fi
 if [ -x "$GUARD_LOOP" ]; then
     setup_tmp
     printf '## closes_issues\n(empty)\n' > "$TMP/test-sid-intent.md"
-    COUNTER_FILE="$TMP/test-sid-guard-attempt.tmp"
+    COUNTER_FILE="$CONTROL_DIR/guard-attempt.tmp"
     echo "2" > "$COUNTER_FILE"
     OUT=$(WORKFLOW_PLANS_DIR="$TMP" run_with_timeout 15 bash "$GUARD_LOOP" \
         --session-id "test-sid" \

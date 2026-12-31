@@ -105,8 +105,8 @@ PROVEN=0
 
 # Stage 1 premise — a REAL agent holding a REAL key, established WITHOUT the
 # dispatcher, so a child that cannot reach it afterwards is a dispatcher fact
-# rather than a missing agent.
-AGENT_OUT="$(run_with_timeout 30 ssh-agent -s 2>/dev/null)" || AGENT_OUT=""
+# rather than a missing agent. -a: newer ssh-agent defaults to ~/.ssh/agent.
+AGENT_OUT="$(run_with_timeout 30 ssh-agent -s -a "$TMPD/a.sock" 2>/dev/null)" || AGENT_OUT=""
 AGENT_SOCK="$(printf '%s\n' "$AGENT_OUT" | sed -n 's/^SSH_AUTH_SOCK=\([^;]*\);.*/\1/p' | head -1)"
 AGENT_PID="$(printf '%s\n' "$AGENT_OUT" | sed -n 's/^SSH_AGENT_PID=\([^;]*\);.*/\1/p' | head -1)"
 [ -n "$AGENT_SOCK" ] && [ -n "$AGENT_PID" ] || finish_unmet "ssh-agent reported no socket and pid on this host"
@@ -118,7 +118,7 @@ SSH_AUTH_SOCK="$AGENT_SOCK" SSH_AGENT_PID="$AGENT_PID" \
     || finish_unmet "the probe key could not be added to the agent"
 DIRECT_RC="$(SSH_AUTH_SOCK="$AGENT_SOCK" SSH_AGENT_PID="$AGENT_PID" run_with_timeout 30 bash -c 'ssh-add -l >/dev/null 2>&1; echo $?')"
 [ "$DIRECT_RC" = "0" ] || finish_unmet "the agent started for this run does not hold the probe key (ssh-add rc=$DIRECT_RC)"
-pass "gate/real-agent-holds-a-real-key-without-the-dispatcher"
+pass "gate/real-agent-holds-a-real-key-without-the-dispatcher (socket: $AGENT_SOCK)"
 
 build_canaries
 build_repos || finish_unmet "the ssh:// fixture remote could not be seeded through the canary transport"

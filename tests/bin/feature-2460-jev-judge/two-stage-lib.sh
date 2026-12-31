@@ -4,42 +4,37 @@
 # Shared helpers for the complexity-side two-stage fragments (d, e, k, l, o, p, r), sourced
 # after _lib.sh: the module-API probe runner, Jev input header readers and fixture builders.
 # Holds no cases of its own.
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then echo "two-stage-lib.sh: source only" >&2; exit 1; fi
 
 if [ -n "${_FEAT2460_TS_LIB_SOURCED:-}" ]; then
   return 0
 fi
 _FEAT2460_TS_LIB_SOURCED=1
 
-TS_PROBE="$(np "$JJ_DIR/two-stage-probe.js")"
+TS_PROBE="$REPO_N/tests/bin/feature-2460-jev-judge/two-stage-probe.js"
 
-# tsp <cmd> [args...] [-- VAR=value ...]: run two-stage-probe.js with the same env pinning
-# as jj (JEV=on, the sentinel key, JEV_BASE_URL=$MOCK_URL; VAR=__unset__ drops one).
-# Sets TS_RC, $OUT, $ERR (stderr also appended to $ERR_ALL).
+# tsp <cmd> [args...] [-- VAR=value ...]: run two-stage-probe.js in a fresh process with the
+# jj_pins env. Sets TS_RC, $OUT, $ERR (stderr also appended to $ERR_ALL).
 tsp() {
-  local -a cli=() extra=() sets=()
-  local kv name dropped=" " seen_sep=0
+  local -a cli=() extra=()
+  local kv seen_sep=0
   for kv in "$@"; do
     if [ "$kv" = "--" ] && [ "$seen_sep" -eq 0 ]; then seen_sep=1; continue; fi
     if [ "$seen_sep" -eq 1 ]; then extra+=("$kv"); else cli+=("$kv"); fi
   done
-  for kv in "${extra[@]+"${extra[@]}"}"; do [ "${kv#*=}" = "__unset__" ] && dropped="$dropped${kv%%=*} "; done
-  local -a all=("JEV=on" "TYPESAFE_API_KEY=$SENTINEL_KEY" "JEV_BASE_URL=${MOCK_URL:-http://127.0.0.1:1}" "${extra[@]+"${extra[@]}"}")
-  for kv in "${all[@]}"; do
-    name="${kv%%=*}"
-    case "$dropped" in *" $name "*) continue ;; esac
-    sets+=("$kv")
-  done
-  (
-    cd "$FX/cwd" || exit 97
-    env -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE -u JEV -u TYPESAFE_API_KEY -u JEV_BASE_URL \
-      -u JEV_HTTP_TIMEOUT_MS -u JEV_PENDING_TTL_MS \
-      "${sets[@]+"${sets[@]}"}" bash "$RWT" 60 node "$TS_PROBE" "$REPO_N" "${cli[@]+"${cli[@]}"}" < /dev/null > "$OUT" 2> "$ERR"
-  )
-  TS_RC=$?
-  cat "$ERR" >> "$ERR_ALL"
+  jj_pins "${extra[@]+"${extra[@]}"}"
+  srv_spawn "$TS_PROBE" "$REPO_N" "${cli[@]+"${cli[@]}"}"
+  TS_RC=$SRV_RC
 }
-# tpb <cmd> [args...]: the probe's stdout only (fixture seeding, constants).
-tpb() { run_with_timeout 30 node "$TS_PROBE" "$REPO_N" "$@" 2>/dev/null; }
+# tpb <cmd> [args...]: the probe's stdout only (fixture seeding, constants). The commands that
+# write the state run in a fresh process.
+tpb() {
+  case "$1" in
+    state-steps) srv_node "$TS_PROBE" "$REPO_N" "$@" ;;
+    compare-owner|required|consts|jev-input-budget|body-match|ce-count) srv_probe "$TS_PROBE" "$REPO_N" "$@" ;;
+    *) run_with_timeout 30 node "$TS_PROBE" "$REPO_N" "$@" 2>/dev/null ;;
+  esac
+}
 # jev_budget: MAX_JEV_INPUT_CHARS as the module exports it (MODULE_MISSING:... before it exists).
 # Over-budget fixtures are sized from it so a budget change cannot turn them into in-budget ones.
 jev_budget() { tpb jev-input-budget; }
@@ -77,11 +72,18 @@ answer_with() {
 tk() {
   local f; f="$(ticket_file "$TICKET")"
   if [ -z "$f" ]; then echo absent; return 0; fi
-  pb json-get "$(np "$f")" "$1"
+  pb json-get "$f" "$1"
 }
 
 # jev_input_header: the Jev input lines before the first "## " section (the state header).
-jev_input_header() { [ -f "$JEV_INPUT" ] && tr -d '\r' < "$JEV_INPUT" | sed '/^## /,$d'; }
+jev_input_header() {
+  local line
+  [ -f "$JEV_INPUT" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in "## "*) return 0 ;; esac
+    printf '%s\n' "${line//$'\r'/}"
+  done < "$JEV_INPUT"
+}
 # jev_input_state <section>: full|truncated|absent as the header reports it ("<none>" if unreported).
 jev_input_state() {
   local v
@@ -90,14 +92,13 @@ jev_input_state() {
 }
 # jev_input_source_names: the entries listed under the header's "sources:" line, as written, sorted.
 jev_input_source_names() {
-  jev_input_header | tr '\\' '/' | sed -n '/^sources:[[:space:]]*$/,/^sources_unavailable/p' | sed '1d;$d' | sed '/^[[:space:]]*$/d' | sort
+  jev_input_header | tr '\\' '/' | sed -n '/^sources:[[:space:]]*$/,/^sources_unavailable/{//d;/^[[:space:]]*$/d;p;}' | sort
 }
 # jev_input_sources: those entries as paths, '/'-separated, sorted. The header names a copy by
 # its file name only, so a bare name is resolved against jev-sources/<ticket>; an entry that
 # already carries a directory is printed as written.
 jev_input_sources() {
   local d n; d="$(copies_dir)"
-  [ -n "$d" ] && d="$(np "$d")"
   jev_input_source_names | while IFS= read -r n; do
     case "$n" in
       */*) printf '%s\n' "$n" ;;
@@ -114,8 +115,8 @@ jev_input_unavail() {
   printf '%s' "${v:-<none>}"
 }
 # copies_dir: the jev-sources/<ticket> directory of $TICKET ("" when absent).
-copies_dir() { find "$FX" -type d -path "*jev-sources/$TICKET" 2>/dev/null | head -1; }
-copy_count() { local d; d="$(copies_dir)"; if [ -n "$d" ]; then find "$d" -type f | wc -l | tr -d ' '; else echo 0; fi; }
+copies_dir() { srv_find "$FX" dir "jev-sources/$TICKET\$" first; }
+copy_count() { local d; d="$(copies_dir)"; if [ -n "$d" ]; then srv_count "$d" file .; else echo 0; fi; }
 
 # mk_bytes <file> <n>: a file of exactly n bytes ('x' filler, no newline).
 mk_bytes() { head -c "$2" /dev/zero | tr '\0' 'x' > "$1"; }

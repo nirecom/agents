@@ -6,6 +6,11 @@
 // evidence cannot prove is "unknown"; parts merge whatever their input_version (#3115); and what
 // run_tests needs to complete, the MAX_PARTS window included. Parts live in feature-2688-run-parts/.
 
+// TL3 gap (what this test does NOT catch):
+// - Claude Code itself delivering the PostToolUse call; the hook's input JSON is built by the test.
+// - A real run-all.sh or worker writing the results; the run output is written out by hand.
+// Closest-to-action mitigation: checked at WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh category: hook-registration.
+
 const { after, test } = require("node:test");
 const { caseBegin, caseEnd } = require("../lib/harness");
 const { noNewFailures } = require("../lib/case-verdict");

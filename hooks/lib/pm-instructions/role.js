@@ -74,6 +74,16 @@ function homeOf(cwd, deadline, reserveMs) {
   }
 }
 
+// localHomeOf(cwd) -> homeOf from the repo's config file alone, no child process (#3380).
+function localHomeOf(cwd) {
+  try {
+    const { originUrlByFs } = require("../main-worktree/fs-head");
+    return require("../home-repo").homeRepoFromOrigin(originUrlByFs(toWindowsPath(cwd)));
+  } catch (_) {
+    return null;
+  }
+}
+
 // levelOf(id, pm, entries) -> {level, scope} of the PM (#3056); a failed read is pml1, the level with fewer duties.
 function levelOf(id, pm, entries) {
   try {
@@ -84,10 +94,11 @@ function levelOf(id, pm, entries) {
   }
 }
 
-// resolveRole(sessionId, {issues, deadline, reserveMs, cwd}) -> {role:"pm", id, name, issues, level, scope, home} |
+// resolveRole(sessionId, {issues, deadline, reserveMs, cwd, local}) -> {role:"pm", id, name, issues, level, scope, home} |
 // {role:"workflow", owners:[{issue, id, name, session_id}], home} | {role:null, reason?}. A pm mark holds the role
 // only in the current generation of its PM: the upstream of a hand-over keeps an active mark. reason is
 // set only when the one batched owner lookup failed (one undecidable issue fails the whole batch).
+// local: true starts no child process, so only the PM role can come out (#3380).
 function resolveRole(sessionId, opts) {
   const o = opts || {};
   const reserveMs = o.reserveMs || 0;
@@ -101,8 +112,10 @@ function resolveRole(sessionId, opts) {
     if (!scan.isCurrentGeneration(sessionId, entries)) return { role: null };
     const id = typeof own.pm.id === "string" ? own.pm.id : null;
     const mine = Array.isArray(own.pm.issues) ? own.pm.issues : [];
-    return Object.assign({ role: "pm", id, name: S.nameOf(own.pm), issues: mine }, levelOf(id, own.pm, entries), { home: homeOf(cwd, o.deadline, reserveMs) });
+    const home = o.local === true ? localHomeOf(cwd) : homeOf(cwd, o.deadline, reserveMs);
+    return Object.assign({ role: "pm", id, name: S.nameOf(own.pm), issues: mine }, levelOf(id, own.pm, entries), { home });
   }
+  if (o.local === true) return { role: null };
   const r = spawnOwners(issues, o.deadline, reserveMs, cwd);
   if (!r.ok) return { role: null, reason: `owner lookup failed (${issues.map(S.refLabel).join(", ")} ${r.reason})` };
   const owners = [];

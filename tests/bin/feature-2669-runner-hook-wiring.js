@@ -4,12 +4,13 @@
 // Tags: TL2, bin, hooks, worker-dispatch, run-tests, baseline, hit-attribution, root-decoy, worktree-change-detection, integration, missing-test-file, scope:issue-specific
 // #2669 end to end: the real dispatcher runs the real tests/run-all.sh over fixture tests that
 // reach the command guard; the real run_tests hook reads what it left (file and stdout routes),
-// and the real baseline CLI stops at the hit that run recorded. T10: the hook records the same
-// hits from every route. T8: the worker module's log tail and hits list. Parts live in
-// feature-2669-runner-hook-wiring/.
+// and the real baseline CLI stops at the hit that run recorded. T8: the worker module's log
+// tail and hits list. Parts live in feature-2669-runner-hook-wiring/; T10 (every route records the
+// same hits) runs from tests/hooks/feature-2688-run-parts.js.
 
-// TL3 gap: Claude Code itself does not deliver the PostToolUse call here; the test wraps the
-// dispatcher's real stdout in the hook's input JSON. One run per verdict, plus one hit, partial, full session.
+// TL3 gap (what this test does NOT catch):
+// - Claude Code itself delivering the PostToolUse call; the test wraps the dispatcher's real stdout in the hook's input JSON.
+// Closest-to-action mitigation: checked at WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh category: hook-registration.
 
 const { after, test } = require("node:test");
 const { caseBegin, caseEnd } = require("../lib/harness");
@@ -17,8 +18,7 @@ const { noNewFailures } = require("../lib/case-verdict");
 const { totals } = require("./feature-2669-runner-hook-wiring/common");
 const realRun = require("./feature-2669-runner-hook-wiring/real-run");
 const hitThenClean = require("./feature-2669-runner-hook-wiring/hit-then-clean");
-const hitKinds =require("./feature-2669-runner-hook-wiring/hit-kinds");
-const hookRoutes = require("./feature-2669-runner-hook-wiring/hook-routes");
+const hitKinds = require("./feature-2669-runner-hook-wiring/hit-kinds");
 const workerTail = require("./feature-2669-runner-hook-wiring/worker-tail");
 
 const fails = () => totals.failed;
@@ -58,26 +58,6 @@ caseEnd();
 
 caseBegin("root-decoy-hit-reaches-the-hook-and-baseline-cli", "bin/lib/run-all-hits.sh");
 test("root-decoy-hit-reaches-the-hook-and-baseline-cli", () => noNewFailures(fails, hitKinds.rootDecoyHit));
-caseEnd();
-
-caseBegin("every-route-records-the-same-hits", "hooks/workflow-run-tests.js");
-test("every-route-records-the-same-hits", () => noNewFailures(fails, hookRoutes.everyRouteRecordsTheSameHits));
-caseEnd();
-
-caseBegin("hit-summary-is-bounded", "hooks/workflow-run-tests.js");
-test("hit-summary-is-bounded", () => noNewFailures(fails, hookRoutes.hitSummaryIsBounded));
-caseEnd();
-
-caseBegin("a-replayed-outcome-records-the-same-hits", "hooks/workflow-run-tests/dispatch-outcome.js");
-test("a-replayed-outcome-records-the-same-hits", () => noNewFailures(fails, hookRoutes.outcomeReplayIsIdempotent));
-caseEnd();
-
-caseBegin("hit-summary-is-sanitized", "hooks/workflow-run-tests.js");
-test("hit-summary-is-sanitized", () => noNewFailures(fails, hookRoutes.hitSummaryIsSanitized));
-caseEnd();
-
-caseBegin("a-run-without-hits-records-none", "hooks/workflow-run-tests.js");
-test("a-run-without-hits-records-none", () => noNewFailures(fails, hookRoutes.aRunWithoutHitsRecordsNone));
 caseEnd();
 
 caseBegin("log-tail-keeps-priority-lines", "bin/worker-dispatch/workers/test-runner.js");

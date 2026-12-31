@@ -110,10 +110,16 @@ function staleReason(lockPath) {
   return null;
 }
 
-// acquire(lockPath, timeoutMs) -> the token written into the lock.
-function acquire(lockPath, timeoutMs) {
+// acquire(lockPath, timeoutMs, deadlineAt) -> the token written into the lock. deadlineAt (absolute ms, optional)
+// bounds the wait on top of timeoutMs, sleeps included; one attempt is made even when it has passed (#3380).
+function acquire(lockPath, timeoutMs, deadlineAt) {
   fs.mkdirSync(path.dirname(lockPath), { recursive: true });
-  const deadline = Date.now() + timeoutMs;
+  const bounded = Number.isFinite(deadlineAt);
+  const deadline = bounded ? Math.min(Date.now() + timeoutMs, deadlineAt) : Date.now() + timeoutMs;
+  const backoff = () => sleepSync(bounded ? Math.max(1, Math.min(backoffMs(), deadline - Date.now())) : backoffMs());
+  const timedOut = () => new StateLockTimeoutError(
+    `timed out ${bounded ? "at the caller's deadline" : `after ${timeoutMs}ms`} waiting for workflow state lock: ${lockPath}`
+  );
   const token = crypto.randomUUID();
   const payload = JSON.stringify({ pid: process.pid, host: os.hostname(), at: new Date().toISOString(), token });
   let epermDeadline = null;
@@ -127,9 +133,10 @@ function acquire(lockPath, timeoutMs) {
       if (e && e.code === "EPERM" && process.platform === "win32") {
         if (epermDeadline === null) epermDeadline = Math.min(deadline, Date.now() + EPERM_RETRY_MS);
         if (Date.now() < epermDeadline) {
-          sleepSync(backoffMs());
+          backoff();
           continue;
         }
+        if (bounded && Date.now() >= deadline) throw timedOut();
       }
       if (!e || e.code !== "EEXIST") throw e;
       fd = null;
@@ -157,16 +164,12 @@ function acquire(lockPath, timeoutMs) {
     }
     // Checked and backed off on every path: a lock that keeps reading as vanished, or a stale one
     // that will not unlink, must neither spin forever nor burn the CPU until the deadline.
-    if (Date.now() >= deadline) {
-      throw new StateLockTimeoutError(
-        `timed out after ${timeoutMs}ms waiting for workflow state lock: ${lockPath}`
-      );
-    }
-    sleepSync(backoffMs());
+    if (Date.now() >= deadline) throw timedOut();
+    backoff();
   }
 }
 
-// withStateLock(sessionId, fn, opts) -> fn's return value.
+// withStateLock(sessionId, fn, {timeoutMs, deadlineAt}) -> fn's return value; deadlineAt also bounds the re-takes.
 // The lock is always released, including when `fn` throws.
 function withStateLock(sessionId, fn, opts = {}) {
   const lockPath = lockPathFor(sessionId);
@@ -184,7 +187,7 @@ function withStateLock(sessionId, fn, opts = {}) {
   const timeoutMs =
     typeof opts.timeoutMs === "number" && opts.timeoutMs > 0 ? opts.timeoutMs : DEFAULT_TIMEOUT_MS;
   let held = lockPath;
-  let token = acquire(held, timeoutMs);
+  let token = acquire(held, timeoutMs, opts.deadlineAt);
   // --- BEGIN temporary: ~/.claude/projects/workflow -> ~/.workflow-state migration added 2026-10-04 ---
   // deletion-condition: remove when bin/state-dir-relocation remaining exits 0 (no session with a <sid>.json or <sid>.control left in the legacy dir, any sid shape); also delete the relocate call in bin/session-close-complete.js; review by 2027-01-04
   // A relocation that committed while we waited moves the state: re-take the lock at the new path.
@@ -196,7 +199,7 @@ function withStateLock(sessionId, fn, opts = {}) {
       throw new StateLockTimeoutError(`workflow state lock moved more than ${MAX_REACQUIRE} times: ${now}`);
     }
     held = now;
-    token = acquire(held, timeoutMs);
+    token = acquire(held, timeoutMs, opts.deadlineAt);
   }
   // --- END temporary: ~/.claude/projects/workflow -> ~/.workflow-state migration ---
   heldLocks.set(held, { depth: 1, token });

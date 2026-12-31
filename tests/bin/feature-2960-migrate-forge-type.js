@@ -263,7 +263,7 @@ test("MFT-callers-without-flag: the existing detect-forge-type callers do not pa
     "bin/github-issues/find-pr-by-marker.sh",
     "bin/github-issues/sync-labels.sh",
     "skills/get-release-approval/scripts/preflight.sh",
-    "skills/worktree-end/SKILL.md",
+    "bin/lib/skill-driver/release.js",
     "bin/worker-dispatch/workers/commit-push/procedure.js",
   ];
   for (const rel of callers) {

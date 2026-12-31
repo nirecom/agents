@@ -2,7 +2,7 @@
 // Delivery of the PM duties on every route that gives a session the PM role (#3056 p3). One output carries the
 // minimal form; the cut rest waits in the continuation queue (./continuation.js) and the periodic reinject hands
 // out one chunk per event. A route that cannot assemble the duties says so in one [pm-session] line.
-//   prepare(sid, {route, timing, deadline, reserveMs, cwd}) -> {kind:"pm", face} | {kind:"workflow", text}
+//   prepare(sid, {route, timing, deadline, reserveMs, cwd, local}) -> {kind:"pm", face} | {kind:"workflow", text}
 //     | {kind:"failed", reason} | {kind:"none"}
 //   enqueue(sid, chunks, {mode, tag?}) -> continuation.enqueue's result, the chunks re-split to CHUNK_MAX_BYTES.
 //   fallbackNote(reason) -> the one-line note for a PM whose duties could not be assembled.
@@ -90,7 +90,7 @@ function part0Of(face, set, n) {
   return face.part0(set ? noticeOf(set, n) : null);
 }
 
-// splitDelivery(sid, face, {timing, lead, slotted}) -> {text, queued} (S1-3): text is part 0; the lead lines (what
+// splitDelivery(sid, face, {timing, lead, slotted, deadlineAt}) -> {text, queued} (S1-3): text is part 0; the lead lines (what
 // the caller's own output could not hold) and parts 1..n replace the session's queue, so the drain is the backstop
 // for a slot that did not print. slotted false (an event no slot prints for) makes the drain the only path.
 // A queue that cannot take them turns the notice into the pointer.
@@ -99,10 +99,11 @@ function splitDelivery(sid, face, o) {
   let p = null;
   try { p = partsOf({ timing: (o && o.timing) || "session-start", now: new Date() }); } catch (_) { p = null; }
   const chunks = (lead.length ? [lead.join("\n")] : []).concat(p ? p.parts.map((x) => x.text) : []);
+  const deadlineAt = o ? o.deadlineAt : undefined;
   let queued = false;
   try {
-    if (chunks.length) queued = enqueue(sid, chunks, { mode: "replace", slotted: !(o && o.slotted === false) }).ok === true;
-    else continuation.clear(sid);
+    if (chunks.length) queued = enqueue(sid, chunks, { mode: "replace", slotted: !(o && o.slotted === false), deadlineAt }).ok === true;
+    else continuation.clear(sid, { deadlineAt });
   } catch (_) {
     queued = false;
   }
@@ -121,7 +122,7 @@ function prepare(sid, o) {
   const opts = o || {};
   if (opts.route !== undefined && !routeIds().includes(opts.route)) throw new Error(`delivery.prepare: unknown route ${opts.route}`);
   const { preparePmInjection } = require("./inject");
-  const r = preparePmInjection(sid, { timing: opts.timing || "session-start", deadline: opts.deadline, reserveMs: opts.reserveMs, cwd: opts.cwd, issues: opts.issues });
+  const r = preparePmInjection(sid, { timing: opts.timing || "session-start", deadline: opts.deadline, reserveMs: opts.reserveMs, cwd: opts.cwd, issues: opts.issues, local: opts.local });
   if (r && typeof r === "object") return { kind: "pm", face: r };
   if (typeof r === "string") return { kind: "workflow", text: r };
   if (opts.pm || hasActivePm(sid)) return { kind: "failed", reason: "the PM duties could not be assembled" };

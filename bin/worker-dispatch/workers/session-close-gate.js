@@ -226,7 +226,7 @@ function applyRepair(ctx, sessionId, which, runId) {
   };
 }
 
-// An unusable control dir (symlink, failed migration) cannot prove the state is
+// An unusable control dir (symlink, non-directory) cannot prove the state is
 // absent, so it reads as corrupt and the gate fails closed.
 function readSupervisorState(sessionId) {
   let statePath;

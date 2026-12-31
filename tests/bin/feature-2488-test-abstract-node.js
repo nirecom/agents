@@ -224,3 +224,63 @@ test("bin/test-abstract-node: run-file with TEST_COMPUTE_NODE=nope exits 2 namin
   assert.doesNotMatch(r.stderr, /usage:/);
 });
 caseEnd();
+
+// The child: runFile with child_process.spawnSync replaced, answering the marks the started script would get.
+const RUN_FILE_DRIVER = [
+  "const [mod, root, extra] = process.argv.slice(1);",
+  "const cp = require('node:child_process');",
+  "const seen = [];",
+  "cp.spawnSync = (cmd, args, opts) => { seen.push({ cmd, cwd: opts && opts.cwd, env: (opts && opts.env) || process.env }); return { status: 0 }; };",
+  "const req = Object.assign({ wt: root, rel: 'tests/x.sh', timeout: 5, logdir: root, seq: 1, cwd: root }, JSON.parse(extra));",
+  "const ret = require(mod).runFile(req);",
+  "const starts = seen.map((s) => ({ cmd: s.cmd, inRequestCwd: s.cwd === root,",
+  "  marks: Object.fromEntries(Object.entries(s.env).filter(([k]) => k.startsWith('TANF_'))) }));",
+  "process.stdout.write(JSON.stringify({ ret, starts }));",
+].join("\n");
+const PROC_BASH = path.resolve("/tanf-proc/bash");
+const BASE_BASH = path.resolve("/tanf-base/bash");
+// runFileStart(mod, extra) -> {cmd, inRequestCwd, marks}: the one start runFile made, marks being its TANF_* env;
+// process.env holds TANF_PROC and an AGENTS_BASH_PATH of PROC_BASH.
+function runFileStart(mod, extra) {
+  const root = fixtureRoot(null);
+  const env = Object.assign({}, process.env, { AGENTS_MAIN_ROOT: root, AGENTS_BASH_PATH: PROC_BASH, TANF_PROC: "proc", TANF_BOTH: "proc" });
+  for (const k of ["TEST_COMPUTE_NODE", "CLAUDE_PROJECT_DIR"]) delete env[k];
+  const r = spawnSync(process.execPath, ["-e", RUN_FILE_DRIVER, mod, root, JSON.stringify(extra)],
+    { cwd: root, env, encoding: "utf8", timeout: 60000 });
+  assert.equal(r.status, 0, `driver failed: ${r.stdout}${r.stderr}`);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.ret, 0);
+  assert.equal(out.starts.length, 1, "runFile starts one script");
+  return out.starts[0];
+}
+
+caseBegin("run-file-base-env-replaces-process-env", "bin/lib/test-compute-node/local.js");
+test("runFile: with request.baseEnv the child gets baseEnv + request.env and nothing of process.env", () => {
+  const extra = { baseEnv: { PATH: "x", TANF_BASE: "base", TANF_BOTH: "base" }, env: { TANF_BOTH: "request", TANF_REQ: "request" } };
+  for (const mod of [LOCAL, ABSTRACT]) {
+    assert.deepEqual(runFileStart(mod, extra).marks, { TANF_BASE: "base", TANF_BOTH: "request", TANF_REQ: "request" }, path.basename(mod));
+  }
+});
+caseEnd();
+
+caseBegin("run-file-base-env-picks-the-bash", "bin/lib/test-compute-node/local.js");
+test("runFile: with request.baseEnv its AGENTS_BASH_PATH picks the bash, never process.env's, and the script starts in request.cwd", () => {
+  for (const mod of [LOCAL, ABSTRACT]) {
+    const name = path.basename(mod);
+    const start = runFileStart(mod, { baseEnv: { PATH: "x", AGENTS_BASH_PATH: BASE_BASH } });
+    assert.equal(start.cmd, BASE_BASH, name);
+    assert.equal(start.inRequestCwd, true, name);
+    assert.equal(runFileStart(mod, { baseEnv: { PATH: "x" } }).cmd, "bash", `${name}: a baseEnv without the key`);
+  }
+});
+caseEnd();
+
+caseBegin("run-file-without-base-env-keeps-process-env", "bin/lib/test-compute-node/local.js");
+test("runFile: without request.baseEnv the child gets process.env + request.env, as before", () => {
+  for (const mod of [LOCAL, ABSTRACT]) {
+    const start = runFileStart(mod, { env: { TANF_BOTH: "request" } });
+    assert.deepEqual(start.marks, { TANF_PROC: "proc", TANF_BOTH: "request" }, path.basename(mod));
+    assert.equal(start.cmd, PROC_BASH, path.basename(mod));
+  }
+});
+caseEnd();

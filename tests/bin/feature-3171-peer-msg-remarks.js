@@ -1,10 +1,10 @@
 "use strict";
-// Tests: bin/peer-msg, bin/peer-msg.d/remarks.js, skills/_shared/pm-pre-pr-contact.md
+// Tests: bin/peer-msg, bin/peer-msg.d/remarks.js
 // Tags: TL2, scope:issue-specific, issue-3171, peer-msg, cross-session, pm-session, privacy
 // lang-check: ignore -- the Japanese reply bodies are the input under test.
 // #3171 PM condition 1: `peer-msg remarks --ack-file <path>` prints every non-marker line of the reply, above
 // and below the first ack line, with message wrapper tags, the PM tag, the signature, session ids, msg-ids and
-// local paths removed, so PPC-4 can quote them in the PR's `## PM remarks` section. Assumed contract: stdout is
+// local paths removed, so the PR's `## PM remarks` section can quote them. Assumed contract: stdout is
 // only those lines (no prefix); no ack line -> exit 3 with REASON=no-ack and no text; a reply of only marker,
 // wrapper and blank lines -> exit 0, empty; unreadable file or no --ack-file -> exit 2. Replacements:
 // ids -> <id>, local paths -> <path>.
@@ -13,11 +13,10 @@ const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const { test, after } = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
-const path = require("node:path");
 const X = require("./feature-3171-peer-msg-ack/fixtures");
 
-// TL3 gap: a real PR body carrying the section is not built here; the CLI output and the PPC-4 pointer to it
-// are what this file fixes. Whether the requesting model pastes the output verbatim stays a review check.
+// TL3 gap: a real PR body carrying the section is not built here; only the CLI output
+// is what this file fixes. Whether the requesting model pastes the output verbatim stays a review check.
 
 const restore = isolate();
 const tmp = X.tmpRoot();
@@ -257,95 +256,3 @@ test("remarks with a file that cannot be read -> 2 and no body", () => {
 test("remarks with an unknown flag -> 2", () => assert.strictEqual(H.cli(["remarks", "--ack-file", H.ackFile(`${ACK}\n`), "--raw", "1"]).code, 2));
 caseEnd();
 
-caseBegin("PPC-4 points the PR's PM remarks section at peer-msg remarks", "skills/_shared/pm-pre-pr-contact.md");
-test("PPC-4 of pm-pre-pr-contact.md names `peer-msg\" remarks` and `## PM remarks`", () => {
-  const md = fs.readFileSync(path.join(X.ROOT, "skills", "_shared", "pm-pre-pr-contact.md"), "utf8").split(/\r?\n/);
-  const i = md.findIndex((l) => /^## PPC-4\b/.test(l));
-  assert.ok(i >= 0, "no ## PPC-4 heading");
-  const end = md.findIndex((l, j) => j > i && /^#{1,2} /.test(l));
-  const seg = md.slice(i, end < 0 ? md.length : end).join("\n");
-  assert.ok(seg.includes('peer-msg" remarks'), seg);
-  assert.ok(seg.includes("## PM remarks"), seg);
-});
-caseEnd();
-
-caseBegin("pm-pre-pr-contact.md sends with --request and follows resend-decision", "skills/_shared/pm-pre-pr-contact.md");
-// The unit is one directive: a top-level bullet plus its indented sub-bullets, so a token that sits in another
-// step's line never satisfies this one. Only the required tokens and the DECISION branches are fixed.
-const CONTACT = fs.readFileSync(path.join(X.ROOT, "skills", "_shared", "pm-pre-pr-contact.md"), "utf8").split(/\r?\n/);
-function directives(ls) {
-  const out = [];
-  for (const l of ls) {
-    if (/^- /.test(l)) out.push(l);
-    else if (/^\s+\S/.test(l) && out.length) out[out.length - 1] += `\n${l}`;
-  }
-  return out;
-}
-function ppc(n) {
-  const i = CONTACT.findIndex((l) => new RegExp(`^## PPC-${n}\\b`).test(l));
-  assert.ok(i >= 0, `no ## PPC-${n} heading`);
-  const end = CONTACT.findIndex((l, j) => j > i && /^#{1,2} /.test(l));
-  return directives(CONTACT.slice(i + 1, end < 0 ? CONTACT.length : end));
-}
-function rr(n) {
-  const ds = directives(CONTACT).filter((d) => d.startsWith(`- **RR-${n}.**`));
-  assert.strictEqual(ds.length, 1, `RR-${n} directives: ${ds.length}`);
-  return ds[0];
-}
-// word(t) -> t as a whole token: `resend` is not matched inside resend-decision or resend-cap.
-const word = (t) => new RegExp(`(^|[^\\w-])${t}(?![\\w-])`);
-const BRANCHES = ["DECISION", "ok", "resend", "ask"];
-const branchesOf = (d) => BRANCHES.filter((t) => word(t).test(d));
-// branchOf(d, b) -> the one sub-bullet of d that starts with `b`.
-function branchOf(d, b) {
-  const ls = d.split("\n").filter((l) => new RegExp(`^\\s+- \`${b}\``).test(l));
-  assert.strictEqual(ls.length, 1, `\`${b}\` branches: ${ls.length}\n${d}`);
-  return ls[0];
-}
-// The resend branch: what it sends, in order, to whom, and the restart on the new msg-id.
-const RESEND_SENDS = ["HEADER", "NOTICE", "ACK_COMMAND", "PR summary"];
-function resendBranchChecks(b) {
-  const at = RESEND_SENDS.map((t) => { const m = word(t).exec(b); return m ? m.index : -1; });
-  assert.ok(at.every((i) => i >= 0), `missing ${RESEND_SENDS.filter((_t, k) => at[k] < 0).join(", ")}: ${b}`);
-  assert.deepStrictEqual([...at].sort((p, q) => p - q), at, `not in the order ${RESEND_SENDS.join(", ")}: ${b}`);
-  for (const t of ["SendMessage", "PPC-3", "DESTINATION", "MSG_ID"]) assert.ok(word(t).test(b), `${t}: ${b}`);
-}
-test("PPC-3: the header line carries --request pre-pr:<sha>, and the send carries ACK_COMMAND", () => {
-  const ds = ppc(3);
-  assert.ok(ds.some((d) => d.split("\n").some((l) => /\bheader\b/.test(l) && /--request[\s`]*pre-pr:/.test(l))), ds.join("\n"));
-  assert.ok(ds.some((d) => d.includes("ACK_COMMAND")), ds.join("\n"));
-});
-test("PPC-4: one directive runs resend-decision and branches on DECISION ok / resend / ask, restarting on MSG_ID", () => {
-  const ds = ppc(4);
-  const d = ds.find((x) => x.includes("resend-decision"));
-  assert.ok(d, `no PPC-4 directive names resend-decision:\n${ds.join("\n")}`);
-  assert.deepStrictEqual(branchesOf(d), BRANCHES, d);
-  assert.ok(d.includes("MSG_ID"), d);
-  resendBranchChecks(branchOf(d, "resend"));
-});
-test("PPC-4: the resend-decision directive runs on any non-zero `verify` exit, not only exits 3 or 4", () => {
-  const d = ppc(4).find((x) => x.includes("resend-decision"));
-  assert.ok(d, ppc(4).join("\n"));
-  const first = d.split("\n")[0];
-  assert.match(first, /timer ends first or `verify` exits non-zero, run [^\n]*resend-decision/, first);
-  assert.ok(!/exits?\s+3\s+or\s+4/i.test(d), d);
-});
-test("pm-pre-pr-contact.md no longer says Never resend automatically", () => {
-  assert.ok(!CONTACT.some((l) => /never resend automatically/i.test(l)), CONTACT.filter((l) => /resend/i.test(l)).join("\n"));
-});
-test("RR-2: --request names plan-review:<run> and pr-review:<PR>-r<round>", () => {
-  const ls = rr(2).split("\n").filter((l) => /--request\b/.test(l) && !/review-rounds/.test(l));
-  for (const k of ["plan-review:", "pr-review:"]) assert.ok(ls.some((l) => l.includes(k)), `${k}\n${rr(2)}`);
-});
-test("RR-3: no answer runs resend-decision", () => {
-  assert.ok(rr(3).includes("resend-decision"), rr(3));
-});
-test("RR-3: a recorded verdict with a verified ack also runs resend-decision", () => {
-  const tokens = [/\bverdict\b/, /\brecorded\b/, /passed\s+`?verify|verified\s+ack/, /resend-decision/];
-  assert.ok(rr(3).split(/(?<=\.)\s+/).some((s) => tokens.every((t) => t.test(s))), rr(3));
-});
-test("RR-4: follows DECISION ok / resend / ask after any resend-decision run, not only on no answer", () => {
-  assert.deepStrictEqual(branchesOf(rr(4)), BRANCHES, rr(4));
-  assert.ok(!/no answer/i.test(rr(4)), rr(4));
-});
-caseEnd();

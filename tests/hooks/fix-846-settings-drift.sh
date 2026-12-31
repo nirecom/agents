@@ -1,6 +1,6 @@
 #!/bin/bash
 # tests/hooks/fix-846-settings-drift.sh
-# Tests: hooks/lib/settings-drift.js, hooks/session-start.js
+# Tests: hooks/lib/settings-drift.js
 # Tags: hook, settings, drift, session-start, scope:common
 # Issue #846 — settings.json drift detection (module + session-start). L2 narrow
 # integration: isolated HOME (mktemp -d) per test; never touches real ~/.claude/settings.json.
@@ -8,6 +8,7 @@
 # concurrent session-start races. Closest-to-action mitigation: WORKFLOW_USER_VERIFIED
 # preflight (bin/check-verification-gate.sh, category: drift-detection).
 # Git hook tests (T9-T16) live in fix-846-settings-drift-hooks.sh.
+# The SessionStart notice: feature-3380-session-start-followup-repairs.js.
 
 set -u
 
@@ -19,7 +20,6 @@ else
 fi
 
 DRIFT_MODULE="$SCRIPT_CHECKOUT_ROOT/hooks/lib/settings-drift.js"
-SESSION_START="$SCRIPT_CHECKOUT_ROOT/hooks/session-start.js"
 BASE_SETTINGS="$SCRIPT_CHECKOUT_ROOT/settings.json"
 
 # isolation (#2512): pin state and plans dirs once for this file
@@ -402,61 +402,6 @@ let d=''; process.stdin.on('data',c=>d+=c); process.stdin.on('end',()=>{
         || fail "T10: nested superset → no drift (out=$out)"
 }
 
-# --- T17: session-start drift detected → additionalContext contains warning ---
-run_t17() {
-    require_source "$SESSION_START" "T17: session-start drift warning" || return
-    require_source "$DRIFT_MODULE" "T17: session-start drift warning" || return
-    local _tmp_home; _tmp_home="$(mktemp -d)"; trap 'rm -rf "$_tmp_home"' RETURN
-    mkdir -p "$_tmp_home/.claude"
-    # Write an empty/stale settings.json to trigger drift
-    echo '{}' > "$_tmp_home/.claude/settings.json"
-    local home_node; home_node="$(to_node_path "$_tmp_home")"
-    local out
-    out=$(printf '{"session_id":"test-846-drift-t17"}' \
-        | HOME="$_tmp_home" USERPROFILE="$_tmp_home" \
-        run_with_timeout 10 node "$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/session-start.js" 2>&1)
-    echo "$out" | run_with_timeout 5 node -e "
-let d=''; process.stdin.on('data',c=>d+=c); process.stdin.on('end',()=>{
-  let parsed;
-  try { parsed = JSON.parse(d); } catch(e) { console.error('not JSON: '+d.slice(0,200)); process.exit(2); }
-  const ctx = require('$_SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/hook-context.js').contextOf('session-start.js', 'SessionStart', JSON.stringify(parsed));
-  if (!/drift|settings\.json|out of sync|assemble-settings/i.test(ctx)) {
-    console.error('no drift warning in additionalContext: '+ctx.slice(0,300)); process.exit(3);
-  }
-  console.log('OK');
-});" >/dev/null 2>&1 \
-        && pass "T17: session-start drift warning" \
-        || fail "T17: session-start drift warning (out=$(echo "$out" | head -c 300))"
-}
-
-# --- T18: session-start no drift → no drift warning ---------------------------
-run_t18() {
-    require_source "$SESSION_START" "T18: session-start no drift, no warning" || return
-    require_source "$DRIFT_MODULE" "T18: session-start no drift, no warning" || return
-    local _tmp_home; _tmp_home="$(mktemp -d)"; trap 'rm -rf "$_tmp_home"' RETURN
-    assemble_current "$_tmp_home"
-    if [ ! -f "$_tmp_home/.claude/settings.json" ]; then
-        skip "T18: session-start no drift, no warning (assembler failed)"; return
-    fi
-    local out
-    out=$(printf '{"session_id":"test-846-drift-t18"}' \
-        | HOME="$_tmp_home" USERPROFILE="$_tmp_home" \
-        run_with_timeout 10 node "$_SCRIPT_CHECKOUT_ROOT_NODE/hooks/session-start.js" 2>&1)
-    echo "$out" | run_with_timeout 5 node -e "
-let d=''; process.stdin.on('data',c=>d+=c); process.stdin.on('end',()=>{
-  let parsed;
-  try { parsed = JSON.parse(d); } catch(e) { console.error('not JSON: '+d.slice(0,200)); process.exit(2); }
-  const ctx = require('$_SCRIPT_CHECKOUT_ROOT_NODE/tests/lib/hook-context.js').contextOf('session-start.js', 'SessionStart', JSON.stringify(parsed));
-  // A 'no drift' state must NOT include the drift-warning phrasing; an empty context proves nothing.
-  if (!ctx || /settings\.json drift detected|out of sync|run install\.ps1|assembler stale/i.test(ctx)) {
-    console.error('no SessionStart context or unexpected drift warning: '+ctx.slice(0,300)); process.exit(3);
-  }
-  console.log('OK');
-});" >/dev/null 2>&1 \
-        && pass "T18: session-start no drift, no warning" \
-        || fail "T18: session-start no drift, no warning (out=$(echo "$out" | head -c 300))"
-}
-
 # --- T19: assembler idempotency — called twice → same output ------------------
 run_t19() {
     if [ ! -f "$SCRIPT_CHECKOUT_ROOT/install/assemble-settings.js" ]; then
@@ -487,8 +432,6 @@ run_t7
 run_t8
 run_t9
 run_t10
-run_t17
-run_t18
 run_t19
 
 echo ""

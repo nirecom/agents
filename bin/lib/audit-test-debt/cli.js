@@ -46,6 +46,8 @@ function forgeOf(repoDir, git) {
 function main(argv, { out = (l) => process.stdout.write(`${l}\n`), err = (l) => process.stderr.write(`${l}\n`) } = {}) {
   const o = parseArgs(argv);
   if (!o) { err(USAGE); return 2; }
+  // First: everything below may load .env into process.env.
+  const launchEnv = require("./child-env").snapshotLaunchEnv();
   const { audit, git, redact } = require("./audit");
   const top = git(["rev-parse", "--show-toplevel"], { cwd: process.cwd() });
   if (top.status !== 0) { err("audit-test-debt: run it from inside the audited repository"); return 2; }
@@ -77,10 +79,10 @@ function main(argv, { out = (l) => process.stdout.write(`${l}\n`), err = (l) => 
     const { resolveOriginAccess, withOriginAccess } = require("./origin-access");
     const access = resolveOriginAccess({ repoDir, git });
     const originGit = withOriginAccess(git, access);
-    const pre = require("./preflight").preflight({ git: originGit, access, cwd: repoDir });
+    const pre = require("./preflight").preflight({ git: originGit, access, env: launchEnv, cwd: repoDir });
     if (!pre.ok) { for (const l of pre.lines) err(redact(l, [repoDir, p.root])); return 1; }
     return audit({ repoDir, node, paths: p, dryRun: o.dryRun, force: o.force, full: o.full, fileTimeout: o.fileTimeout, tan,
-      forgeOf: (dir) => forgeOf(dir, git), out, git: originGit });
+      forgeOf: (dir) => forgeOf(dir, git), out, git: originGit, launchEnv });
   } catch (e) {
     err(`audit-test-debt: ${redact(e && e.message ? e.message : String(e), [repoDir, p.root])}`);
     return 1;

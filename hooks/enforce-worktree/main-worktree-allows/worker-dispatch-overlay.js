@@ -15,7 +15,7 @@ const { toNativeOrNull } = require("../../lib/path-normalize");
 const { normalizeForCompare } = require("../git-repo-detection");
 const { getSessionRepoRoots } = require("../session-scope");
 const {
-  stripRelSuffix, isUnderPlansDir, hasControlChar, UNSAFE_ARG_VALUE_RE,
+  stripRelSuffix, hasControlChar, UNSAFE_ARG_VALUE_RE,
 } = require("../arg-value-guard");
 const { listStateRoots } = require("../../workflow-state/state-io/state-root");
 const { resolveScriptCheckoutRoot } = require("../../lib/script-checkout-root");
@@ -231,16 +231,9 @@ function matchWorkerDispatchOverlay(cmd, repoRoot) {
 
   // (12) Payload path: a control-dir worker payload. A read argument, not a write target.
   const payload = toks[4].value;
-  if (!isControlDirPayload(payload) && !isLegacyPlansPayload(payload)) return null;
+  if (!isControlDirPayload(payload)) return null;
 
   return { worker, targetMainRoot: argRoot, payloadPath: payload, scriptPath: normScript };
 }
-
-// --- BEGIN temporary: plans-dir control files -> workflow control dir migration added 2026-09-28 ---
-// deletion-condition: remove after 2026-12-28 (release + 3 months) together with hooks/lib/temporary-migrations/control-dir-split/, bin/migrate-control-dir and the legacy-argument shims; keep guard (c) until then
-function isLegacyPlansPayload(token) {
-  return isUnderPlansDir(token);
-}
-// --- END temporary: plans-dir control files -> workflow control dir migration ---
 
 module.exports = { matchWorkerDispatchOverlay, DISPATCH_REL };

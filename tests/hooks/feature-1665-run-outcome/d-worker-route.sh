@@ -7,26 +7,6 @@
 # is the only verdict and becomes run_outcome verbatim. Payloads are emit.js's rendered shape:
 # contract first, verdict fields unindented, then one `log_tail: |` block scalar to the end.
 
-_wd_payload() {
-    # _wd_payload <contract-line-or-empty> <status> <exit_code>
-    local contract="$1" status="$2" ec="$3"
-    if [ -n "$contract" ]; then printf '%s\n' "$contract"; fi
-    printf 'status: %s\n' "$status"
-    printf 'exit_code: %s\n' "$ec"
-    printf 'duration_seconds: 4\n'
-    printf "summary: 'worker run'\n"
-    printf 'failing_tests: []\n'
-    printf 'log_tail: |\n'
-    printf '  PASS: alpha\n'
-    printf '  PASS: beta\n'
-}
-# NOTE: the log tail here deliberately carries NO `RUN_CONTRACT:` line. #1902's
-# stdoutAttributed() counts contract lines over the WHOLE stdout, so a contract
-# inside the block scalar makes the payload unattributable by design — that is
-# the byte-attribution defence, and exercising it belongs to f-log-tail-scope.sh.
-# Planting one here would make every row below unattributed and mask the outcome
-# classifier this file is actually testing (CPR-SC: one concern per fixture).
-
 run_d_worker_route_cases() {
     echo ""
     echo "=== d-worker-route (TL2: worker status becomes the outcome) ==="

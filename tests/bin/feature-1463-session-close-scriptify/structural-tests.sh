@@ -33,47 +33,7 @@ test_S2_skill_under_200_lines() {
     fi
 }
 
-test_S3_skill_refs_render() {
-    if [ ! -f "$SKILL_MD" ]; then
-        skip "S3_skill_refs_render (skills/session-close/SKILL.md missing)"
-        return
-    fi
-    if grep -qF "bin/render-final-report.js" "$SKILL_MD"; then
-        pass "S3_skill_refs_render: SKILL.md references bin/render-final-report.js"
-    else
-        fail "S3_skill_refs_render: SKILL.md does not reference bin/render-final-report.js"
-    fi
-}
-
-test_S4_skill_refs_detect() {
-    if [ ! -f "$SKILL_MD" ]; then
-        skip "S4_skill_refs_detect (skills/session-close/SKILL.md missing)"
-        return
-    fi
-    if grep -qF "bin/session-close-detect-route.js" "$SKILL_MD"; then
-        pass "S4_skill_refs_detect: SKILL.md references bin/session-close-detect-route.js"
-    else
-        fail "S4_skill_refs_detect: SKILL.md does not reference bin/session-close-detect-route.js"
-    fi
-    # #2527: the deleted wf-meta detector must not linger as a dangling reference.
-    if grep -qF "session-close-detect-wf-meta.js" "$SKILL_MD"; then
-        fail "S4_skill_refs_detect: SKILL.md still references the removed session-close-detect-wf-meta.js"
-    else
-        pass "S4_skill_refs_detect: SKILL.md has no reference to the removed session-close-detect-wf-meta.js"
-    fi
-}
-
-test_S5_skill_refs_sc7() {
-    if [ ! -f "$SKILL_MD" ]; then
-        skip "S5_skill_refs_sc7 (skills/session-close/SKILL.md missing)"
-        return
-    fi
-    if grep -qF "bin/session-close-render-sc7.js" "$SKILL_MD"; then
-        pass "S5_skill_refs_sc7: SKILL.md references bin/session-close-render-sc7.js"
-    else
-        fail "S5_skill_refs_sc7: SKILL.md does not reference bin/session-close-render-sc7.js"
-    fi
-}
+# The render, route and SC-7 calls: tests/skills/feature-3331-drivers-release-session-close.js (#3331).
 
 test_S6_render_requires_schema() {
     if [ ! -f "$RENDER_JS" ]; then
@@ -91,9 +51,6 @@ test_S6_render_requires_schema() {
 
 test_S1_skill_no_node_e
 test_S2_skill_under_200_lines
-test_S3_skill_refs_render
-test_S4_skill_refs_detect
-test_S5_skill_refs_sc7
 test_S6_render_requires_schema
 
 echo ""

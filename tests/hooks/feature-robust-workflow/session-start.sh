@@ -16,68 +16,7 @@ else
     fail "36. session-start stdout → expected valid JSON starting with '{', got: '$STDOUT'"
 fi
 
-# Test 37: Zombie cleanup — state file with all updated_at 8 days ago → deleted
-REPO=$(setup_repo)
-SID_ZOMBIE="zombie-$RANDOM"
-mkdir -p "$WORKFLOW_DIR"
-ZOMBIE_FILE="$WORKFLOW_DIR/${SID_ZOMBIE}.json"
-# updated_at values set to 8 days ago in JSON content — cleanup checks JSON timestamps
-EIGHT_DAYS_AGO=$(node -e "console.log(new Date(Date.now()-8*24*60*60*1000).toISOString())" 2>/dev/null || echo "2026-04-03T10:00:00.000Z")
-cat > "$ZOMBIE_FILE" <<EOF
-{
-  "version": 1,
-  "session_id": "$SID_ZOMBIE",
-  "created_at": "$EIGHT_DAYS_AGO",
-  "steps": {
-    "research":          {"status": "complete", "updated_at": "$EIGHT_DAYS_AGO"},
-    "outline":           {"status": "complete", "updated_at": "$EIGHT_DAYS_AGO"},
-    "detail":            {"status": "complete", "updated_at": "$EIGHT_DAYS_AGO"},
-    "write_tests":       {"status": "complete", "updated_at": "$EIGHT_DAYS_AGO"},
-    "review_tests":      {"status": "skipped", "updated_at": "$EIGHT_DAYS_AGO"},
-    "review_security":   {"status": "complete", "updated_at": "$EIGHT_DAYS_AGO"},
-    "run_tests":         {"status": "complete", "updated_at": "$EIGHT_DAYS_AGO"},
-    "docs":              {"status": "complete", "updated_at": "$EIGHT_DAYS_AGO"},
-    "user_verification": {"status": "complete", "updated_at": "$EIGHT_DAYS_AGO"}
-  }
-}
-EOF
-echo '{"session_id":"new-session"}' | CLAUDE_PROJECT_DIR="$REPO" WORKFLOW_STATE_DIR="$WORKFLOW_DIR" node "$SESSION_START" 2>/dev/null || true
-if [ ! -f "$ZOMBIE_FILE" ]; then
-    pass "37. Zombie cleanup: 8-day-old state file deleted"
-else
-    fail "37. Zombie cleanup: state file still exists: $ZOMBIE_FILE"
-fi
-
-# Test 38: State file with updated_at 3 days ago → NOT deleted
-REPO=$(setup_repo)
-SID_RECENT="recent-$RANDOM"
-mkdir -p "$WORKFLOW_DIR"
-RECENT_FILE="$WORKFLOW_DIR/${SID_RECENT}.json"
-THREE_DAYS_AGO=$(node -e "console.log(new Date(Date.now()-3*24*60*60*1000).toISOString())" 2>/dev/null || echo "2026-04-08T10:00:00.000Z")
-cat > "$RECENT_FILE" <<EOF
-{
-  "version": 1,
-  "session_id": "$SID_RECENT",
-  "created_at": "$THREE_DAYS_AGO",
-  "steps": {
-    "research":          {"status": "complete", "updated_at": "$THREE_DAYS_AGO"},
-    "outline":           {"status": "complete", "updated_at": "$THREE_DAYS_AGO"},
-    "detail":            {"status": "complete", "updated_at": "$THREE_DAYS_AGO"},
-    "write_tests":       {"status": "complete", "updated_at": "$THREE_DAYS_AGO"},
-    "review_tests":      {"status": "skipped", "updated_at": "$THREE_DAYS_AGO"},
-    "review_security":   {"status": "complete", "updated_at": "$THREE_DAYS_AGO"},
-    "run_tests":         {"status": "complete", "updated_at": "$THREE_DAYS_AGO"},
-    "docs":              {"status": "complete", "updated_at": "$THREE_DAYS_AGO"},
-    "user_verification": {"status": "complete", "updated_at": "$THREE_DAYS_AGO"}
-  }
-}
-EOF
-echo '{"session_id":"new-session"}' | CLAUDE_PROJECT_DIR="$REPO" WORKFLOW_STATE_DIR="$WORKFLOW_DIR" node "$SESSION_START" 2>/dev/null || true
-if [ -f "$RECENT_FILE" ]; then
-    pass "38. Recent state file (3 days) NOT deleted by zombie cleanup"
-else
-    fail "38. Recent state file was incorrectly deleted"
-fi
+# Tests 37, 38 and 40 (stale state sweep) moved to tests/hooks/feature-3380-session-start-followup-repairs.js (#3380).
 
 # ---------------------------------------------------------------------------
 # === session-start.js: Edge cases ===
@@ -85,15 +24,6 @@ fi
 
 echo ""
 echo "=== session-start: Edge cases ==="
-
-# Test 40: .git/workflow/ directory doesn't exist → cleanup runs without error
-REPO=$(setup_repo)
-# Do NOT create the workflow directory — verify no crash
-if echo '{"session_id":"abc123"}' | CLAUDE_PROJECT_DIR="$REPO" WORKFLOW_STATE_DIR="$WORKFLOW_DIR" node "$SESSION_START" 2>/dev/null; then
-    pass "40. Missing workflow dir → cleanup runs without error"
-else
-    fail "40. Missing workflow dir → session-start crashed (exit non-zero)"
-fi
 
 # Test 41: stdin is invalid JSON → exits 0 (fail-open for SessionStart)
 REPO=$(setup_repo)

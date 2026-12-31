@@ -19,12 +19,13 @@ const { spawnSync } = require("node:child_process");
 // Assumed interface (detail D1-D4):
 //   ledger <control dir>/review-tests-accepted-gaps.jsonl; snapshot <control dir>/review-tests-gate-high.json,
 //   {v:1, root, at, rows:[{kind,key,path,scope,oid,row}]}, replaced by every CLI gate run (rows [] on a halt
-//   or worktree-unresolvable run); the completion driver's gate() call writes none.
+//   or worktree-unresolvable run); the gate() call of the write-tests driver writes none.
 //   gate.js --accept-gap <kind> <row> --reason <t> exits 1 and writes nothing when the row has no key or OID.
 //   A later gate run demotes a HIGH to ADVISORY only when its key and its path's content OID both match.
 const ROOT = path.resolve(__dirname, "..", "..");
 const restore = isolate();
 const { getSessionControlDir } = require(path.join(ROOT, "hooks", "workflow-state", "state-io", "control-dir"));
+const { saveState } = require(path.join(ROOT, "bin", "workflow", "lib", "driver-state"));
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "f3313gk-"));
 after(() => {
   restore();
@@ -36,7 +37,7 @@ const NOGIT = path.join(TMP, "nogit").replace(/\\/g, "/");
 const LOG = path.join(TMP, "calls.log").replace(/\\/g, "/");
 const SID = "sid-3313-gapkey";
 const NEW_JS = "tests/skills/new-case.js";
-const DRIVER = path.join(TREE, "skills/write-tests/scripts/completion-driver.js");
+const DRIVER = path.join(TREE, "skills/write-tests/scripts/write-tests-driver.js");
 const GATE = path.join(TREE, "skills/review-tests/scripts/gate.js");
 const flat = (row) => row.replace(/\t/g, " | ");
 const HEAVY = (samples, median, p = "tests/a.sh") => `HEAVY: ${p} tier=HARD basis=median samples=${samples} median=${median} host=h shrinks=no`;
@@ -78,8 +79,8 @@ const write = (dir, rel, body) => {
   fs.writeFileSync(path.join(dir, rel), body);
 };
 function buildTree() {
-  for (const rel of ["skills/write-tests/scripts/completion-driver.js", "skills/review-tests/scripts/gate.js",
-    "skills/review-tests/scripts/gate", "bin/workflow/lib", "skills/_shared/test-design/append-vs-new.md"]) {
+  for (const rel of ["skills/write-tests/scripts", "skills/review-tests/scripts/gate.js",
+    "skills/review-tests/scripts/gate", "bin/lib", "bin/workflow/lib","skills/_shared/test-design/append-vs-new.md"]) {
     fs.cpSync(path.join(ROOT, rel), path.join(TREE, rel), { recursive: true });
   }
   // The store module lives under hooks/; link the real tree instead of copying it.
@@ -111,7 +112,10 @@ function node(script, args) {
   const r = spawnSync(process.execPath, [script, ...args], { cwd: TMP, env, encoding: "utf8", timeout: 60000 });
   return { status: r.status, stdout: String(r.stdout || "").replace(/\r/g, ""), stderr: String(r.stderr || "") };
 }
-const driver = () => node(DRIVER, ["--session", SID]);
+function driver() {
+  saveState(SID, "write-tests", { phase: "written" });
+  return node(DRIVER, ["--at", "completion", "--session", SID]);
+}
 const gate = () => node(GATE, ["--session", SID]).stdout;
 const accept = (kind, row) => node(GATE, ["--session", SID, "--accept-gap", kind, row, "--reason", "accepted in the #3313 test"]);
 const unquote = (v) => (v.length >= 2 && v[0] === "'" && v[v.length - 1] === "'" ? v.slice(1, -1) : v);
@@ -289,7 +293,7 @@ test("the CLI gate snapshots the HIGH rows left after demotion, without rows tha
   gate();
   assert.deepStrictEqual(readSnapshot().rows.map((r) => r.kind), ["case-markers"], "the accepted row left the snapshot");
 });
-test("the completion driver's gate run writes no snapshot", () => {
+test("the gate run of the write-tests driver writes no snapshot", () => {
   reset({ heavy: HEAVY(5, 200) + "\n" });
   const r = driver();
   assert.deepStrictEqual(valuesOf(r.stdout, "ACTION"), ["ask_user"], r.stdout + r.stderr);

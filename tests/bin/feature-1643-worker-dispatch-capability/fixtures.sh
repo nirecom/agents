@@ -22,7 +22,7 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$LINKED_RAW/tests/run-all.sh"
 printf '%s\n' '{"tests":{"dir":"tests","categorization":"flat","testHarness":"off","caseMarker":"off"}}' > "$LINKED_RAW/.agents.json"
 
 PLANS_RAW="$TMPD/plans"; mkdir -p "$PLANS_RAW"
-WF_PIN="$(nodepath "$TMPD/wf")"; mkdir -p "$TMPD/wf"   # #2558: worker logs live under the workflow dir
+WF_PIN="$(nodepath "$TMPD/wf")"; mkdir -p "$TMPD/wf/s1.control"   # #2558: worker logs live under the workflow dir
 EVIL_RAW="$TMPD/plans-evil"; mkdir -p "$EVIL_RAW"   # sibling-prefix bypass target
 OUTSIDE_RAW="$TMPD/outside"; mkdir -p "$OUTSIDE_RAW"
 OTHER_CHECKOUT_RAW="$TMPD/other-checkout"; mkdir -p "$OTHER_CHECKOUT_RAW/hooks" "$OTHER_CHECKOUT_RAW/bin"

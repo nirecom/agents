@@ -33,10 +33,9 @@ $FORMATS
 EOF
 case_end
 
-case_begin "legacy-terminal-keeps-the-guard" "skills/review-plan-security/scripts/run-codex-review-loop.sh"
-# Step 5-9: a terminal under its pre-#2434 PLANS name (unreadable fingerprint)
-# still blocks the unchanged re-run: it is moved into <sid>.control/ first and
-# then honoured -> exit 8, so the upgrade opens no window around the guard.
+case_begin "plans-dir-terminal-is-not-read" "skills/review-plan-security/scripts/run-codex-review-loop.sh"
+# #3380: the terminal guard reads <sid>.control/ only. A file with the terminal's
+# pre-#2434 PLANS name neither blocks the run (no exit 8) nor is moved.
 [ -f "$SCRIPT_CHECKOUT_ROOT/hooks/workflow-state/state-io/control-dir.js" ] || \
     fail "implementation missing: hooks/workflow-state/state-io/control-dir.js"
 for ROW in review-plan-security:security-plan review-code-security:security-code review-tests:test-review; do
@@ -46,11 +45,12 @@ for ROW in review-plan-security:security-plan review-code-security:security-code
     printf '2\n\n' > "$P/$SID-$FMT-terminal.txt"
     export CLF_ARGV_LOG="$TMP/lt-argv-$FMT.txt"
     : > "$CLF_ARGV_LOG"
+    rt_input "$SKILL" "$SID"
     wrap "$SKILL" "$SID"
-    assert_eq "$FMT: legacy terminal -> exit 8" "8" "$W_RC"
-    assert_eq "$FMT: no review round ran" "" "$(tr -d '\r\n' < "$CLF_ARGV_LOG")"
-    assert_eq "$FMT: legacy terminal moved out of PLANS_DIR" "absent" "$(state "$P/$SID-$FMT-terminal.txt")"
-    assert_eq "$FMT: terminal now in the control dir" "present" "$(state "$(ctl "$SID")/$FMT-terminal.txt")"
+    assert_eq "$FMT: round 1 runs with its open HIGH (rc 1, not 8)" "1" "$W_RC"
+    assert_ne "$FMT: the reviewer was called" "" "$(tr -d '\r\n' < "$CLF_ARGV_LOG")"
+    assert_eq "$FMT: the PLANS_DIR file is left as it was" "2" "$(clf_read "$P/$SID-$FMT-terminal.txt")"
+    assert_eq "$FMT: no terminal in the control dir" "absent" "$(state "$(ctl "$SID")/$FMT-terminal.txt")"
     unset CLF_ARGV_LOG
 done
 case_end

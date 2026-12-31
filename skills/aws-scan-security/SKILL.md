@@ -5,30 +5,12 @@ model: opus
 context: fork
 ---
 
-Skip if `$AWS_STATE_DIR/security-<YYYYMMDD>.json` is less than 4 hours old.
-
-## Procedure
-
-ASE-1. Verify prerequisites.
-ASE-2. IAM posture (pass `--profile $AWS_PROFILE --region $AWS_DEFAULT_REGION`):
-   - Root MFA: `aws iam get-account-summary --query 'SummaryMap.AccountMFAEnabled'`
-   - Users without MFA: `aws iam list-virtual-mfa-devices --assignment-status Unassigned`
-   - Admin policies on users: `aws iam list-attached-user-policies` per user, flag AdministratorAccess
-   - Access keys >90 days: `aws iam list-access-keys`, check CreateDate
-ASE-3. Public exposure:
-   - Public S3: `aws s3api get-bucket-acl` + `aws s3api get-bucket-policy-status` per bucket
-   - SGs 0.0.0.0/0 on 22/3389/3306/5432: `aws ec2 describe-security-groups --filters Name=ip-permission.cidr,Values=0.0.0.0/0`
-   - Public RDS: `aws rds describe-db-instances --query 'DBInstances[?PubliclyAccessible==\`true\`]'`
-ASE-4. Security services: CloudTrail, GuardDuty, AWS Config, Security Hub
-ASE-5. Write raw findings to `$AWS_STATE_DIR/security-<YYYYMMDD>.json` (severity: critical/high/medium/low).
-ASE-6. Write a summary to `$AWS_STATE_DIR/security-<YYYYMMDD>.md`, without identifiers:
-   - Table: count per severity
-   - One bullet per finding category
-ASE-7. Print only the count per severity.
+Run `node "$AGENTS_MAIN_ROOT/bin/aws-scan" security` with a Bash timeout of 600000 ms, and report what it prints.
+On a non-zero exit, report the reason and stop.
 
 ## Rules
 
-- Use only describe/list/get calls.
-- Never show identifiers in conversation.
-- Highlight critical findings.
-- On AccessDeniedException, mark as unknown, not pass.
+- Make no other `aws` call.
+- Never show identifiers from `$AWS_STATE_DIR/security-<YYYYMMDD>.json` in conversation.
+- Report critical findings first.
+- Report `unknown` checks as not checked, never as passed.

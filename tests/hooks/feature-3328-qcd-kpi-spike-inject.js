@@ -1,12 +1,14 @@
 "use strict";
 // Tests: hooks/lib/qcd-kpi/spike.js, hooks/lib/qcd-kpi/inject.js, hooks/lib/qcd-kpi/display.js
-// Tags: TL2, scope:issue-specific, qcd-kpi, issue-3328, spike, inject, byte-budget, malformed-input, boundary
+// Tags: TL2, scope:issue-specific, qcd-kpi, issue-3328, spike, inject, byte-budget, malformed-input, boundary, issue-3331, omitted-line
 // #3328 S11: renderQcdKpiBlock folds <logDir>/qcd-kpi-spike.json into one `spike:` line, worse parts first; fit()
 // drops better parts -> reference HARD -> WARN -> worse parts and never non-reference HARD or promoted lines.
 // A missing, corrupt or over-2-day-old result adds `spike(stale)` to the unmeasured line. Assumed part form:
 // `<kpi>[.<sub>] ↑<value> (UCL <ucl>)` / `↓<value> (LCL <lcl>)`, joined by ", ", then ` ; data-short=<N>`.
-// The child probe records every child_process launch, so a gh / git call fails the case.
-// TL3 gap: a real SessionStart host; the 8192-byte PML2 envelope is pinned by the 3056 pml2-p3 cases.
+// The child probe fails the case on any gh / git launch. The 8192-byte PML2 envelope is pinned by the 3056 pml2-p3 cases.
+// TL3 gap (what this test does NOT catch):
+// - a real SessionStart host feeding the spike line to the model.
+// Closest-to-action mitigation: checked at WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh category: hook-registration.
 
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const { after, test } = require("node:test");
@@ -123,6 +125,18 @@ test("3328 S11: shrinking the cap drops better parts -> reference HARD -> WARN -
     if (!s.warn) assert.ok(!s.better && !s.refHard, `WARN goes after reference HARD and better parts: ${at}`);
     if (!s.refHard) assert.strictEqual(s.better, 0, `reference HARD goes after the better parts: ${at}`);
   }
+});
+test("3331: `(N more broken lines dropped)` counts the dropped spike parts only, never a dropped KPI row", () => {
+  const full = Buffer.byteLength(run(MIX, MIX_SPIKE, { maxBytes: 100000 }).out, "utf8");
+  let both = 0;
+  for (let cap = full; cap > 120; cap -= Math.floor(full / 14)) {
+    const out = run(MIX, MIX_SPIKE, { maxBytes: cap, keepHard: true }).out;
+    const s = shape(out);
+    const gone = WORSE.length + BETTER.length - s.worse - s.better;
+    assert.deepStrictEqual(lines(out).filter((l) => l.includes("more broken lines dropped")), gone ? [`(${gone} more broken lines dropped)`] : [], `cap=${cap} ${out}`);
+    if (gone && !s.refHard) both += 1;
+  }
+  assert.ok(both > 0, "fixture: no cap dropped both a KPI row and a spike part");
 });
 caseEnd();
 

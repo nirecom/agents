@@ -73,6 +73,17 @@ test(`every non-allow-deny hook registration has the ${NON_ALLOW_DENY_TIMEOUT} s
   assert.deepStrictEqual(off.map((reg) => `${reg.hook || reg.command}=${reg.timeout}`), [],
     `every non-allow-deny PreToolUse registration has timeout ${NON_ALLOW_DENY_TIMEOUT}`);
 });
+
+// #3380: a SessionStart hook spreads its own HOOK_TIMEOUT_MS over its waits, so it must equal the host's.
+for (const name of ["session-start.js", "session-start-followup.js"]) {
+  test(`${name}: HOOK_TIMEOUT_MS equals its settings.json timeout`, () => {
+    const settings = JSON.parse(fs.readFileSync(path.join(table.REPO, "settings.json"), "utf8"));
+    const regs = settings.hooks.SessionStart.flatMap((g) => g.hooks).filter((h) => (h.command || "").includes(`/${name}`));
+    assert.strictEqual(regs.length, 1, "one registration");
+    const declared = /const HOOK_TIMEOUT_MS = (\d+);/.exec(fs.readFileSync(path.join(table.REPO, "hooks", name), "utf8"));
+    assert.strictEqual(Number(declared && declared[1]), regs[0].timeout * 1000);
+  });
+}
 caseEnd();
 
 caseBegin("timeout-over-decision-limit", "hooks/lib/decision-time-limit.js");

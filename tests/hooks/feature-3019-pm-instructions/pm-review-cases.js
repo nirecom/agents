@@ -111,27 +111,12 @@ function duties() {
   });
 }
 
-// contact: pm-pre-pr-contact.md gains `## Review request`, continued under `## Review request: no answer and
-// findings`; RR-1 calls both timings and RR-5 points at both headings, one per trigger, and both headings
-// exist in the duties md.
-const ruleLine = (id) => new RegExp(`^- \\*\\*${id}\\.\\*\\*`);
-function reviewRequestRules(md) {
-  const parts = [/^## Review request\s*$/, /^## Review request: no answer and findings\s*$/].map((re) => section(md, re));
-  return parts.filter(Boolean).join("\n");
-}
+// contact: RR-5 of `## Review request` points at both headings, one per trigger, and both headings exist in the
+// duties md. The requester's side is bin/procedure-steps pm-pre-pr-contact (tests/bin/feature-3331-procedure-steps-pm.js).
 function contact() {
-  test("3144 C3: pm-pre-pr-contact.md has the new H1 and a ## Review request section with RR-1..RR-6", () => {
-    const md = read(CONTACT_MD);
-    assert.strictEqual(md.split(/\r?\n/)[0], "# PM Contact (pre-PR and review)");
-    const rr = section(md, /^## Review request\s*$/);
-    assert.ok(rr, "no ## Review request section");
-    const lines = reviewRequestRules(md).split("\n");
-    for (const id of ["RR-1", "RR-2", "RR-3", "RR-4", "RR-5", "RR-6"]) assert.ok(lines.some((l) => ruleLine(id).test(l)), `${id} missing`);
-    for (const t of REVIEW_TIMINGS) assert.ok(rr.includes(t), `RR-1 does not name --timing ${t}`);
-  });
   test("3144 C3: RR-5 points at both duty headings, one per trigger, and both exist in pm-supervisor-duties.md", () => {
-    const rr = reviewRequestRules(read(CONTACT_MD));
-    const rr5 = rr.split("\n").filter((l) => ruleLine("RR-5").test(l)).join("\n");
+    const rr = section(read(CONTACT_MD), /^## Review request\s*$/) || "";
+    const rr5 = rr.split("\n").filter((l) => /^- \*\*RR-5\.\*\*/.test(l)).join("\n");
     assert.ok(rr5, `no RR-5 line: ${rr}`);
     assert.ok(rr5.includes("pm-supervisor-duties.md"), rr5);
     assert.ok(rr5.includes(H_PLAN), `RR-5 lacks ${H_PLAN}: ${rr5}`);

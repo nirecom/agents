@@ -716,3 +716,15 @@ Changes: #2929: When a plan you already completed changes and is approved again,
 ### FEATURE: PR #3388 (2026-12-30)
 Background: fix(#3109): report why codex failed and pause codex while its usage limit lasts
 Changes: Codex reviews now report why codex failed. When the Codex usage limit is reached, reviews show the recovery time, fall back without launching codex, and return to it on their own (`bin/codex-usage-limit-clear` lifts the record early).
+
+### FEATURE: PR #3390 (2026-12-30)
+Background: feat(#3382): show the Final Report without a nudge and share one verbatim-display mechanism
+Changes: #3382: The Final Report now appears without you having to ask for it.;#3382: Its headings stay in English while its text follows your conversation language.;#3382: Restart Claude Code and re-run the installer to apply this change.
+
+### FEATURE: PR #3392 (2026-12-30)
+Background: fix(#2488): keep .env settings out of the test children of the nightly audit
+Changes: The nightly test debt audit no longer passes `.env` settings to the tests it runs, so it stops recording failures that happen only under the audit.
+
+### FEATURE: PR #3393 (2026-12-31)
+Background: feat(#3380): start workflow and PM sessions from the CLI with wf-spawn and pm-spawn
+Changes: #3380: Start a workflow or PM session in the background with `wf-spawn 12` or `pm-spawn ops 12` in a terminal, or `/wf-spawn` and `/pm-spawn` inside a session.;#3380: Set the model and effort of these sessions in `.env` with `WORKFLOW_SESSION_MODEL`, `WORKFLOW_SESSION_EFFORT`, `PM_SESSION_MODEL` and `PM_SESSION_EFFORT`.;#3380: Re-run the installer to get the new commands. See `docs/session-spawn.md`.

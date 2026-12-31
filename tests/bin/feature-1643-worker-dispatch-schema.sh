@@ -4,8 +4,8 @@
 # Tags: worker-dispatch, dispatcher, payload, schema, argv, free-text, TL1, scope:issue-specific
 # lang-check: ignore
 
-# Issue #1643: worker-dispatch argv/schema/payload contract (byte-identical free-text, PLANS_DIR file path).
-# TL3 gap: real skill round-trips and PLANS_DIR resolution. Mitigation: bin/check-verification-gate.sh.
+# Issue #1643: worker-dispatch argv/schema/payload contract (byte-identical free-text, control-dir file path).
+# TL3 gap: real skill round-trips and state-dir resolution. Mitigation: bin/check-verification-gate.sh.
 
 set -u
 

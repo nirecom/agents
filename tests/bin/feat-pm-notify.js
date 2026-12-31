@@ -1,5 +1,5 @@
 "use strict";
-// Tests: bin/lib/pm-notify/record.js, bin/lib/pm-notify/next.js, bin/lib/pm-notify/settle.js, bin/lib/pm-notify/mailbox.js, bin/lib/pm-notify/close.js, bin/lib/pm-notify/inbox.js, hooks/session-start.js, skills/session-close/SKILL.md
+// Tests: bin/lib/pm-notify/record.js, bin/lib/pm-notify/next.js, bin/lib/pm-notify/settle.js, bin/lib/pm-notify/mailbox.js, bin/lib/pm-notify/close.js, bin/lib/pm-notify/inbox.js, hooks/session-start.js, hooks/session-start-followup.js, bin/pm-state
 // Tags: TL2, scope:common, pm-session, pm-notify, issue-2942, issue-3205
 // #2942 S12-S15: the notification-point layer. record keeps a pending notification in the workflow state, next
 // re-resolves its owner, settle files a timeout/offline into the PM's mailbox, close moves the undecidable ones
@@ -174,24 +174,9 @@ test("C1 close moves a still-undecidable notification to unassigned.jsonl with i
   assert.match(JSON.stringify(moved), /several-holders/);
   assert.match(r.out, /10901/, brief(r));
 });
-test("C2 session-close records its own notification (SC-6a), sends it through pm-notify.md, then runs close", () => {
-  const text = fs.readFileSync(path.join(P.ROOT, "skills", "session-close", "SKILL.md"), "utf8");
-  const at = (re) => { const m = re.exec(text); return m ? m.index : -1; };
-  const sc6a = at(/SC-6a/);
-  const rec = at(/pm-notify record --point session-close/);
-  const send = at(/pm-notify\.md/);
-  const close = at(/pm-notify close/);
-  assert.ok(sc6a >= 0 && rec > sc6a && send > rec && close > send, JSON.stringify({ sc6a, rec, send, close }));
-});
-// #3205: the Pre-flight stops on any `pm-state show` answer but {"pm":null}, so a PM with no id yet stops too;
-// the literal it compares with is what `show` prints for a session that is not a PM.
-test("C5 session-close Pre-flight stops on every pm-state show answer other than {\"pm\":null}, a PM with a null id included", () => {
-  const text = fs.readFileSync(path.join(P.ROOT, "skills", "session-close", "SKILL.md"), "utf8");
-  const pre = (/^## Pre-flight\n([\s\S]*?)^## /m.exec(text.replace(/\r\n/g, "\n")) || [])[1] || "";
-  assert.ok(pre.includes("bin/pm-state\" show"), pre);
-  assert.match(pre, /anything other than `\{"pm":null\}`/, pre);
-  assert.match(pre, /`id` is null/, pre);
-  assert.match(pre, /stop/, pre);
+// #3205: the session-close driver refuses on any answer but {"pm":null}, and records, sends and closes in this order:
+// tests/skills/feature-3331-drivers-release-session-close.js. Here: what the real `show` prints for the two kinds.
+test("C5 pm-state show prints {\"pm\":null} only for a session that is not a PM", () => {
   const show = (s) => {
     const env = Object.assign({}, process.env);
     delete env.CLAUDE_CODE_SESSION_ID;
@@ -265,15 +250,15 @@ test("I6 a PM command through the writer (/pm-add) runs inbox after the lock is 
 test("I7 SessionStart of a PM session (compact/resume) runs inbox and puts it in additionalContext", () => {
   const pm = seed({ name: "PM-ibg", issues: [11061] });
   X.writeBox(idOf("PM-ibg"), [{ id: "n-ib7", point: "merge", issue: "o/r#11061", from_session: "sess-ib7" }]);
-  // session-start.js also repairs ~/.claude/shell-snapshots and reads transcripts: pin a temp HOME and an empty transcript base.
+  // session-start-followup.js (#3380: the inbox moved there) also repairs ~/.claude/shell-snapshots and reads transcripts: pin a temp HOME and an empty transcript base.
   const home = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "pm-notify-i7-"));
   after(() => fs.rmSync(home, { recursive: true, force: true }));
   fs.mkdirSync(path.join(home, "transcripts"));
   const env = Object.assign({}, process.env, { HOME: home, USERPROFILE: home, CLAUDE_TRANSCRIPT_BASE_DIR: path.join(home, "transcripts") });
   delete env.CLAUDE_CODE_SESSION_ID;
   const input = JSON.stringify({ session_id: pm, hook_event_name: "SessionStart", source: "compact", cwd: X.F.home });
-  const r = cp.spawnSync(process.execPath, [path.join(P.ROOT, "hooks", "session-start.js")], { input, cwd: X.F.home, env, encoding: "utf8", timeout: 60000 });
-  const ctx = contextOf("session-start.js", "SessionStart", r.stdout);
+  const r = cp.spawnSync(process.execPath, [path.join(P.ROOT, "hooks", "session-start-followup.js")], { input, cwd: X.F.home, env, encoding: "utf8", timeout: 60000 });
+  const ctx = contextOf("session-start-followup.js", "SessionStart", r.stdout);
   assert.match(ctx, /sess-ib7/, `${r.stdout}${r.stderr}`);
   assert.deepStrictEqual(ids(idOf("PM-ibg")), []);
 });

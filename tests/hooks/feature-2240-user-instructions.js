@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 "use strict";
-// Tests: hooks/lib/user-instructions.js, hooks/session-start.js, hooks/post-compact.js
+// Tests: hooks/lib/user-instructions.js, hooks/session-start.js, hooks/session-start-followup.js, hooks/post-compact.js
 // Tags: TL2, hooks, user-instructions, session-start, post-compact, truncation, utf8, scope:issue-specific, lang, plan-lang, fail-open, html-comment, session-title, removal, pm-session, qcd-kpi, issue-3228, issue-3056, issue-3280, golden, hook-output-budget
 // #2240 Change 4 (#2731 rename): user-instructions.md at the agents checkout root is injected under a
 // "[user-instructions]" header at SessionStart and PostCompact only — never at UserPromptSubmit or
@@ -86,4 +86,7 @@ caseEnd();
 // #3056 T1: a non-PM session's session-start / post-compact output is byte-identical to the pre-#3056 golden.
 caseBegin("3056-non-pm-hook-output-unchanged", "hooks/session-start.js");
 GD.golden(F);
+caseEnd();
+caseBegin("3056-non-pm-followup-output-unchanged", "hooks/session-start-followup.js");
+GD.goldenFollowup(F);
 caseEnd();

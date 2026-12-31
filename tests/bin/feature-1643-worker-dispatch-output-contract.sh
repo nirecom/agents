@@ -27,19 +27,12 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 nodepath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
 DISPATCH_JS="$SCRIPT_CHECKOUT_ROOT/bin/worker-dispatch.js"
 
-PASS=0
-FAIL=0
-pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
-fail() { echo "FAIL: $1"; FAIL=$((FAIL + 1)); }
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/script-checkout-fixture.sh"
 assert_eq() {
     local name="$1" want="$2" got="$3"
     if [ "$want" = "$got" ]; then pass "$name"
     else fail "$name — want=$(printf '%q' "$want") got=$(printf '%q' "$got")"; fi
-}
-run_with_timeout() {
-    local secs="$1"; shift
-    if command -v timeout >/dev/null 2>&1; then timeout "$secs" "$@"
-    else perl -e 'alarm shift; exec @ARGV' "$secs" "$@"; fi
 }
 impl_missing() {
     if [ -e "$2" ]; then return 1; fi
@@ -222,12 +215,22 @@ done
 # named gh.exe exits 1 on `gh issue list ...` (node cannot load a module named `issue`): issue-
 # reconcile reports failed in both groups instead of reaching the guard. The stubs exist first,
 # so a link here never redirects a write to the node binary.
+GH_RAN="complete 1 scanned"
 if [ "$(node -p process.platform)" = "win32" ]; then
     _node_bin="$(node -p 'process.execPath')"
     for _d in "$STUB" "$FAILSTUB"; do
         ln "$_node_bin" "$_d/gh.exe" 2>/dev/null || cp "$_node_bin" "$_d/gh.exe"
     done
+    GH_RAN="failed gh issue list exited 1"
 fi
+
+# The worker launches the target's own run-all.sh (the stub below) only when the target is the
+# repo the dispatcher lives in, so the test-runner rows run from a checkout copy.
+RUNNER_RAW="$TMPD/runner-repo"; mkdir -p "$RUNNER_RAW/tests"
+git -C "${RUNNER_RAW:?}" init -q -b main
+git -C "${RUNNER_RAW:?}" config core.hooksPath /dev/null
+printf '%s\n' '{"tests":{"dir":"tests","categorization":"flat","testHarness":"off","caseMarker":"off"}}' > "$RUNNER_RAW/.agents.json"
+script_checkout_fixture_copy "$RUNNER_RAW" bin hooks || exit 1
 
 # `tests/run-all.sh` stub for the test-runner row.
 #
@@ -239,10 +242,10 @@ fi
 # sentinel-stdout stub deliberately emits hostile text and the canary stub exists
 # to prove nothing was written, and giving either a contract line would make them
 # assert something they are not about.
-STUB_MODE="$MAIN_RAW/tests/stub-mode"
+STUB_MODE="$RUNNER_RAW/tests/stub-mode"
 # $STUB_MODE selects the run: absent = one pass; `unrunnable` = a clean exit with one
 # unlaunched file; `many-fail` = twelve failing files.
-cat > "$MAIN_RAW/tests/run-all.sh" <<'RASTUB'
+cat > "$RUNNER_RAW/tests/run-all.sh" <<'RASTUB'
 #!/usr/bin/env bash
 mode="$(cat "$(dirname "$0")/stub-mode" 2>/dev/null)"
 case "$mode" in
@@ -262,12 +265,10 @@ echo "Results: PASS=1  FAIL=0  SKIP=0"
 echo "RUN_CONTRACT: PASS=1 FAIL=0 SKIP=0 EXECUTED=1 UNRUNNABLE=0 TIMEOUT=0"
 exit 0
 RASTUB
-chmod +x "$MAIN_RAW/tests/run-all.sh"
+chmod +x "$RUNNER_RAW/tests/run-all.sh"
 
-write_payload() {
-    printf '%s' "$2" > "$PLANS_RAW/$1.json"
-    nodepath "$PLANS_RAW/$1.json"
-}
+CTRL_RAW="$TMPD/wf/s1.control"; mkdir -p "$CTRL_RAW"   # s1 = the session_id of the rows below
+write_payload() { printf '%s' "$2" > "$CTRL_RAW/worker-$1.json"; nodepath "$CTRL_RAW/worker-$1.json"; }
 
 dispatch() {
     local worker="$1" pfile="$2"
@@ -327,37 +328,45 @@ group_checker_selftest() {
 # Group 1 — success path: rendered stdout matches the frozen contract
 # ===========================================================================
 group_success() {
-    local name worker json p out
-    while IFS='|' read -r name worker json; do
+    # `ran` is an ERE over "<status> <summary>" that only the worker itself produces: every
+    # contract below also admits `failed`, which is how a rejected payload is reported.
+    local name worker ran json p out got
+    while IFS='|' read -r name ran json; do
         [ -z "${name// /}" ] && continue
-        name="$(echo "$name" | xargs)"; worker="$(echo "$worker" | xargs)"
+        name="$(echo "$name" | xargs)"; worker="$name"; ran="$(echo "$ran" | xargs)"
         impl_missing "contract/$name" "$DISPATCH_JS" "bin/worker-dispatch.js" && continue
-        json="${json//@MAIN@/$MAIN}"; json="${json//@PLANS@/$PLANS}"
+        json="${json//@MAIN@/$MAIN}"; json="${json//@PLANS@/$PLANS}"; ran="${ran//@GH_RAN@/$GH_RAN}"
         p="$(write_payload "ok-$name" "$json")"
         out="$TMPD/out-$name.txt"
         dispatch "$worker" "$p" > "$out"
         assert_eq "contract/$name" "OK" "$(check_triple "$SPECS/$worker.spec" "$out")"
+        got="$(sed -n '1s/^status: //p' "$out") $(sed -n '2s/^summary: //p' "$out" | tr -d '\042')"
+        if printf '%s\n' "$got" | grep -qE "$ran"; then pass "contract/$name/worker-ran"
+        else fail "contract/$name/worker-ran — want=/$ran/ got=$got"; fi
     done <<'TABLE'
-worktree-copy      | worktree-copy      | {"worktree_path":"@MAIN@","branch":"main","session_id":"s1"}
-worktree-backup    | worktree-backup    | {"mode":"dry_run","worktree_path":"@MAIN@","branch":"main","session_id":"s1"}
-doc-append         | doc-append         | {"mode":"history","category":"FEATURE","subject":"s","background":"b","changes":"c","commits":"abc","cwd":"@MAIN@","session_id":"s1"}
-issue-reconcile    | issue-reconcile    | {"owner_repo":"example-owner/example-repo","limit":10,"session_id":"s1"}
-session-close-gate | session-close-gate | {"session_id":"s1","plans_dir":"@PLANS@"}
+worktree-copy      | ^complete [0-9]+ files copied; WORKTREE_NOTES.md written$ | {"worktree_path":"@MAIN@","branch":"main","session_id":"s1"}
+worktree-backup    | ^dry_run_complete [0-9]+ files / | {"mode":"dry_run","worktree_path":"@MAIN@","branch":"main","session_id":"s1"}
+doc-append         | ^appended history: appended to docs/history.md$ | {"mode":"history","category":"FEATURE","subject":"s","background":"b","changes":"c","commits":"abc","cwd":"@MAIN@","session_id":"s1"}
+issue-reconcile    | ^@GH_RAN@ | {"owner_repo":"example-owner/example-repo","limit":10,"session_id":"s1"}
+session-close-gate | ^complete gate_action=proceed; SC-4 findings: 0; | {"session_id":"s1","plans_dir":"@PLANS@"}
 TABLE
 }
 
 group_test_runner_yaml() {
-    local p out
+    local MAIN DISPATCH_JS="$RUNNER_RAW/bin/worker-dispatch.js"
+    MAIN="$(nodepath "$RUNNER_RAW")"
+    local out body="{\"test_args\":[],\"cwd\":\"$MAIN\",\"timeout_seconds\":60}"
     impl_missing "contract/test-runner" "$DISPATCH_JS" "bin/worker-dispatch.js" && return
-    p="$(write_payload "ok-test-runner" "{\"test_args\":[],\"cwd\":\"$MAIN\",\"timeout_seconds\":60}")"
     out="$TMPD/out-test-runner.txt"
-    dispatch test-runner "$p" > "$out"
+    dispatch test-runner "$(write_payload test-runner-1 "$body")" > "$out"
     assert_eq "contract/test-runner" "OK" "$(node "$YAML_CHECK_JS" "$(nodepath "$out")" 2>&1)"
+    assert_eq "contract/test-runner/status" "pass" "$(sed -n 's/^status: //p' "$out" | tr -d '\r')"
+    assert_eq "contract/test-runner/contract-line" "RUN_CONTRACT: PASS=1 FAIL=0 SKIP=0 EXECUTED=1 UNRUNNABLE=0 TIMEOUT=0" "$(sed -n '1p' "$out" | tr -d '\r')"
 
     # #2501: a clean exit with an unlaunched file renders `unrunnable` and names the runtime.
     printf 'unrunnable' > "$STUB_MODE"
     out="$TMPD/out-test-runner-unrunnable.txt"
-    dispatch test-runner "$p" > "$out"
+    dispatch test-runner "$(write_payload test-runner-2 "$body")" > "$out"
     assert_eq "contract/test-runner-unrunnable" "OK" "$(node "$YAML_CHECK_JS" "$(nodepath "$out")" 2>&1)"
     assert_eq "contract/test-runner-unrunnable/contract-line" "RUN_CONTRACT: PASS=1 FAIL=0 SKIP=0 EXECUTED=1 UNRUNNABLE=1 TIMEOUT=0" "$(sed -n '1p' "$out" | tr -d '\r')"
     assert_eq "contract/test-runner-unrunnable/status" "unrunnable" "$(sed -n 's/^status: //p' "$out" | tr -d '\r')"
@@ -370,7 +379,7 @@ group_test_runner_yaml() {
     # #2431: every failing path is listed; twelve is past the old cap of ten.
     printf 'many-fail' > "$STUB_MODE"
     out="$TMPD/out-test-runner-many-fail.txt"
-    dispatch test-runner "$p" > "$out"
+    dispatch test-runner "$(write_payload test-runner-3 "$body")" > "$out"
     assert_eq "contract/test-runner-many-fail" "OK" "$(node "$YAML_CHECK_JS" "$(nodepath "$out")" 2>&1)"
     assert_eq "contract/test-runner-many-fail/status" "fail" "$(sed -n 's/^status: //p' "$out" | tr -d '\r')"
     assert_eq "contract/test-runner-many-fail/all-twelve-listed" "12" "$(grep -c "^  - 'tests/x/f[0-9]*\.sh'" "$out")"
@@ -398,7 +407,7 @@ group_failure() {
         # documents `null`; the frozen .md literals do not pin one form for the
         # failure case, so quotes are stripped before comparison rather than
         # asserting a form the contract never fixed.
-        art="$(sed -n '3s/^artifact_path: //p' "$out" | tr -d '"')"
+        art="$(sed -n '3s/^artifact_path: //p' "$out" | tr -d '\042')"
         case "$art" in
             "(none)"|null) pass "failure/$name/artifact-null-form" ;;
             *) fail "failure/$name/artifact-null-form — got=$(printf '%q' "$art")" ;;
@@ -410,6 +419,10 @@ bad-type           | worktree-backup    | {"mode":123}
 unknown-key        | doc-append         | {"mode":"history","evil":"x"}
 cli-nonzero        | issue-reconcile    | {"owner_repo":"example-owner/example-repo","limit":10,"session_id":"s1"}
 TABLE
+    case "$(sed -n '2s/^summary: //p' "$TMPD/fail-cli-nonzero.txt")" in
+        "gh issue list exited 1"*) pass "failure/cli-nonzero/gh-was-launched" ;;
+        *) fail "failure/cli-nonzero/gh-was-launched — got=$(sed -n '2p' "$TMPD/fail-cli-nonzero.txt")" ;;
+    esac
     # The failure must come from the failing stub, not from an earlier fault (#2669): the stub exits 1 and names itself.
     local stub_rc=0 stub_err
     stub_err="$("$FAILSTUB/gh" issue list --repo o/r 2>&1 >/dev/null)" || stub_rc=$?
@@ -433,11 +446,21 @@ group_gh_stub_fidelity() {
     else fail "gh-stub/rejects-page-flag — stub accepted --page (would bless a fake interface)"; fi
 }
 
+case_begin "contract-checkers-reject-deviations" "bin/worker-dispatch/emit.js"
 group_checker_selftest
+case_end
+case_begin "gh-stub-mirrors-the-real-flags" "bin/worker-dispatch/workers/issue-reconcile.js"
 group_gh_stub_fidelity
+case_end
+case_begin "status-triples-match-the-contract" "bin/worker-dispatch/emit.js"
 group_success
+case_end
+case_begin "test-runner-yaml-matches-the-contract" "bin/worker-dispatch/workers/test-runner.js"
 group_test_runner_yaml
+case_end
+case_begin "failures-keep-the-contract-shape" "bin/worker-dispatch.js"
 group_failure
+case_end
 
 echo ""
 echo "Total: PASS=$PASS FAIL=$FAIL"

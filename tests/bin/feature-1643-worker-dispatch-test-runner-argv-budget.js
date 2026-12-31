@@ -120,7 +120,8 @@ test("ARGV-real-path-worst-quote-at-budget: a dispatch at exactly B runs and run
   let cs = Math.floor((b - 2) / k);
   if (cs % 2 === 0) cs -= 1;
   const args = build(items, k, b, cs);
-  const pfile = path.join(process.env.WORKFLOW_PLANS_DIR, "argv-budget.json");
+  const pfile = path.join(process.env.WORKFLOW_STATE_DIR, "argv-budget.control", "worker-test-runner.json");
+  fs.mkdirSync(path.dirname(pfile), { recursive: true });
   fs.writeFileSync(pfile, JSON.stringify({ cwd: target, timeout_seconds: 60, lanes: 1024, test_args: args }));
   const env = { ...process.env };
   delete env.AGENTS_MAIN_ROOT;

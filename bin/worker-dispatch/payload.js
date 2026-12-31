@@ -9,7 +9,6 @@ const fs = require("fs");
 const path = require("path");
 
 const { absPath, samePath } = require("./anchor");
-const { parsePlansEntry } = require("../../hooks/lib/plans-artifact-registry");
 
 const MAX_PAYLOAD_BYTES = 4 * 1024 * 1024;
 const RE_SESSION_ID = /^[A-Za-z0-9_-]+$/;
@@ -37,34 +36,14 @@ function controlForm(abs, stateRoots) {
     throw new Error("payload control directory must be a real directory");
   }
   const stem = base.slice(0, -".json".length);
-  return { sid, name: base, stem, legacy: false };
+  return { sid, name: base, stem };
 }
 
-// --- BEGIN temporary: plans-dir control files -> workflow control dir migration added 2026-09-28 ---
-// deletion-condition: remove after 2026-12-28 (release + 3 months) together with hooks/lib/temporary-migrations/control-dir-split/, bin/migrate-control-dir and the legacy-argument shims; keep guard (c) until then
-// A payload published into PLANS_DIR before the pull is still read; only a <sid>-worker-*.json
-// name yields a session (and so a .dispatched marker), any other *.json keeps the old contract.
-// Its marker carries the file's mtime: PLANS_DIR is rewritable, so a rewrite is a new publish.
-function legacyForm(abs, plansDir) {
-  if (!plansDir || !samePath(path.dirname(abs), plansDir)) return null;
-  const base = path.basename(abs);
-  if (!base.endsWith(".json") || base.endsWith(".draft.json")) return null;
-  const entry = parsePlansEntry(base);
-  if (!entry || entry.kind !== "worker-payload" || !RE_SESSION_ID.test(entry.sid || "")) {
-    return { sid: null, name: base, stem: null, legacy: true };
-  }
-  let mtime = "0";
-  try { mtime = String(Math.trunc(fs.lstatSync(abs).mtimeMs)); } catch (_e) { /* loadPayload reports it */ }
-  return { sid: entry.sid, name: entry.name, stem: `${entry.name.replace(/\.json$/, "")}.legacy-${mtime}`, legacy: true };
-}
-// --- END temporary: plans-dir control files -> workflow control dir migration ---
-
-// Returns { abs, sid, name, stem, legacy }; throws when the path is not a publishable payload.
+// Returns { abs, sid, name, stem }; throws when the path is not a publishable payload.
 function locatePayload(file, opts) {
   const abs = absPath(file);
   if (abs === null) throw new Error("payload path must be an absolute path");
-  const o = opts || {};
-  const found = controlForm(abs, o.stateRoots) || legacyForm(abs, o.plansDir);
+  const found = controlForm(abs, (opts || {}).stateRoots);
   if (found === null) throw new Error("payload file must live in the session control directory");
   return Object.assign({ abs }, found);
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 "use strict";
-// Tests: hooks/lib/pm-instructions/role.js, hooks/lib/pm-instructions.js, hooks/session-start.js, hooks/post-compact.js
+// Tests: hooks/lib/pm-instructions/role.js, hooks/lib/pm-instructions.js, hooks/session-start.js, hooks/session-start-followup.js, hooks/post-compact.js
 // Tags: TL2, scope:issue-specific, hooks, pm-session, pm-instructions, session-start, post-compact, fail-open, issue-3205
 // #3019: the role the PM supervisor duties are injected by — a PM from its PM state, a workflow session from the PM
 // states that own its issue (#3205), a meta-routed child, a slow forge inside the hook budget, peer messages ignored.
@@ -48,7 +48,7 @@ caseBegin("role-meta-routed-deadline", "hooks/lib/pm-instructions/role.js");
 R.metaRouted(S);
 caseEnd();
 
-caseBegin("role-hook-slow-forge-budget", "hooks/lib/pm-instructions/role.js");
+caseBegin("role-hook-slow-forge-budget", "hooks/session-start-followup.js");
 R.hookSlowForge(S);
 caseEnd();
 

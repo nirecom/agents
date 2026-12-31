@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 "use strict";
-// Before a worktree is created (#3166, /worktree-start WS-6): registers the in-repo worktree base
+// Before a worktree is created (#3166, /worktree-start): registers the in-repo worktree base
 // in <repo>'s info/exclude, then re-applies the agents-managed block to the global ignore layer.
 // The two layers fail independently. Never fails the caller: problems are WARN lines and exit 0.
 // Usage: worktree-ignore-ensure --repo <dir>

@@ -10,7 +10,7 @@ const { noNewFailures } = require("../../lib/case-verdict");
 const F = require("../../lib/run-tests-outcome-fixture");
 
 const RUNALL = `bash ${F.ROOT_FWD}/tests/run-all.sh`;
-const DISPATCH = `node ${F.ROOT_FWD}/bin/worker-dispatch.js test-runner ${F.ROOT_FWD} ${F.fwd(F.tmp())}/s-worker.json`;
+const DISPATCH = `node ${F.ROOT_FWD}/bin/worker-dispatch.js test-runner ${F.ROOT_FWD} ${F.fwd(F.tmp())}/s.control/worker-test-runner.json`;
 const ABSENT = "(absent)";
 const NO_MESSAGE = "(none)";
 

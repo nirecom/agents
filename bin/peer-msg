@@ -8,6 +8,7 @@
 //   ack --msg-id <id> [--timing <t>]                                -> the ack line (+ the heading line)
 //   resend-decision --request <k> --msg-id <id> --expect-session <id> --ack-file <p>  -> DECISION=ok|resend|ask
 //   remarks --ack-file <p>                                          -> the PM's lines around the ack, scrubbed and neutralized
+//   prepare-reply --msg-id <id> --from-session <sid> --agents-file <p> ...  -> destination, ack and issues of one reply
 // Usage errors exit 2. header exits 8 with REASON=agents-list-required when no reply destination exists.
 
 const path = require("path");
@@ -20,6 +21,7 @@ const VERBS = {
   ack: () => require("./peer-msg.d/ack").ack,
   "resend-decision": () => require("./peer-msg.d/resend-decision").resendDecision,
   remarks: () => require("./peer-msg.d/remarks").remarks,
+  "prepare-reply": () => require("./peer-msg.d/prepare-reply").prepareReply,
 };
 const verb = Object.prototype.hasOwnProperty.call(VERBS, process.argv[2]) ? VERBS[process.argv[2]]() : null;
-process.exitCode = verb ? verb(process.argv.slice(3)) : C.usage("usage: peer-msg header|verify|timer|ack|resend-decision|remarks ...");
+process.exitCode = verb ? verb(process.argv.slice(3)) : C.usage("usage: peer-msg header|verify|timer|ack|resend-decision|remarks|prepare-reply ...");

@@ -1,19 +1,7 @@
 # shellcheck shell=bash
-# Tests: skills/worktree-start/SKILL.md, skills/worktree-end/scripts/cleanup-cascade.md, bin/sweep-worktrees.sh, bin/sweep-worktrees/orphan-dirs.sh
+# Tests: bin/sweep-worktrees.sh, bin/sweep-worktrees/orphan-dirs.sh
 # Tags: codegraph, wiring, static, skill-orchestration, table-driven, TL2, pwsh-not-required, scope:common
-# W5 — step ordering inside the skill documents. Same failure shape as W4-a: a step
-# placed after the step it must precede reads fine and behaves wrong.
-
-echo "=== W5: skill step and section ordering ==="
-
-while IFS='|' read -r name rel early late why; do
-    name="$(trim "$name")"; [ -z "$name" ] && continue
-    case "$name" in \#*) continue ;; esac
-    assert_before "$name" "$(trim "$rel")" "$(trim "$early")" "$(trim "$late")" "$(trim "$why")"
-done <<'W5_TABLE'
-W5-01 | skills/worktree-start/SKILL.md | WS-7a | WS-8. | The index must be built before EnterWorktree, which can raise a confirmation dialog.
-W5-02 | skills/worktree-end/scripts/cleanup-cascade.md | ## WE-10c | ## WE-11 | The daemon holds the index DB open; on Windows that file lock makes the WE-11 worktree removal fail with EPERM.
-W5_TABLE
+# The daemon stop before the WE-11 removal: tests/skills/feature-3331-drivers-release-worktree-end.js.
 
 # W6 — the deletion paths must each stop only THEIR OWN worktree's daemon. An
 # unqualified call (no --path) reopens the C2 misfire surface from the other side:

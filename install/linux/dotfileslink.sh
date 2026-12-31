@@ -238,22 +238,23 @@ if ! uv run --no-project --with pytest python -c "import pytest"; then
 fi
 
 # --- PATH-exposed bin/ command symlinks ---
-# The command set is declared once in install/path-exposed-commands.txt and looped over
-# here; install/win/dotfileslink.ps1 consumes the same file (CPR-SSOT single source of truth,
-# CPR-ORTH both platforms expose the same set). Do NOT hand-write an `ln -sf` below —
-# add the command name to the list file instead.
-_path_exposed_list="$SCRIPT_CHECKOUT_ROOT/install/path-exposed-commands.txt"
-if [[ ! -f "$_path_exposed_list" ]]; then
-    printf "${C_YELLOW}Command list not found: %s (skipping)${C_RESET}\n" "$_path_exposed_list" >&2
-    _path_exposed_list=/dev/null
-fi
-while IFS= read -r _cmd || [[ -n "$_cmd" ]]; do
-    _cmd="${_cmd%$'\r'}"
-    _cmd="${_cmd#"${_cmd%%[![:space:]]*}"}"
-    _cmd="${_cmd%"${_cmd##*[![:space:]]}"}"
-    [[ -n "$_cmd" ]] || continue
-    [[ "$_cmd" == \#* ]] && continue
-    ln -sf "$SCRIPT_CHECKOUT_ROOT/bin/$_cmd" "$HOME/.local/bin/$_cmd"
-    printf "${C_GREEN}Symlinked: ~/.local/bin/%s${C_RESET}\n" "$_cmd"
-done < "$_path_exposed_list"
-unset _cmd _path_exposed_list
+# The command sets are declared once in install/path-exposed-commands.txt and
+# install/native-path-commands.txt and looped over here; install/win/dotfileslink.ps1 consumes
+# the same files (CPR-SSOT single source of truth, CPR-ORTH both platforms expose the same set).
+# Do NOT hand-write an `ln -sf` below — add the command name to a list file instead.
+for _command_list in "$SCRIPT_CHECKOUT_ROOT/install/path-exposed-commands.txt" "$SCRIPT_CHECKOUT_ROOT/install/native-path-commands.txt"; do
+    if [[ ! -f "$_command_list" ]]; then
+        printf "${C_YELLOW}Command list not found: %s (skipping)${C_RESET}\n" "$_command_list" >&2
+        continue
+    fi
+    while IFS= read -r _cmd || [[ -n "$_cmd" ]]; do
+        _cmd="${_cmd%$'\r'}"
+        _cmd="${_cmd#"${_cmd%%[![:space:]]*}"}"
+        _cmd="${_cmd%"${_cmd##*[![:space:]]}"}"
+        [[ -n "$_cmd" ]] || continue
+        [[ "$_cmd" == \#* ]] && continue
+        ln -sf "$SCRIPT_CHECKOUT_ROOT/bin/$_cmd" "$HOME/.local/bin/$_cmd"
+        printf "${C_GREEN}Symlinked: ~/.local/bin/%s${C_RESET}\n" "$_cmd"
+    done < "$_command_list"
+done
+unset _cmd _command_list

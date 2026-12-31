@@ -35,8 +35,9 @@ function unreachableLines(access, r) {
   return lines;
 }
 
-// preflight({git, access, env, spawn, platform, cwd}) -> {ok, lines}; git is the origin-access-wrapped git.
-function preflight({ git, access, env = process.env, spawn, platform = process.platform, cwd }) {
+// preflight({git, access, env, spawn, platform, cwd}) -> {ok, lines}; git is the origin-access-wrapped git, env the
+// audit's launch env (required): the bash checked is the one child-env.js starts.
+function preflight({ git, access, env, spawn, platform = process.platform, cwd }) {
   if (typeof env[BASH_PATH_ENV] === "string" && env[BASH_PATH_ENV] !== "") {
     const p = probeBash(bashPath(env), { platform, spawn });
     if (!p.ok) return { ok: false, lines: [`audit-test-debt: ${p.reason}`, `  ${BASH_WAY_OUT}`] };

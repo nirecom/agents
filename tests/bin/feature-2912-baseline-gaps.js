@@ -7,8 +7,9 @@
 // flaky), emit.js's failing_exits mapping, the RERUN_STATE_RE and --note sanitize boundaries,
 // and the detail column as `record` stores it. Classification rows use the #2956 five-column form
 // (path, class, detail, new_count, new_head_json).
-// TL3 gap: a real /run-tests partial rerun feeding the baseline CLI is not run here;
-// tests/bin/feature-2912-baseline-gaps.sh drives the CLI on a fixture repo.
+// TL3 gap (what this test does NOT catch):
+// - A real /run-tests partial rerun feeding the baseline CLI (feature-2912-baseline-gaps.sh drives it on a fixture repo).
+// Closest-to-action mitigation: checked at WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh category: skill-orchestration.
 
 const { test, after } = require("node:test");
 const assert = require("node:assert/strict");

@@ -3,13 +3,13 @@
 # Tests: bin/workflow/normalize-judge-signals, bin/workflow/derive-complexity-level, skills/clarify-intent/scripts/precheck-companions.sh, bin/concern-ledger
 # Tags: feature-2434, control-dir, legacy-migration, legacy-arg-shim, TL1, scope:issue-specific, pwsh-not-required
 #
-# #2434 Step 5-6: a flow that loaded the old SKILL text still passes the old
-# PLANS_DIR path. The shim accepts it only when its basename is the expected
-# legacy one, and always reads/writes the derived <sid>.control/ path instead.
+# #3380: the old path arguments (--out, --signals-file, --output-file) are gone.
+# Even the file names once accepted under PLANS_DIR are refused and nothing is
+# written; --session reads/writes the derived <sid>.control/ path.
 set -uo pipefail
 
-# TL1 — real CLIs against the shared fixture's temp dirs. The session comes from
-# CLAUDE_CODE_SESSION_ID, as it does for a flow that only knows the old arguments.
+# TL1 — real CLIs against the shared fixture's temp dirs. CLAUDE_CODE_SESSION_ID is
+# set for the refusals, so the missing session is never the reason.
 # Worker payload fields are pinned in feature-2434-worker-payload-cli.sh.
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -32,16 +32,17 @@ cli() {
     C_OUT="$(tr -d '\r' < "$TMP/cli.out")"
 }
 
-case_begin "normalize-out-accepts-the-legacy-basename" "bin/workflow/normalize-judge-signals"
+case_begin "normalize-out-refuses-the-old-plans-name" "bin/workflow/normalize-judge-signals"
 SID="sh-norm"
 for ST in complexity detail write-tests write-code; do
     printf 'not a signals line\n' > "$P/$SID-$ST-judge-raw.txt"
-    C_RC=0
-    CLAUDE_CODE_SESSION_ID="$SID" node "$NJS" --raw-file "$P/$SID-$ST-judge-raw.txt" \
-        --out "$P/$SID-$ST-signals.txt" >/dev/null 2>&1 || C_RC=$?
-    assert_eq "$ST: legacy --out is accepted" "0" "$C_RC"
-    assert_eq "$ST: written to <sid>.control/$ST-signals.txt" "S0-undecidable" "$(clf_read "$(ctl "$SID")/$ST-signals.txt")"
-    assert_eq "$ST: nothing written at the legacy PLANS path" "absent" "$(state "$P/$SID-$ST-signals.txt")"
+    cli "$SID" node "$NJS" --raw-file "$P/$SID-$ST-judge-raw.txt" --out "$P/$SID-$ST-signals.txt"
+    assert_eq "$ST: --out exits 2" "2" "$C_RC"
+    assert_eq "$ST: nothing written at the PLANS path" "absent" "$(state "$P/$SID-$ST-signals.txt")"
+    assert_eq "$ST: nothing written in <sid>.control" "absent" "$(state "$(ctl "$SID")/$ST-signals.txt")"
+    cli "$SID" node "$NJS" --raw-file "$P/$SID-$ST-judge-raw.txt" --session "$SID" --stage "$ST"
+    assert_eq "$ST: control: --session --stage exits 0" "0" "$C_RC"
+    assert_eq "$ST: control: written to <sid>.control/$ST-signals.txt" "S0-undecidable" "$(clf_read "$(ctl "$SID")/$ST-signals.txt")"
 done
 case_end
 
@@ -49,33 +50,30 @@ case_begin "normalize-out-rejects-other-paths" "bin/workflow/normalize-judge-sig
 SID="sh-norm-bad"
 printf 'not a signals line\n' > "$P/$SID-detail-judge-raw.txt"
 for OUT in "$TMP/elsewhere-signals.txt" "$P/$SID-bogus-signals.txt" "$P/$SID-detail-signals.json"; do
-    C_RC=0
-    CLAUDE_CODE_SESSION_ID="$SID" node "$NJS" --raw-file "$P/$SID-detail-judge-raw.txt" \
-        --out "$OUT" >/dev/null 2>&1 || C_RC=$?
+    cli "$SID" node "$NJS" --raw-file "$P/$SID-detail-judge-raw.txt" --out "$OUT"
     assert_ne "--out ${OUT##*/} is refused" "0" "$C_RC"
     assert_eq "--out ${OUT##*/} was not written" "absent" "$(state "$OUT")"
 done
 case_end
 
-case_begin "derive-signals-file-reads-the-derived-path" "bin/workflow/derive-complexity-level"
-# The signals sit only in the control dir; the legacy path does not exist, so a
-# level can only come from the derived path.
+case_begin "derive-signals-file-is-refused" "bin/workflow/derive-complexity-level"
+# Readable signals sit at both the old and the derived path, so a level printed for
+# --signals-file would prove a read.
 SID="sh-derive"
 mkdir -p "$(ctl "$SID")"
 for ROW in detail:detail write_tests:write-tests write_code:write-code; do
     STAGE="${ROW%%:*}"; NAME="${ROW#*:}"
-    printf 'S0-undecidable' > "$(ctl "$SID")/$NAME-signals.txt"
+    printf 'S0-undecidable' | tee "$(ctl "$SID")/$NAME-signals.txt" > "$P/$SID-$NAME-signals.txt"
     WANT="$(node "$DCL" --stage "$STAGE" --signals S0-undecidable 2>/dev/null | tr -d '\r')"
     cli "$SID" node "$DCL" --stage "$STAGE" --signals-file "$P/$SID-$NAME-signals.txt"
-    assert_eq "$STAGE: legacy --signals-file is accepted" "0" "$C_RC"
-    assert_eq "$STAGE: the level comes from <sid>.control/$NAME-signals.txt" "$WANT" "$C_OUT"
+    assert_eq "$STAGE: --signals-file exits 1 and prints no level" "1:" "$C_RC:$C_OUT"
+    cli "$SID" node "$DCL" --stage "$STAGE" --session "$SID"
+    assert_eq "$STAGE: control: --session exits 0" "0" "$C_RC"
+    assert_eq "$STAGE: control: the level comes from <sid>.control/$NAME-signals.txt" "$WANT" "$C_OUT"
 done
-printf 'S0-undecidable' > "$TMP/foreign-signals.txt"
-cli "$SID" node "$DCL" --stage detail --signals-file "$TMP/foreign-signals.txt"
-assert_ne "a --signals-file outside the legacy basename is refused" "0" "$C_RC"
 case_end
 
-case_begin "precheck-output-file-accepts-the-legacy-basename" "skills/clarify-intent/scripts/precheck-companions.sh"
+case_begin "precheck-output-file-is-refused" "skills/clarify-intent/scripts/precheck-companions.sh"
 # companion-search.sh is mocked beside a copy of the script (it shells out to gh).
 SC="$ROOT/skills/clarify-intent/scripts"
 mkdir -p "$SC"
@@ -91,17 +89,19 @@ chmod +x "$SC/companion-search.sh"
 pre() {
     C_RC=0
     CLAUDE_CODE_SESSION_ID="$1" bash "$SC/precheck-companions.sh" \
-        --seed 100 --exclude 100 --output-file "$2" >/dev/null 2>&1 || C_RC=$?
+        --seed 100 --exclude 100 "$2" "$3" >/dev/null 2>&1 || C_RC=$?
 }
 SID="sh-pre"
-pre "$SID" "$P/$SID-companion-precheck.json"
-assert_eq "legacy --output-file is accepted" "0" "$C_RC"
-assert_contains "snapshot written to <sid>.control/companion-precheck.json" "201" \
+for OUT in "$P/$SID-companion-precheck.json" "$TMP/snap.json"; do
+    pre "$SID" --output-file "$OUT"
+    assert_eq "--output-file ${OUT##*/} exits 2" "2" "$C_RC"
+    assert_eq "--output-file ${OUT##*/} was not written" "absent" "$(state "$OUT")"
+    assert_eq "--output-file ${OUT##*/}: no record in <sid>.control" "absent" "$(state "$(ctl "$SID")/companion-precheck.json")"
+done
+pre "$SID" --session "$SID"
+assert_eq "control: --session exits 0" "0" "$C_RC"
+assert_contains "control: the record is <sid>.control/companion-precheck.json" "201" \
     "$(cat "$(ctl "$SID")/companion-precheck.json" 2>/dev/null)"
-assert_eq "nothing written at the legacy PLANS path" "absent" "$(state "$P/$SID-companion-precheck.json")"
-pre "$SID" "$TMP/snap.json"
-assert_ne "an --output-file outside the legacy basename is refused" "0" "$C_RC"
-assert_eq "and is not written" "absent" "$(state "$TMP/snap.json")"
 case_end
 
 case_begin "concern-ledger-plans-dir-keeps-the-ledger-in-control" "bin/concern-ledger"
@@ -179,7 +179,7 @@ SID="sh-outx"
 BEFORE="$(snap)"
 run2 node "$NJS" --raw-file "$RAW" --session "$SID" --stage detail --out "$P/$SID-detail-signals.txt"
 assert_eq "--out with --stage exits 2" "2" "$R_RC"
-assert_contains "--out with --stage is a mutual-exclusion error" "mutually exclusive" "$R_ERR"
+assert_contains "--out with --stage is an unknown argument" "--out" "$R_ERR"
 run2 node "$NJS" --raw-file "$RAW" --session "$SID" --out "$P/other-sid-detail-signals.txt"
 assert_eq "--out naming another session's file under --session exits 2" "2" "$R_RC"
 assert_eq "nothing written under the fixture" "$BEFORE" "$(snap)"

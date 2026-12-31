@@ -42,7 +42,7 @@ function stdoutRun(sid, args, res) {
   const c = contractOf(res);
   const lines = [].concat(
     list(res.pass).map((p) => `PASS: ${p}`), list(res.skip).map((p) => `SKIP: ${p}`),
-    list(res.fail).map((p) => `FAIL: ${p} (exit 1)`), list(res.unrun).map((u) => `UNRUNNABLE: ${u.path} (missing: ${u.missing})`),
+    list(res.fail).map((p) => `FAIL: ${p} (exit ${(res.exits || {})[p] ?? 1})`), list(res.unrun).map((u) => `UNRUNNABLE: ${u.path} (missing: ${u.missing})`),
     list(res.unrun).map((u) => `Missing runtimes: ${u.missing} (1 file)`).slice(0, 1),
     [`RUN_CONTRACT: PASS=${c.pass} FAIL=${c.fail} SKIP=${c.skip} EXECUTED=${c.pass + c.fail + c.skip} UNRUNNABLE=${c.unrunnable} TIMEOUT=0`]);
   const exit = c.fail > 0 ? 1 : (c.pass === 0 ? 77 : 0);

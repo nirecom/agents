@@ -16,7 +16,7 @@ _winpath() { cygpath -w "$1" 2>/dev/null || printf '%s' "$1"; }
 
 # Every install/ step the two installers invoke, minus the session-sync init step
 # (which is asserted separately) and codex (only reached with --develop/-Develop).
-INSTALL_STEPS="dotfileslink claude-code vscode-settings global-gitignore gh glab jq shellcheck pwsh codegraph rtk"
+INSTALL_STEPS="dotfileslink session-env claude-code vscode-settings global-gitignore gh glab jq shellcheck pwsh codegraph rtk"
 
 # ---------------------------------------------------------------------------
 # install.sh sandbox. install.sh runs under `set -euo pipefail`, shells out to
@@ -48,7 +48,7 @@ make_install_sh_sandbox() {
     # Every step install.sh invokes needs a stub: it runs under `set -euo pipefail`,
     # so one unstubbed name aborts the whole run at exit 127.
     local s
-    for s in dotfileslink claude-code codex session-sync-init vscode-settings \
+    for s in dotfileslink session-env claude-code codex session-sync-init vscode-settings \
              global-gitignore npm node gh glab jq bash shellcheck pwsh codegraph rtk audit-test-debt; do
         cat > "$sb/agents/install/linux/$s.sh" <<EOF
 #!/bin/bash
@@ -149,8 +149,8 @@ make_install_ps1_sandbox() {
     # Same step list as the Linux sandbox (CPR-ORTH): install.ps1 invokes the
     # same steps (plus its plan-sync-init wrapper), so an unstubbed name fails it the same way.
     local s
-    for s in dotfileslink claude-code codex session-sync-init plan-sync-init vscode-settings \
-             global-gitignore npm node gh glab jq shellcheck pwsh codegraph rtk; do
+    for s in dotfileslink session-env claude-code codex session-sync-init plan-sync-init vscode-settings \
+             global-gitignore npm node gh glab jq shellcheck pwsh codegraph rtk audit-test-debt; do
         printf 'Add-Content -Path "%s\\%s" -Value ("was-called " + ($args -join " "))\n' \
             "$calls_win" "$s" > "$sb/agents/install/win/$s.ps1"
     done

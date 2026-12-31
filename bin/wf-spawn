@@ -1,0 +1,26 @@
+#!/usr/bin/env node
+"use strict";
+// wf-spawn [--local-llm] <N|#N|owner/repo#N>... : starts a workflow session on the issues in the background (#3380).
+// The checks, the reservation and the launch are bin/lib/session-spawn/index.js; this file only reads and prints.
+
+const { spawnSession, reportOf } = require("./lib/session-spawn");
+const { isHelp } = require("./lib/session-spawn/args");
+
+const HELP = `Usage: wf-spawn [--local-llm] <N|#N|owner/repo#N>...
+
+Starts a workflow session on the issues in the background, in the main worktree of this repository.
+  --local-llm  connect the session to the gateway of LOCAL_LLM_SETTINGS_FILE; write it before the issues
+
+On success it prints ATTACH_ID, SESSION_NAME and the command to attach with.
+Exit codes: 0 started, 2 arguments, 3 refused, 4 cannot be decided, 5 not started or not confirmed.
+`;
+
+async function main(argv) {
+  if (isHelp(argv)) { process.stdout.write(HELP); return; }
+  const report = reportOf(await spawnSession({ kind: "workflow", argv, origin: "terminal", cwd: process.cwd(), deadline: null }));
+  process.stdout.write(report.stdout);
+  process.stderr.write(report.stderr);
+  process.exitCode = report.exitCode;
+}
+
+main(process.argv.slice(2));

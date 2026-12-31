@@ -127,16 +127,5 @@ seed_sid_fixture() {
     cp "$INTENT_MD" "${PLANS_DIR}/$1-intent.md"
 }
 
-# Legacy positional form (#2434 shim): each path defaults to the derived path
-# of the session in $1; the optional 5th arg is omitted when empty. Prints the report body.
-render_report() {
-    local sid="$1"
-    local -a args=(
-        "$sid"
-        "${FRE_ENV_JSON:-$(ctl_path "$sid" final-report-env.json)}"
-        "${FRE_OUTCOME_JSON:-$(ctl_path "$sid" issue-close-outcome.json)}"
-        "${FRE_INTENT_MD:-${PLANS_DIR}/${sid}-intent.md}"
-    )
-    [ -n "${FRE_SUPERVISOR_STATE:-}" ] && args+=("$FRE_SUPERVISOR_STATE")
-    rendered_body run_with_timeout 120 node "$RENDER_JS" "${args[@]}"
-}
+# render_report <sid>: prints the report body.
+render_report() { rendered_body run_with_timeout 120 node "$RENDER_JS" --session "$1"; }

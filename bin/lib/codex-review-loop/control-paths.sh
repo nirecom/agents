@@ -5,8 +5,7 @@
 # Caller globals: SID FORMAT LEDGER_FORMAT LEDGER_OVERRIDE. Needs sp_control_dir.
 # Sets: CONTROL_DIR CONTEXT_OUT MARKER LEDGER ROUND_FILE LAST_ROUND_FILE ROUND_LOCK ROUND_LOCK_HELD.
 
-# cp_resolve <name> — the control path of <name>; resolving it by name migrates the
-# session's legacy PLANS_DIR control files first (control-dir.js controlPath).
+# cp_resolve <name> — the control path of <name>; 1 when the control dir is unusable.
 cp_resolve() {
   local out=""
   out="$(sp_control_dir "$SID" "$1")" || out=""

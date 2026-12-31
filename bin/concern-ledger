@@ -218,7 +218,7 @@ bad_path() {
 validate_args "$SUB"
 
 # Control-dir resolution (#2434): rc 2 is a rejected token, anything else a refusal
-# (symlinked/non-dir <sid>.control or a failed legacy migration) and exits 5.
+# (symlinked/non-dir <sid>.control) and exits 5.
 CTL=""
 case "$SUB" in
     slot|bind) ;;

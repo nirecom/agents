@@ -21,21 +21,15 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 command -v git >/dev/null 2>&1 || exit 77
 command -v node >/dev/null 2>&1 || exit 77
 
-PASS=0
-FAIL=0
-pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
-fail() { echo "FAIL: $1"; [ -n "${2:-}" ] && echo "    detail: $2"; FAIL=$((FAIL + 1)); }
-assert_eq() {
+# shellcheck source=../lib/harness.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
+
+# expect_eq <name> <want> <got>
+expect_eq() {
     local name="$1" want="$2" got="$3"
     if [ "$want" = "$got" ]; then pass "$name"
     else fail "$name" "want=$(printf '%q' "$want") got=$(printf '%q' "$got")"; fi
 }
-run_with_timeout() {
-    local secs="$1"; shift
-    if command -v timeout >/dev/null 2>&1; then timeout "$secs" "$@"
-    else perl -e 'alarm shift; exec @ARGV' "$secs" "$@"; fi
-}
-nodepath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
 
 DISPATCH_JS="$SCRIPT_CHECKOUT_ROOT/bin/worker-dispatch.js"
 WORKER_JS="$SCRIPT_CHECKOUT_ROOT/bin/worker-dispatch/workers/issue-close-stage.js"
@@ -46,22 +40,24 @@ if [ ! -f "$DISPATCH_JS" ] || [ ! -f "$WORKER_JS" ]; then
     exit 1
 fi
 
-TMPD="$(mktemp -d 2>/dev/null || echo "${TMPDIR:-/tmp}/ics1673-tl3-$$")"
-mkdir -p "$TMPD"
+TMPD="$(make_tmp)"
 trap 'rm -rf "$TMPD"' EXIT
+harness_isolate "$TMPD/isolate"
 
-# --- real main worktree + real linked worktree -----------------------------
+case_begin "linked-worktree-fixture-is-real" "bin/worker-dispatch.js"
 MAIN_RAW="$TMPD/mainrepo"
 mkdir -p "$MAIN_RAW"
-git -C "$MAIN_RAW" init -q -b main
-git -C "$MAIN_RAW" config user.email "test@example.com"
-git -C "$MAIN_RAW" config user.name "Test"
-git -C "$MAIN_RAW" config core.hooksPath /dev/null
+git -C "${MAIN_RAW:?}" init -q -b main
+git -C "${MAIN_RAW:?}" config core.hooksPath /dev/null
+git -C "${MAIN_RAW:?}" config user.email "test@example.com"
+git -C "${MAIN_RAW:?}" config user.name "Test"
+# The worker reads the target repo from this URL (#1899); nothing contacts it.
+git -C "${MAIN_RAW:?}" remote add origin "https://github.com/example-owner/example-repo.git"
 echo init > "$MAIN_RAW/README.md"
-git -C "$MAIN_RAW" add README.md >/dev/null 2>&1
-git -C "$MAIN_RAW" commit -q --no-verify -m initial >/dev/null 2>&1
+git -C "${MAIN_RAW:?}" add README.md >/dev/null 2>&1
+git -C "${MAIN_RAW:?}" commit -q --no-verify -m initial >/dev/null 2>&1
 LINKED_RAW="$TMPD/linked-wt"
-git -C "$MAIN_RAW" worktree add -q -b feature/tl3-ics "$LINKED_RAW" >/dev/null 2>&1
+git -C "${MAIN_RAW:?}" worktree add -q -b feature/tl3-ics "$LINKED_RAW" >/dev/null 2>&1
 if [ ! -d "$LINKED_RAW/.git" ] && [ ! -f "$LINKED_RAW/.git" ]; then
     fail "fixture/linked-worktree" "git worktree add did not produce a linked worktree"
     echo ""
@@ -69,12 +65,13 @@ if [ ! -d "$LINKED_RAW/.git" ] && [ ! -f "$LINKED_RAW/.git" ]; then
     exit 1
 fi
 pass "fixture/linked-worktree"
+case_end
 
-PLANS_RAW="$TMPD/plans"; mkdir -p "$PLANS_RAW"
-WF_PIN="$(nodepath "$TMPD/wf")"; mkdir -p "$TMPD/wf"   # #2558: worker logs live under the workflow dir
-MAIN="$(nodepath "$MAIN_RAW")"
-LINKED="$(nodepath "$LINKED_RAW")"
-PLANS="$(nodepath "$PLANS_RAW")"
+MAIN="$(np "$MAIN_RAW")"
+LINKED="$(np "$LINKED_RAW")"
+PLANS="$(np "$WORKFLOW_PLANS_DIR")"
+CTRL="$WORKFLOW_STATE_DIR/tl3-stage.control"
+mkdir -p "$CTRL"
 
 # --- dry-run `gh` stub: logs, mutates nothing ------------------------------
 GHBIN="$TMPD/ghbin"; mkdir -p "$GHBIN"
@@ -106,28 +103,25 @@ exit 0
 EOS
 chmod +x "$GHBIN/gh"
 
-PAYLOAD="$PLANS_RAW/tl3-stage.json"
+PAYLOAD="$CTRL/worker-issue-close-stage.json"
 printf '%s' \
   "{\"issue_number\":12,\"worktree_path\":\"$LINKED\",\"owner_repo\":\"example-owner/example-repo\",\"artifact_dir\":\"$PLANS\"}" \
   > "$PAYLOAD"
 
 DRC=0
-DOUT="$(run_with_timeout 120 env -u CLAUDE_CODE_SESSION_ID \
-    "PATH=$GHBIN:$PATH" \
-    "WORKFLOW_PLANS_DIR=$PLANS" "WORKFLOW_STATE_DIR=$WF_PIN" \
-    node "$(nodepath "$DISPATCH_JS")" issue-close-stage "$MAIN" "$(nodepath "$PAYLOAD")" 2>/dev/null)" || DRC=$?
+DOUT="$(run_with_timeout 120 env "PATH=$GHBIN:$PATH" \
+    node "$(np "$DISPATCH_JS")" issue-close-stage "$MAIN" "$(np "$PAYLOAD")" 2>/dev/null)" || DRC=$?
 
 field_of() { printf '%s\n' "$DOUT" | sed -n "s/^$1: //p" | head -1; }
 
-assert_eq "dispatch/exit0" "0" "$DRC"
-assert_eq "dispatch/three-lines" "3" "$(printf '%s\n' "$DOUT" | grep -c '' | tr -d ' ')"
-
+case_begin "dispatch-prints-the-output-contract" "bin/worker-dispatch.js"
+expect_eq "dispatch/exit0" "0" "$DRC"
+expect_eq "dispatch/three-lines" "3" "$(printf '%s\n' "$DOUT" | grep -c '' | tr -d ' ')"
 STATUS="$(field_of status)"
 case "$STATUS" in
     phase1_done|blocked_sub_issue|error) pass "dispatch/status-in-vocabulary" ;;
     *) fail "dispatch/status-in-vocabulary" "status='$STATUS' output=$(printf '%q' "$DOUT")" ;;
 esac
-
 # The quoted-triple renderer is part of the inherited output contract.
 case "$(field_of summary)" in
     '"'*'"') pass "dispatch/summary-is-quoted" ;;
@@ -137,30 +131,36 @@ case "$(field_of artifact_path)" in
     '"'*'"') pass "dispatch/artifact-is-quoted" ;;
     *) fail "dispatch/artifact-is-quoted" "artifact_path=$(field_of artifact_path)" ;;
 esac
+case_end
 
 # PATH really reached the grandchild: if it had not, the real `gh` (or none at
 # all) would have run and this log would be empty — every assertion above would
 # then be measuring the wrong process.
+case_begin "path-reaches-the-grandchild-gh" "skills/issue-close-stage/scripts/run-stage-chain.sh"
 if [ -s "$GHLOG" ]; then
     pass "dispatch/gh-stub-was-reached"
 else
-    fail "dispatch/gh-stub-was-reached" "no gh invocation recorded; PATH did not propagate"
+    fail "dispatch/gh-stub-was-reached" "no gh invocation recorded; PATH did not propagate; output=$(printf '%q' "$DOUT")"
 fi
+case_end
 
 # The chain runs INSIDE the linked worktree, not in the target main worktree.
+case_begin "chain-runs-in-the-linked-worktree" "bin/worker-dispatch/workers/issue-close-stage.js"
 CWD_LINE="$(head -1 "$GHLOG" 2>/dev/null | sed -n 's/^cwd=\([^ ]*\) .*/\1/p')"
 if [ -n "$CWD_LINE" ]; then
-    assert_eq "dispatch/child-cwd-is-linked-worktree" "$(nodepath "$LINKED_RAW")" "$(nodepath "$CWD_LINE")"
+    expect_eq "dispatch/child-cwd-is-linked-worktree" "$LINKED" "$(np "$CWD_LINE")"
 else
     fail "dispatch/child-cwd-is-linked-worktree" "no cwd recorded in $GHLOG"
 fi
+case_end
 
-# Dry run: nothing in either worktree was modified.
+case_begin "dry-run-leaves-the-worktree-clean" "skills/issue-close-stage/scripts/run-stage-chain.sh"
 if [ -z "$(git -C "$LINKED_RAW" status --porcelain 2>/dev/null)" ]; then
     pass "dispatch/no-worktree-mutation"
 else
     fail "dispatch/no-worktree-mutation" "$(git -C "$LINKED_RAW" status --porcelain)"
 fi
+case_end
 
 echo ""
 echo "Total: PASS=$PASS FAIL=$FAIL"

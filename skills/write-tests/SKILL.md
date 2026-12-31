@@ -5,62 +5,46 @@ model: sonnet
 user-invocable: false
 ---
 
-Write or update tests for the current task.
-
 ## Procedure
 
-WT-0. Read the session facts once: `node "$AGENTS_MAIN_ROOT/bin/workflow/read-session-facts" --session "$SESSION_ID"`
-   - `PLANS_DIR=` — substitute this absolute path for every `<PLANS_DIR>` below.
-   - `GATE_CONFIRM_TESTS=` — the WT-5 pre-action gate (`ON` / `OFF` / `ERROR`).
-   - `COMPLEXITY_LEVEL_write_tests=`, `COMPLEXITY_MODEL_write_tests=` and `COMPLEXITY_SIGNALS=` — the WT-6 level, model and signals.
-   - `REENTRY_REMAINING_write_tests=1` — first sweep the tests for every defect of the re-run's kind.
-   - If the command exits non-zero, or `PLANS_DIR=NONE`, stop — do not proceed with any step that uses `<PLANS_DIR>`; report via /supervisor-report; never construct a path like `NONE/<session-id>-...`.
+In the linked worktree, run `node "$AGENTS_MAIN_ROOT/skills/write-tests/scripts/write-tests-driver.js" --at start --session <session-id>`.
+Follow what each call prints until it hands over to the next step.
 
 WT-1. Read:
    - `rules/core-principles.md`
    - `skills/_shared/test-design.md`
    - `rules/test.md` — on-demand-only, so this Read is mandatory
-   For parser / regex / allowlist targets, apply the Table-Driven Tests pattern from `test-design/parser-regex-tests.md`.
-WT-2. Identify which source file(s) need tests.
-WT-3. **Enumerate call paths**: For each source file from WT-2, trace every integration path — callers, callees, and the format/contract each boundary expects — and list each boundary's failure modes (wrong format, missing field, wrong type, unexpected value) as WT-4 error cases.
-WT-4. List the planned test cases that meet the test demand (`test-design.md`; WT-3 error cases included).
-WT-5. Decide the destination of each planned case — append to an existing test file, or create a new one.
-   - Take the changed code set P from the path column of `node "$AGENTS_MAIN_ROOT/bin/test-language-coverage" --branch`; each case group's complete source set S is derived from P and the group's case targets, and a row whose reason starts with `unsupported-language:` stops WT-5 before any destination is decided, both per `skills/_shared/test-design/append-vs-new.md`.
-   - Run `bash "$AGENTS_MAIN_ROOT/bin/find-tests-for-source.sh" --with-language --with-time --add-lines <n> --sources <comma-joined S>`, putting every group with the same estimated `<n>` in one call, repeating `--sources` (Bash, standalone command with timeout 600000; split rule and language columns in append-vs-new.md; rows come back in query order). On exit 4 or a tool timeout, HALT and surface the stderr.
-   - Record each row's verdict/reason/target as the case group's destination. `append` is mandatory, `split-then-append` included (split the target per Pattern A and append to its `<stem>/` fragment); the sole permitted new file when a target exists is the `time-hard-limit` case — do not decide by eye.
-   - If `GATE_CONFIRM_TESTS` is `ON` or `ERROR`, present the planned cases together with their destinations via `AskUserQuestion` (`metadata.source=write-tests.case-plan-approve`) and wait for user confirmation before WT-6.
-WT-6. **Determine the subagent's model**:
-   - If `COMPLEXITY_LEVEL_write_tests` from WT-0 is not `NONE`, use `COMPLEXITY_MODEL_write_tests` as the model and `COMPLEXITY_SIGNALS` directly; skip the fallback below.
-   - If `NONE` (fail-open for sessions without persisted evaluation): follow `skills/_shared/jev-two-stage-judge.md` with point=`complexity-judge` stage=`write-tests`; use its `model=` and `SIGNALS_CSV` — never judge the level inline.
-   - Emit in Claude text output (NOT Bash echo):
-     > Model selected: **<model alias>** (signals: [comma-separated triggered signal IDs, or "none"])
+   - `skills/_shared/test-design/parser-regex-tests.md` for a parser, regex or allowlist target; apply its Table-Driven Tests pattern.
 
-WT-7. **Launch the `test-writer` subagent** (Agent tool, `subagent_type: "test-writer"`, `mode: "default"`, `model: <model alias from WT-6>`); its definition carries the fixed directives. Put in the prompt:
-   - `task_complexity_signals`: the `signals=` line from WT-6 verbatim (comma-separated IDs, or "none")
-   - `source_files`: list of source file paths from WT-2
-   - `planned_cases`: list of planned test cases from WT-4 — each entry states the source set it protects
-   - `test_destinations`: one entry per case group, keyed by that group's complete source set — `append <path>` or `new`, with the WT-5 language column.
-   - The canonical line of the `rules/shell-commands.md` Subagent Dispatch Prompts section, verbatim as a standalone line, with `<AGENTS_MAIN_ROOT>` replaced by the literal absolute path.
-   - (Optional) Follow `skills/_shared/nfr-severity-calibration.md` to obtain the PROJECT NFR block and use it as a test constraint when relevant.
-While the subagent runs, the orchestrator MAY run the WT-8 `CONFIRM_TESTS` gate check (`next-step --gate`) — never read the test files the subagent is still writing (SC-W — `skills/_shared/subagent-concurrency.md`).
+WT-2. Identify which source files need tests.
 
-WT-8. Present the final test file content to the user for review — gated by **CONFIRM_TESTS gate (post-action review)**:
-   Gate check: apply skills/_shared/confirm-plan.md CPA-3 — run next-step --gate and follow GATE_ACTION.
-   - `GATE_ACTION=proceed`: skip WT-8; proceed directly to Completion (no user wait).
-   - `GATE_ACTION=ask`: present the test file content.
+WT-3. **Enumerate call paths**: for each source file, trace its callers, its callees, and the format each boundary expects.
+   - List each boundary's failure modes (wrong format, missing field, wrong type, unexpected value) as error cases.
+
+WT-4. List the planned test cases that meet the test demand of `test-design.md`, the WT-3 error cases included.
+
+WT-5. The destination of each case group, per `skills/_shared/test-design/append-vs-new.md`; never decide it by eye.
+   - The driver asks by AskUserQuestion with `metadata.source=write-tests.unsupported-language` and `metadata.source=write-tests.case-plan-approve`.
+
+WT-6. The model; without a recorded level, follow `skills/_shared/jev-two-stage-judge.md` with point=`complexity-judge` stage=`write-tests`.
+
+WT-7. **Launch the `test-writer` subagent** (Agent tool, `subagent_type: "test-writer"`, `mode: "default"`, `model:` as the driver prints it). Put in the prompt:
+   - `task_complexity_signals`: the printed signals, or "none"
+   - `source_files`: the paths from WT-2
+   - `planned_cases`: the cases from WT-4, each with the source set it protects
+   - `test_destinations`: one entry per case group, keyed by its complete source set: `append <path>` or `new`, with the languages of the row
+   - The canonical line of the `rules/shell-commands.md` Subagent Dispatch Prompts section, verbatim as a standalone line.
+   - The PROJECT NFR block of `skills/_shared/nfr-severity-calibration.md`, when it constrains the tests.
+
+Never read the test files while the subagent writes them (SC-W, `skills/_shared/subagent-concurrency.md`).
+
+WT-8. The user's review of the written tests, per `skills/_shared/confirm-plan.md`; the driver follows the `GATE_ACTION` of CPA-3.
 
 ## Completion
 
-1. From the linked worktree's CWD, run `node "$AGENTS_MAIN_ROOT/skills/write-tests/scripts/completion-driver.js" --session $CLAUDE_CODE_SESSION_ID` and follow its NEXT_HINT (gate first, then stage and advance).
-   - `ACTION=ask_user`: per `HIGH=` row, the user fixes the test or accepts the gap (NEXT_HINT command); rerun the driver.
-2. `/review-tests` auto-backfills write_tests when evidence exists; the driver's advance line is the primary door.
-3. Run tests (validation only — only tests/run-all.sh or the test-runner worker is run_tests evidence; any other run leaves a complete run_tests unchanged).
-
-If tests are genuinely not needed for this change:
-1. Run: `echo "<<WORKFLOW_WRITE_TESTS_NOT_NEEDED: {reason}>>"`, then record it as `--class E --step write_tests --key write-tests:not-needed`, per `skills/_shared/handoff-record.md`.
-2. Run tests as in Completion step 3.
-
-When WT-6 took the `NONE` fallback, record it as `--class D --step write_tests --key write-tests:model-fallback`, per `skills/_shared/handoff-record.md`.
+- The driver asks by AskUserQuestion with `metadata.source=write-tests.gate-high` when the `/review-tests` gate holds a HIGH row; the user fixes the test or accepts the gap.
+- A change that needs no test ends with `<<WORKFLOW_WRITE_TESTS_NOT_NEEDED: {reason}>>`, printed by `--at not-needed`.
+- Run the tests for validation only: only `tests/run-all.sh` or the `test-runner` worker is run_tests evidence.
 
 ## Rules
 

@@ -117,6 +117,7 @@ function rowErrors(raw, i, version) {
       else if (!Array.isArray(conds) || !conds.every((c) => isObj(c) && isStr(c.kind))) errs.push(`${at}: activation.${k} must be an array of {kind}`);
     }
   }
+  if (r.timeout_ms !== undefined && !(Number.isInteger(r.timeout_ms) && r.timeout_ms > 0)) errs.push(`${at}: timeout_ms must be a positive integer`);
   return errs;
 }
 

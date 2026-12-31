@@ -103,8 +103,8 @@ const ROWS = [
     drive: (api) => {
       const p = api.pm({ issues: [9600 + api.n] });
       const wf = api.workflowSession([9600 + api.n]);
-      const pre = api.sessionStart(wf, "startup");
-      assert.ok(pre.includes("[pm-instructions role=workflow"), `fixture: SessionStart resolves the workflow role: ${pre.slice(0, 300)}`);
+      const pre = api.sessionStartFollowup(wf, "startup");
+      assert.ok(pre.includes("[pm-instructions role=workflow"), `fixture: the follow-up SessionStart hook resolves the workflow role: ${pre.slice(0, 300)}`);
       api.reinject(wf);
       api.postCompact(wf);
       return { sid: wf, level: null, first: api.reinject(wf), pm: p };

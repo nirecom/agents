@@ -17,12 +17,21 @@ echo "--- W: agents/security-scanner.md <-> the security-code loop ---"
 
 PCW_AGENT="$AGENTS_ROOT/agents/security-scanner.md"
 PCW_SKILL="$AGENTS_ROOT/skills/review-code-security/SKILL.md"
+# #3331: the line template comes from the scanner's CLI, so its real output stands before the prompt file.
+PCW_SRC="$PCW_ISO/scanner-source.txt"
+{
+    for PCW_POINT in "start readable" "report findings"; do
+        node "$AGENTS_ROOT/bin/procedure-steps" security-scanner --session "33310000-0000-4000-8000-00000000000c" \
+            --at "${PCW_POINT% *}" --result "${PCW_POINT#* }" 2>/dev/null || true
+    done
+    cat "$PCW_AGENT" 2>/dev/null || true
+} > "$PCW_SRC"
 
-pcw_delims() { grep -oE '\[PRIOR[^]]*\]' "$PCW_AGENT" 2>/dev/null | sort -u; }
+pcw_delims() { grep -oE '\[PRIOR[^]]*\]' "$PCW_SRC" 2>/dev/null | sort -u; }
 # The header is read off the instruction line carrying the line template: the
 # prompt names other `## ...` sections earlier.
-pcw_header() { grep -F '`[<SEV>]' "$PCW_AGENT" 2>/dev/null | head -1 | grep -oE '`## [^`]+`' | head -1 | tr -d '`'; }
-pcw_line_fmt() { grep -oE '`\[<SEV>\][^`]*`' "$PCW_AGENT" 2>/dev/null | head -1 | tr -d '`'; }
+pcw_header() { grep -F '`[<SEV>]' "$PCW_SRC" 2>/dev/null | head -1 | grep -oE '`## [^`]+`' | head -1 | tr -d '`'; }
+pcw_line_fmt() { grep -oE '`\[<SEV>\][^`]*`' "$PCW_SRC" 2>/dev/null | head -1 | tr -d '`'; }
 
 PCW_START="$(pcw_delims | grep -F 'START' | head -1)"
 PCW_END="$(pcw_delims | grep -F 'END' | head -1)"
@@ -51,7 +60,7 @@ pcw_report() {
 #     literals against the real file — this is the drift guard.
 # ---------------------------------------------------------------------------
 {
-    W1_SRC="$(cat "$PCW_AGENT" 2>/dev/null || true)"
+    W1_SRC="$(cat "$PCW_SRC" 2>/dev/null || true)"
 
     assert_eq "W1: the security-scanner prompt file is readable at all" \
         "present" "$(file_state "$PCW_AGENT")"
@@ -63,7 +72,7 @@ pcw_report() {
         "## Concern Delta" "$W1_SRC"
     assert_contains "W1: the delta line still carries a <ref> field" "<ref>" "$W1_SRC"
     assert_match "W1: and <ref> still means the prior C<N>, or '-' when the finding is new" \
-        '`<ref>` is the `C<N>`.*`-` when it is new' "$W1_SRC"
+        '<ref>`? is the `C<N>`.*`-` when it is new' "$W1_SRC"
     # #1301 reply-return form: the report comes back as the reply, status line first.
     W1_OUT="$(printf '%s\n' "$W1_SRC" | sed -n '/^## Output contract/,$p')"
     assert_match "W1: the Output contract puts status: complete|partial|failed on the first line" \

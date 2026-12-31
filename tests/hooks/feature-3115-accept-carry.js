@@ -35,6 +35,10 @@ caseBegin("accept-restored-after-a-full-run", "bin/workflow/lib/run-tests-baseli
 CARRY.restored();
 caseEnd();
 
+caseBegin("changed-failure-in-a-full-run-ends-the-accept", "bin/workflow/lib/run-tests-baseline-evidence/accept-carry.js");
+CARRY.changed();
+caseEnd();
+
 caseBegin("unreadable-accept-reopens-the-failure", "hooks/workflow-run-tests/record-run.js");
 CARRY.unreadable();
 caseEnd();

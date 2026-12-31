@@ -59,7 +59,10 @@ function fixture(name, ignore) {
 }
 
 function dispatch({ name, main, wt, branch }) {
-  const payload = path.join(PLANS, `${name}.json`);
+  const control = path.join(WF, "f2826ex.control");
+  fs.mkdirSync(control, { recursive: true });
+  // One-shot payloads, and a row dispatches twice: the entry count makes the name new.
+  const payload = path.join(control, `worker-worktree-copy-${name}-${fs.readdirSync(control).length}.json`);
   fs.writeFileSync(payload, JSON.stringify({ worktree_path: fwd(wt), branch, artifact_dir: fwd(PLANS) }));
   const r = F.runNode([DISPATCH, "worktree-copy", fwd(main), fwd(payload)], { cwd: main, env: childEnv(), timeout: 120000 });
   const field = (k) => (new RegExp(`^${k}: "?(.*?)"?$`, "m").exec(r.out) || [])[1] || "";

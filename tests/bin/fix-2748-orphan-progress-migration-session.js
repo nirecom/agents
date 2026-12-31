@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 "use strict";
-// Tests: bin/migrate-orphan-progress-files, hooks/lib/temporary-migrations/orphan-progress-file/index.js, hooks/lib/temporary-migrations/orphan-progress-file/merge.js, hooks/lib/temporary-migrations/orphan-progress-file/discover.js, skills/session-close/SKILL.md
+// Tests: bin/migrate-orphan-progress-files, hooks/lib/temporary-migrations/orphan-progress-file/index.js, hooks/lib/temporary-migrations/orphan-progress-file/merge.js, hooks/lib/temporary-migrations/orphan-progress-file/discover.js, bin/session-close-complete.js
 // Tags: TL2, progress-file, migration, session-inherit, plan-artifact, regression-2748, scope:issue-specific, pwsh-not-required
 // #2748 M19-M25 and M29-M33: --session and the session-close re-migration (M19-M23), loose facts and Plan files
 // link forms (M24-M25, M29-M32), and unreadable directories (M33). Shared setup: fix-2748-orphan-progress-migration/shared.js.

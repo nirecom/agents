@@ -440,23 +440,11 @@ fi
 case_end
 
 # ---------------------------------------------------------------------------
-# #2434 Step 5-9 (merged from tests/bin/feature-2434-review-loop-legacy-state.sh):
-# a session that started before the upgrade keeps its state — a legacy round
-# counter of 1 is continued at 2 rather than restarted. Runs in a subshell on the
+# #2434 Step 5-9: a resumed session keeps its state — a round counter of 1 in
+# <sid>.control/ is continued at 2 rather than restarted. Runs in a subshell on the
 # shared feature-2434 fixture (its own TMP / trap / PASS / FAIL).
 # ---------------------------------------------------------------------------
-# to_legacy <sid> — put a session's control files back at their pre-#2434 PLANS names.
-to_legacy() {
-    local f
-    for f in "$(ctl "$1")"/*; do
-        [ -f "$f" ] || continue
-        # #3143: the review record has no legacy name and stays where the round is derived from.
-        case "${f##*/}" in plan.jsonl) rm -f "$f"; continue ;; *-review-rounds.jsonl) continue ;; esac
-        mv "$f" "$P/$1-${f##*/}"
-    done
-}
-
-case_begin "legacy-round-number-continues" "bin/run-codex-review-loop"
+case_begin "round-number-continues" "bin/run-codex-review-loop"
 if (
     . "$AGENTS_WORKTREE/tests/bin/feature-2434-review-loop/fixture.sh"
     [ -f "$AGENTS_WORKTREE/hooks/workflow-state/state-io/control-dir.js" ] || \
@@ -464,25 +452,22 @@ if (
     SID="lr-detail"
     seed_sid "$SID"
     wrap make-detail-plan "$SID" 0
-    assert_eq "legacy: round 1 continues" "1" "$W_RC"
-    to_legacy "$SID"
-    assert_eq "legacy: precondition: legacy round counter reads 1" "1" "$(clf_read "$P/$SID-detail-plan-round-number.txt")"
+    assert_eq "resume: round 1 continues" "1" "$W_RC"
+    assert_eq "resume: precondition: the round counter reads 1" "1" "$(clf_read "$(ctl "$SID")/detail-plan-round-number.txt")"
     export CLF_ROUND_LOG="$TMP/lr-rounds.txt"
     : > "$CLF_ROUND_LOG"
     printf '\nrevised after round 1\n' >> "$P/$SID-detail.md"  # #2929: an unchanged draft starts no round 2
     wrap make-detail-plan "$SID" 1
     # #3143: round 2 is the cap with no extension, so the continued round is terminal.
-    assert_eq "legacy: the reviewer was handed round 2" "2" "$(tr -d '\r\n' < "$CLF_ROUND_LOG")"
-    assert_eq "legacy: round 2 at cap -> exit 6" "6" "$W_RC"
-    assert_eq "legacy: round counter left PLANS_DIR" "absent" "$(state "$P/$SID-detail-plan-round-number.txt")"
-    assert_eq "legacy: ledger left PLANS_DIR" "absent" "$(state "$P/$SID-detail-plan-concern-ledger.txt")"
-    assert_eq "legacy: last-round recorded in the control dir" "2" "$(clf_read "$(ctl "$SID")/detail-plan-last-round.txt")"
-    assert_eq "legacy: PLANS_DIR keeps artifacts only" "" "$(plans_leftovers "$SID")"
+    assert_eq "resume: the reviewer was handed round 2" "2" "$(tr -d '\r\n' < "$CLF_ROUND_LOG")"
+    assert_eq "resume: round 2 at cap -> exit 6" "6" "$W_RC"
+    assert_eq "resume: last-round recorded in the control dir" "2" "$(clf_read "$(ctl "$SID")/detail-plan-last-round.txt")"
+    assert_eq "resume: PLANS_DIR keeps artifacts only" "" "$(plans_leftovers "$SID")"
     [ "$FAIL" -eq 0 ]
 ); then
-    pass "legacy-round-number-continues: a pre-#2434 round counter is continued, not restarted"
+    pass "round-number-continues: the round counter is continued, not restarted"
 else
-    fail "legacy-round-number-continues: see the legacy: FAIL lines above"
+    fail "round-number-continues: see the resume: FAIL lines above"
 fi
 case_end
 

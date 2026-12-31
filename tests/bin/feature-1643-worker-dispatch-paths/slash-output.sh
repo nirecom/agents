@@ -185,7 +185,7 @@ _so_usable() {
   bad="node \"$dispatch\" test-runner \"$tmr\" \"$_SO_BASE/elsewhere/worker-test-runner-1.json\""
   got="$(ENFORCE_WORKTREE_ADDITIONAL_REPOS="$tmr" _so_probe allow "$bad" "$tmr")"
   if [ "$got" = "false" ]; then
-    pass "allow: a payload outside the control and plans directories is refused"
+    pass "allow: a payload outside the control directory is refused"
   else
     fail "allow: stray payload accepted" "got='$got'"
   fi

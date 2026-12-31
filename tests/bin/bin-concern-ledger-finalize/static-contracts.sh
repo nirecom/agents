@@ -36,9 +36,9 @@ ref_files() {
 # ---------------------------------------------------------------------------
 # 8. Every consumer of a wrapper that can exit 7 must route that exit, and the
 #    check-finalized gate must hold. #3275: the exit branches (exit 7 included)
-#    and the check-finalized HALT live in bin/codex-review-loop-next-action, so
-#    each SKILL.md is pinned to that pointer; the HALT itself is behaviour-checked
-#    in tests/bin/feature-3275-codex-review-loop-actions.js.
+#    and the check-finalized HALT live in bin/codex-review-loop-next-action;
+#    the HALT is behaviour-checked
+#    intests/bin/feature-3275-codex-review-loop-actions.js.
 # ---------------------------------------------------------------------------
 while IFS='~' read -r label path re; do
     label="$(trim "$label")"; path="$(trim "$path")"; re="$(trim "$re")"
@@ -50,14 +50,9 @@ review-code-security routes through the review loop ~ skills/review-code-securit
 review-code-security selects the security-code format ~ skills/review-code-security/scripts/run-codex-review-loop.sh ~ --format[= ]security-code
 TABLE
 
-# All five wrapper consumers must point at the CLI — a single one silently
-# skipped is exactly the asymmetry CPR-ORTH forbids, so the count is pinned.
-NA_N=0
-for _s in make-detail-plan make-outline-plan review-plan-security review-tests review-code-security; do
-    [ "$(file_has "$AGENTS_ROOT/skills/$_s/SKILL.md" 'codex-review-loop-next-action')" = "yes" ] && \
-        NA_N=$((NA_N + 1))
-done
-assert_eq "8: all five wrapper-consuming skills point at codex-review-loop-next-action" "5" "$NA_N"
+# Who reaches the CLI: the four drivers relay its real output in
+# tests/skills/feature-3331-*.js (#3331); the review-code-security call is held by
+# bin/check-md-contracts/required-literals.json.
 assert_eq "8: the next-action CLI that routes exit 7 and the finalize HALT exists" \
     "yes" "$([ -f "$AGENTS_ROOT/bin/codex-review-loop-next-action" ] && echo yes || echo no)"
 

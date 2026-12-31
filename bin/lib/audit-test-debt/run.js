@@ -60,10 +60,11 @@ function runSuiteBatches({ checkoutDir, durations, fileTimeout, node, launch, pa
   return out;
 }
 
-// rerunFailed({checkoutDir, failing, node, logdir, timeout, until?, now?}) -> {[rel]: {exit, resDir}}. exit
+// rerunFailed({checkoutDir, failing, node, logdir, timeout, baseEnv, until?, now?}) -> {[rel]: {exit, resDir}}. exit
 // is null when the test never launched (<logdir>/<seq>.nolaunch). A file whose re-run would start at or
-// after `until` (epoch ms) is left out, so the caller reports it as not re-run.
-function rerunFailed({ checkoutDir, failing, node, logdir, timeout, until = Infinity, now = Date.now }) {
+// after `until` (epoch ms) is left out, so the caller reports it as not re-run. baseEnv is the env the suite was
+// started with: the re-run must differ from the suite in nothing, or a stable test looks flaky.
+function rerunFailed({ checkoutDir, failing, node, logdir, timeout, baseEnv, until = Infinity, now = Date.now }) {
   const out = {};
   const secs = timeout || DEFAULT_FILE_TIMEOUT;
   failing.forEach((rel, i) => {
@@ -71,7 +72,7 @@ function rerunFailed({ checkoutDir, failing, node, logdir, timeout, until = Infi
     const seq = i + 1;
     let exit;
     try {
-      exit = exitOf(node.runFile({ wt: checkoutDir, rel, timeout: secs, logdir, seq, cwd: checkoutDir }));
+      exit = exitOf(node.runFile({ wt: checkoutDir, rel, timeout: secs, logdir, seq, cwd: checkoutDir, baseEnv }));
     } catch {
       exit = null;
     }

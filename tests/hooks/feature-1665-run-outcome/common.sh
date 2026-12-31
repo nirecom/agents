@@ -106,6 +106,15 @@ drive_hook() {
         | run_with_timeout 30 node "$entry" 2>/dev/null || true
 }
 
+# _wd_payload <contract-line-or-empty> <status> <exit_code> → emit.js's rendered worker payload.
+# The log tail carries NO `RUN_CONTRACT:` line: #1902's stdoutAttributed() counts contract lines over
+# the WHOLE stdout, so one there makes the payload unattributable (f-log-tail-scope.sh tests that).
+_wd_payload() {
+    if [ -n "$1" ]; then printf '%s\n' "$1"; fi
+    printf 'status: %s\nexit_code: %s\nduration_seconds: 4\n' "$2" "$3"
+    printf "summary: 'worker run'\nfailing_tests: []\nlog_tail: |\n  PASS: alpha\n  PASS: beta\n"
+}
+
 # hook_message_text <hook-stdout-json> → systemMessage, then a newline and the
 # hookSpecificOutput.additionalContext when there is one; (none) with no systemMessage.
 # A demotion shows only its head in systemMessage; the guidance is in additionalContext.
@@ -135,50 +144,66 @@ assert_green_status() {
 
 # --- state readers ----------------------------------------------------------
 
+# _state_get <sid> <key> <default> → what readState() answers for the key. One node run dumps
+# every answer for the sid as <RS>key=value<US>; it runs again only when the state file changed.
+_STATE_RS=$'\x1e' _STATE_US=$'\x1f'
+_state_get() {
+    local f="$WORKFLOW_STATE_DIR/$1.json" d="$TMPD/dump-$1" all mark="$_STATE_RS$2="
+    [ -f "$f" ] || { printf '%s' "$3"; return 0; }
+    if [ ! -f "$d.src" ] || [ "$(<"$f")" != "$(<"$d.src")" ]; then
+        run_with_timeout 30 node -e '
+const fs = require("fs");
+const [agents, sid, src, dump] = process.argv.slice(1);
+const rec = {};
+const raw = fs.readFileSync(src);
+const s = require(agents + "/hooks/workflow-state").readState(sid);
+for (const [step, e] of Object.entries((s && s.steps) || {})) {
+  for (const [k, v] of Object.entries(e || {})) if (v !== undefined && v !== null) rec[step + "." + k] = v;
+}
+const evs = s && Array.isArray(s.events) ? s.events : [];
+for (const e of evs) if (e && e.kind === "step_annotation") rec["prov:" + e.step + "." + e.key] = e.provenance;
+rec.events = evs.length;
+// run_parts holds null-prototype objects, which String() cannot convert.
+const text = (v) => { try { return String(v); } catch { return JSON.stringify(v); } };
+fs.writeFileSync(dump + ".txt", Object.entries(rec).map(([k, v]) => "\x1e" + k + "=" + text(v) + "\x1f").join(""));
+fs.writeFileSync(dump + ".src", raw);
+' "$AGENTS_WIN" "$1" "$(nodepath "$f")" "$(nodepath "$d")" 2>/dev/null || { printf '%s' "$3"; return 0; }
+    fi
+    all="$(<"$d.txt")"
+    case "$all" in
+        *"$mark"*) all="${all#*"$mark"}"; printf '%s' "${all%%"$_STATE_US"*}" ;;
+        *) printf '%s' "$3" ;;
+    esac
+}
+
 # step_field <sid> <step> <field> → value | (absent)
 # A tombstoned (null-valued) annotation disappears from the projection, so
 # `(absent)` is exactly what "outcome cleared" looks like on disk.
-step_field() {
-    run_with_timeout 30 node -e '
-try {
-  const s = require(process.argv[1] + "/hooks/workflow-state").readState(process.argv[2]);
-  const e = s && s.steps && s.steps[process.argv[3]];
-  const v = e ? e[process.argv[4]] : undefined;
-  process.stdout.write(v === undefined || v === null ? "(absent)" : String(v));
-} catch (err) { process.stdout.write("(absent)"); }
-' "$AGENTS_WIN" "$1" "$2" "$3" 2>/dev/null || echo "(absent)"
-}
+step_field() { _state_get "$1" "$2.$3" "(absent)"; }
 
 # annotation_provenance <sid> <step> <key> → provenance of the LAST such
 # annotation event | (absent). Provenance lives on the event, not the projection.
-annotation_provenance() {
-    run_with_timeout 30 node -e '
-try {
-  const s = require(process.argv[1] + "/hooks/workflow-state").readState(process.argv[2]);
-  const evs = (s && Array.isArray(s.events)) ? s.events : [];
-  let out = "(absent)";
-  for (const e of evs) {
-    if (e && e.kind === "step_annotation" && e.step === process.argv[3] && e.key === process.argv[4]) {
-      out = String(e.provenance);
-    }
-  }
-  process.stdout.write(out);
-} catch (err) { process.stdout.write("(absent)"); }
-' "$AGENTS_WIN" "$1" "$2" "$3" 2>/dev/null || echo "(absent)"
-}
+annotation_provenance() { _state_get "$1" "prov:$2.$3" "(absent)"; }
 
 # event_count <sid> → integer count of recorded events (0 when no state file).
-event_count() {
-    run_with_timeout 30 node -e '
-try {
-  const s = require(process.argv[1] + "/hooks/workflow-state").readState(process.argv[2]);
-  process.stdout.write(String((s && Array.isArray(s.events)) ? s.events.length : 0));
-} catch (err) { process.stdout.write("0"); }
-' "$AGENTS_WIN" "$1" 2>/dev/null || echo "0"
-}
+event_count() { _state_get "$1" events 0; }
 
 # seed_step <sid> <step> <status> [<annotation-key> <annotation-value>]
+# `write_tests complete` on a fresh sid is the common base: marked once, then copied per sid.
 seed_step() {
+    local f="$WORKFLOW_STATE_DIR/$1.json" base="$TMPD/seed-base.json" text
+    if [ "$2:$3:${4:-}" = "write_tests:complete:" ] && [ ! -e "$f" ]; then
+        if [ ! -f "$base" ]; then
+            _mark_step f1665-seed write_tests complete
+            mv "$WORKFLOW_STATE_DIR/f1665-seed.json" "$base"
+        fi
+        text="$(<"$base")"
+        printf '%s\n' "${text//f1665-seed/$1}" >"$f"
+        return 0
+    fi
+    _mark_step "$@"
+}
+_mark_step() {
     run_with_timeout 30 node -e '
 const extra = {};
 if (process.argv[5]) extra[process.argv[5]] = process.argv[6];
@@ -191,4 +216,4 @@ require(process.argv[1] + "/hooks/workflow-state")
 # Real paths in THIS repo, so provenance-identity.js's filesystem check verifies
 # them. Nothing here attacks emitter identity — the outcome axis is under test.
 RUNALL_CMD="bash $AGENTS_WIN/tests/run-all.sh"
-DISPATCH_CMD="node $AGENTS_WIN/bin/worker-dispatch.js test-runner $AGENTS_WIN $TMPD/s-worker.json"
+DISPATCH_CMD="node $AGENTS_WIN/bin/worker-dispatch.js test-runner $AGENTS_WIN $TMPD/s.control/worker-test-runner.json"

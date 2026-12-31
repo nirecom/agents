@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests: skills/make-outline-plan/SKILL.md, skills/make-detail-plan/SKILL.md, hooks/stop-confirm-plan-guard.js, hooks/lib/sentinel-patterns.js, skills/commit-push/SKILL.md, hooks/lib/presentation-turn/block-reasons.js
+# Tests: skills/make-outline-plan/SKILL.md, skills/make-detail-plan/SKILL.md, hooks/stop-confirm-plan-guard.js, hooks/lib/sentinel-patterns.js, skills/commit-push/SKILL.md, skills/commit-push/scripts/commit-push-driver.js, hooks/lib/presentation-turn/block-reasons.js
 # Tags: confirm-plan, sentinel, outline, detail, intent, structural-fallback, stop-guard, scope:common, test-lang-exception:text-only
 # Static wiring: outline/detail mark-step emission order, the shared confirm-plan.md
 # protocol, CONFIRM_<STAGE>_RE_DQ for all three stages across stop-confirm-plan-guard.js
@@ -34,21 +34,14 @@ require_file() {
 }
 
 # ---------------------------------------------------------------------------
-# 3. make-outline-plan/SKILL.md Completion: completes the outline step via
-#    the next-step --advance co-emission mechanism (replaced the literal
-#    WORKFLOW_MARK_STEP_outline_complete sentinel echo in #1644's roundtrip
-#    reduction) AND that mechanism routes to make-detail-plan.
+# 3. The outline completion: SKILL.md carries no legacy sentinel, and next-step
+#    routes to make-detail-plan. The driver prints the completion command:
+#    tests/skills/feature-3331-drivers-workflow-outline-gate.js.
 # ---------------------------------------------------------------------------
 case_begin "outline-completion-co-emission" "skills/make-outline-plan/SKILL.md"
 NEXT_STEP_STEPS="$REPO_ROOT/bin/workflow/lib/next-step/steps.js"
 NEXT_STEP_ADVANCE_SHARED="$REPO_ROOT/bin/workflow/lib/next-step/advance-shared.js"
 if require_file "$OUTLINE_SKILL"; then
-    if has_fixed 'next-step" --advance --step outline --complete --next' "$OUTLINE_SKILL"; then
-        pass "make-outline-plan/SKILL.md completes outline via next-step --advance --next"
-    else
-        fail "make-outline-plan/SKILL.md missing next-step --advance --step outline --complete --next call"
-    fi
-
     if has_fixed "WORKFLOW_MARK_STEP_outline_complete" "$OUTLINE_SKILL"; then
         fail "make-outline-plan/SKILL.md still contains legacy WORKFLOW_MARK_STEP_outline_complete sentinel (should route through next-step --advance instead)"
     else
@@ -77,19 +70,8 @@ if require_file "$NEXT_STEP_STEPS"; then
     fi
 fi
 
-# ---------------------------------------------------------------------------
-# 4. make-detail-plan/SKILL.md: WORKFLOW_MARK_STEP_detail_complete near CONFIRM_DETAIL
-# ---------------------------------------------------------------------------
-case_end
-case_begin "detail-complete-near-confirm-detail" "skills/make-detail-plan/SKILL.md"
-if require_file "$DETAIL_SKILL"; then
-    if has_fixed "WORKFLOW_MARK_STEP_detail_complete" "$DETAIL_SKILL"; then
-        pass "make-detail-plan/SKILL.md references WORKFLOW_MARK_STEP_detail_complete"
-    else
-        fail "make-detail-plan/SKILL.md missing WORKFLOW_MARK_STEP_detail_complete"
-    fi
-fi
-
+# (4. The detail completion after CONFIRM_DETAIL is printed by the driver of
+#     make-detail-plan: tests/skills/feature-3331-make-detail-plan-driver-review.js.)
 # ---------------------------------------------------------------------------
 # 5. Each caller invokes the confirm-plan protocol (generic SSOT reference;
 #    no per-caller "Step 3" pointer required — protocol handles it internally)
@@ -174,7 +156,7 @@ fi
 # ---------------------------------------------------------------------------
 echo "=== Case B: commit-push/SKILL.md hands off via next-step ACTION and defers merge to /merge-to-main ==="
 if require_file "$COMMIT_PUSH_SKILL"; then
-    if has_fixed "next-step\" --advance --step push_branch --complete --next" "$COMMIT_PUSH_SKILL" \
+    if has_fixed '"--advance", "--step", "push_branch", "--complete", "--next"' "$REPO_ROOT/skills/commit-push/scripts/commit-push-driver.js" \
         && has_fixed "the merge belongs to \`/merge-to-main\`" "$COMMIT_PUSH_SKILL"; then
         pass "commit-push/SKILL.md completes push_branch via next-step and defers the merge to /merge-to-main"
     else
@@ -193,25 +175,6 @@ if require_file "$COMMIT_PUSH_SKILL"; then
         pass "commit-push/SKILL.md: Step 6.5 and PR-created heading absent"
     fi
 fi
-
-# ---------------------------------------------------------------------------
-# 13. Per-site co-emit reminders at each CONFIRM_<STAGE> emission point.
-# ---------------------------------------------------------------------------
-case_end
-case_begin "co-emit-reminders" "skills/make-detail-plan/SKILL.md"
-for skill_pair in \
-    "$OUTLINE_SKILL:CONFIRM_OUTLINE" \
-    "$DETAIL_SKILL:CONFIRM_DETAIL"; do
-    skill_file="${skill_pair%%:*}"
-    skill_name="$(basename "$(dirname "$skill_file")")"
-    if require_file "$skill_file"; then
-        if has "SAME response|co-emit" "$skill_file"; then
-            pass "$skill_name/SKILL.md has co-emit reminder"
-        else
-            fail "$skill_name/SKILL.md missing co-emit reminder at CONFIRM site"
-        fi
-    fi
-done
 
 # ---------------------------------------------------------------------------
 # Case D: sentinel-patterns.js must NOT contain CONFIRM_PR_CREATED_RE_DQ

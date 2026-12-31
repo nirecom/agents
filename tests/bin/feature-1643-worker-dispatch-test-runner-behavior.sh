@@ -104,7 +104,9 @@ CANNED="$TMPD/canned.json"
 CALLLOG="$TMPD/calls.jsonl"
 
 DOUT=""; DRC=0
-write_payload() { printf '%s' "$2" > "$PLANS_RAW/$1.json"; nodepath "$PLANS_RAW/$1.json"; }
+# write_payload <label> <json> — one-shot, and test-runner takes only a sequence in the name:
+# the file count gives each payload a new one; <label> names the row for the reader.
+write_payload() { local d="$TMPD/wf/wd-fixture.control" p; mkdir -p "$d"; p="$d/worker-test-runner-$(ls "$d" | wc -l | tr -d ' ').json"; printf '%s' "$2" > "$p"; nodepath "$p"; }
 field_of() {
     local v
     v="$(printf '%s\n' "$DOUT" | sed -n "s/^$1: //p" | head -1)"
@@ -138,14 +140,14 @@ set_timeout_run() {
 tail_lines() { printf '%s\n' "$DOUT" | sed -n '/^log_tail: |$/,$p' | tail -n +2 | grep -c '' | tr -d ' '; }
 failing_count() { printf '%s\n' "$DOUT" | grep -c '^  - ' | tr -d ' '; }
 
-PAYLOAD="$(write_payload tr-main "{\"cwd\":\"$MAIN\",\"timeout_seconds\":30}")"
+main_payload() { write_payload tr-main "{\"cwd\":\"$MAIN\",\"timeout_seconds\":30}"; }
 
 # ===========================================================================
 # Group 1 — status derivation
 # ===========================================================================
 group_pass() {
     set_run 0 "Results: PASS=3  FAIL=0  SKIP=1"
-    dispatch_tr "$MAIN" "$PAYLOAD"
+    dispatch_tr "$MAIN" "$(main_payload)"
     assert_eq "pass/exit0" "0" "$DRC"
     assert_eq "pass/status" "pass" "$(field_of status)"
     assert_eq "pass/exit-code" "0" "$(field_of exit_code)"
@@ -156,7 +158,7 @@ group_pass() {
 
 group_fail() {
     set_run 1 "FAIL: tests/alpha.sh (exit 1)" "FAIL: tests/beta.sh (exit 3)" "Results: PASS=1  FAIL=2  SKIP=0"
-    dispatch_tr "$MAIN" "$PAYLOAD"
+    dispatch_tr "$MAIN" "$(main_payload)"
     assert_eq "fail/exit0" "0" "$DRC"
     assert_eq "fail/status" "fail" "$(field_of status)"
     assert_eq "fail/exit-code" "1" "$(field_of exit_code)"
@@ -169,7 +171,7 @@ group_fail() {
 # `failing_tests: []` next to `status: fail` reads as "nothing failed".
 group_parse_degraded() {
     set_run 1 "something went wrong" "Results: PASS=0  FAIL=1  SKIP=0"
-    dispatch_tr "$MAIN" "$PAYLOAD"
+    dispatch_tr "$MAIN" "$(main_payload)"
     assert_eq "degraded/status" "fail" "$(field_of status)"
     assert_eq "degraded/failing-tests-empty" "[]" "$(field_of failing_tests)"
     assert_has "degraded/summary-explains-the-empty-list" "parse-degraded" "$(field_of summary)"
@@ -208,7 +210,7 @@ group_bounds() {
     for i in $(seq 1 100); do args+=("log line $i"); done
     args+=("PASS tests/a b/x.sh::spaced-2501" "Results: PASS=0  FAIL=15  SKIP=0")
     set_run 1 "${args[@]}"
-    dispatch_tr "$MAIN" "$PAYLOAD"
+    dispatch_tr "$MAIN" "$(main_payload)"
     assert_eq "bounds/spaced-path-case-line-dropped" "0" "$(printf '%s\n' "$DOUT" | grep -c 'spaced-2501')"
     assert_eq "bounds/status" "fail" "$(field_of status)"
     assert_eq "bounds/failing-tests-uncapped-all-15-kept" "15" "$(failing_count)"
@@ -399,7 +401,7 @@ WORKFLOW_PLANS_DIR=[$PLANS]"
     # And the verdict itself is indifferent to them.
     export "${AMBIENT_HOSTILE[@]}"
     set_run 0 "Results: PASS=3  FAIL=0  SKIP=1"
-    dispatch_tr "$MAIN" "$PAYLOAD"
+    dispatch_tr "$MAIN" "$(main_payload)"
     assert_eq "ambient/verdict-unchanged-under-hostile-ambient" \
         "pass|PASS=3 FAIL=0 SKIP=1" "$(field_of status)|$(field_of summary)"
     unset $AMBIENT_VARS
@@ -441,7 +443,7 @@ group_contract_regex_table() {
         name="${name//[[:space:]]/}"
         want="$(printf '%s' "$want" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
         set_run_streams 0 "$so" "$se"
-        dispatch_tr "$MAIN" "$PAYLOAD"
+        dispatch_tr "$MAIN" "$(main_payload)"
         got="$(contract_of)"
         assert_eq "contract-re/$name" "$want" "$got"
     done <<'TABLE'

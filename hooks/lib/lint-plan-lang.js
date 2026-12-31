@@ -3,7 +3,7 @@ const { hasCJK } = require("./detect-cjk");
 const { classifyPolicy } = require("./lang-config");
 const { canonicalizeHeading } = require("./plan-schema");
 const ENGLISH_RUN_RE = /(?:\b[A-Za-z]{2,}\b[^\S\n]+){3,}\b[A-Za-z]{2,}\b/;
-// keep in sync with skills/clarify-intent/SKILL.md Path C
+// keep in sync with skills/clarify-intent/reference/intent-md-schema.md
 const SENTINEL_PATH_C_NONE = "(none — pending issue creation or NON_GITHUB)";
 
 function stripCodeFences(text) {

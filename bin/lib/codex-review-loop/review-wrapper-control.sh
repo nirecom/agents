@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # bin/lib/codex-review-loop/review-wrapper-control.sh — sourced by the five stage
 # wrappers skills/*/scripts/run-codex-review-loop.sh (#2434). Resolves <sid>.control
-# once (a legacy PLANS_DIR terminal is migrated first) and owns the terminal guard,
+# once and owns the terminal guard,
 # the review_tests continuing / unreviewed markers and the wsid pointer (#2842).
 # Caller globals: SESSION_ID. Sets CONTROL_DIR TERMINAL_FILE.
 # Loaded from the wrapper's own tree, so a stub checkout without bin/lib still works.

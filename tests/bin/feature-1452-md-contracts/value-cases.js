@@ -71,9 +71,16 @@ function valueChecks(F) {
     { "bin/detect-scope-change.sh": "grep -q '^## Gone' \"$f\"\n" }, 'greps "## Gone", not an outline section of plan-schema.js');
   contract(F, "a planner keeps the Upstream objections heading", "plan-headings", plan,
     { "agents/detail-planner.md": "## Steps\n" }, "agents/detail-planner.md: lacks the ## Upstream objections heading");
-  contract(F, "a set phase is one of ALERT_ELIGIBLE_PHASE_VALUES", "alert-eligible-phase",
-    { "hooks/lib/supervisor-state-schema.js": 'exports.ALERT_ELIGIBLE_PHASE_VALUES = [null, "close"];\n', "skills/session-close/SKILL.md": "x --set-alert-eligible-phase close\n" },
-    { "skills/session-close/SKILL.md": "x --set-alert-eligible-phase closing\n" }, "--set-alert-eligible-phase closing is not in ALERT_ELIGIBLE_PHASE_VALUES");
+  const closeDriver = "skills/session-close/scripts/session-close-driver.js";
+  const phase = {
+    "hooks/lib/supervisor-state-schema.js": 'exports.ALERT_ELIGIBLE_PHASE_VALUES = [null, "close"];\n',
+    [closeDriver]: 'tool(ALERT, { "--set-alert-eligible-phase": "close" })\n',
+    "skills/worktree-end/scripts/worktree-end-driver.js": 'tool(ALERT, "--set-alert-eligible-phase", "close")\n',
+  };
+  contract(F, "a set phase is one of ALERT_ELIGIBLE_PHASE_VALUES", "alert-eligible-phase", phase,
+    { [closeDriver]: 'tool(ALERT, { "--set-alert-eligible-phase": "closing" })\n' }, "--set-alert-eligible-phase closing is not in ALERT_ELIGIBLE_PHASE_VALUES");
+  contract(F, "a closing driver sets the phase", "alert-eligible-phase", phase,
+    { [closeDriver]: "none\n" }, "sets no --set-alert-eligible-phase");
 }
 
 module.exports = { verdictChecks, valueChecks };

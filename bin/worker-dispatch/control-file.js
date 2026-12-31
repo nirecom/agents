@@ -3,9 +3,7 @@
 // The value is DERIVED from the validated session id as <workflowDir>/<sid>.control/<name>
 // (docs/architecture/claude-code/state-dirs.md); a caller never chooses it.
 
-const path = require("path");
-
-const { realAbs, samePath, sameString } = require("./anchor");
+const { realAbs, samePath } = require("./anchor");
 const controlDir = require("../../hooks/workflow-state/state-io/control-dir");
 
 const RE_SESSION_ID = /^[A-Za-z0-9_-]+$/;
@@ -34,19 +32,6 @@ function controlSidFor(anchors, payload) {
   return isSid(fromPath) ? fromPath : null;
 }
 
-// --- BEGIN temporary: plans-dir control files -> workflow control dir migration added 2026-09-28 ---
-// deletion-condition: remove after 2026-12-28 (release + 3 months) together with hooks/lib/temporary-migrations/control-dir-split/, bin/migrate-control-dir and the legacy-argument shims; keep guard (c) until then
-// A pre-migration payload may still name the file: accepted only as the derived path or the
-// legacy basename <sid>-<name> (which binds session and root), and never used for resolution.
-function legacyValueOk(value, sid, name, derived) {
-  if (typeof value !== "string" || value === "") return false;
-  if (derived && samePath(value, derived)) return true;
-  return sameString(path.posix.basename(value.replace(/\\/g, "/")), `${sid}-${name}`);
-}
-// --- END temporary: plans-dir control files -> workflow control dir migration ---
-
-// Deriving goes through controlPath, which runs the one-time legacy migration, so a
-// state file published before the pull is found at the derived path.
 function checkDerivedControlFile(value, field, anchors, payload) {
   const sid = controlSidFor(anchors, payload);
   const named = controlNameFor(field, payload);
@@ -62,10 +47,10 @@ function checkDerivedControlFile(value, field, anchors, payload) {
     return { error: `cannot be derived: ${e && e.message ? e.message : "control dir unusable"}` };
   }
   if (absent) return { value: derived };
-  if (!legacyValueOk(value, sid, named.name, derived)) {
+  if (typeof value !== "string" || !samePath(value, derived)) {
     return { error: `must be omitted (derived as <session control dir>/${named.name})` };
   }
   return { value: derived };
 }
 
-module.exports = { checkDerivedControlFile, controlNameFor, controlSidFor, legacyValueOk };
+module.exports = { checkDerivedControlFile, controlSidFor };

@@ -1,13 +1,14 @@
 "use strict";
-// Tests: bin/worktree-ignore-ensure, skills/worktree-start/SKILL.md
-// Tags: feature-3166, worktree-start, ws-6, exclude, gitlink, step-order, contract, scope:issue-specific, TL2, pwsh-not-required
+// Tests: bin/worktree-ignore-ensure
+// Tags: feature-3166, worktree-start, exclude, gitlink, scope:issue-specific, TL2, pwsh-not-required
 // TL3 gap (what this test does NOT catch):
-// - a live /worktree-start run by the model: this is a text contract on WS-6 plus a fixture run of the CLI.
+// - a live /worktree-start run by the model: this is a fixture run of the CLI.
 // Closest-to-action mitigation: this gap is checked at WORKFLOW_USER_VERIFIED preflight
 // via bin/check-verification-gate.sh category: skill-orchestration.
 //
-// #3166: WS-6 registers the in-repo base in the target repo's exclude before `git worktree add`,
+// #3166: /worktree-start registers the in-repo base in the target repo's exclude before `git worktree add`,
 // so a plain `git add -A` in that repo never stages the new worktree as a gitlink.
+// The order of the two commands is checked by tests/skills/feature-3331-worktree-start-driver.js.
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -41,39 +42,12 @@ after(() => {
 });
 
 const CLI = F.rel("bin/worktree-ignore-ensure");
-const SKILL = fs.readFileSync(F.rel("skills/worktree-start/SKILL.md"), "utf8");
-const ENSURE_RE = /node "\$AGENTS_MAIN_ROOT\/bin\/worktree-ignore-ensure"((?: [^`\n]+)?)`/;
-
-// The WS-6 range: from the `WS-6.` line up to the next `WS-<n>.` step line.
-function ws6() {
-  const lines = SKILL.split(/\r?\n/);
-  const start = lines.findIndex((l) => /^WS-6\./.test(l));
-  assert.ok(start !== -1, "SKILL.md has a WS-6 step");
-  const rest = lines.slice(start + 1).findIndex((l) => /^WS-\d+[a-z]?\./.test(l));
-  return lines.slice(start, rest === -1 ? undefined : start + 1 + rest).join("\n");
-}
-
-caseBegin("ws6-registers-target-repo-before-worktree-add", "skills/worktree-start/SKILL.md");
-test("ws6-registers-target-repo-before-worktree-add", () => {
-  const body = ws6();
-  const m = ENSURE_RE.exec(body);
-  assert.ok(m, `WS-6 calls bin/worktree-ignore-ensure: ${body}`);
-  assert.equal(m[1].trim(), "--repo <repo>", `the call names the repo: ${m[0]}`);
-  const add = body.indexOf("git worktree add");
-  assert.ok(add !== -1, "WS-6 holds the git worktree add");
-  assert.ok(m.index < add, "registration comes before git worktree add");
-  assert.match(SKILL, /`<repo>\/\.claude\/worktrees`/, "<repo> is the repo whose in-repo base receives the worktree");
-});
-caseEnd();
 
 caseBegin("ws6-cli-options-register-so-add-all-stages-no-gitlink", "bin/worktree-ignore-ensure");
 test("ws6-cli-options-register-so-add-all-stages-no-gitlink", () => {
   assert.ok(fs.existsSync(CLI), "bin/worktree-ignore-ensure exists");
-  const m = ENSURE_RE.exec(ws6());
-  assert.ok(m, "fixture: WS-6 call found");
   const main = F.makeRepo(path.join(SB, "repo"));
-  const args = m[1].trim().split(/\s+/).map((a) => (a === "<repo>" ? main : a));
-  const r = F.runNode([CLI, ...args], { cwd: SB });
+  const r = F.runNode([CLI, "--repo", main], { cwd: SB });
   assert.equal(r.rc, 0, `rc=${r.rc} err=${r.err}`);
   const excl = path.join(main, ".git", "info", "exclude");
   assert.ok(fs.readFileSync(excl, "utf8").split(/\r?\n/).includes(".claude/worktrees/"), `registered: ${r.out}${r.err}`);

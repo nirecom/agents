@@ -26,7 +26,7 @@ test_T12_sc7_absent_path_none() {
         return
     fi
     local out code
-    out="$(run_with_timeout 120 node "$SC7_JS" "$(ctl_path "$SID" supervisor-state.json)" "$SID" 2>/dev/null)"
+    out="$(run_with_timeout 120 node "$SC7_JS" --session "$SID" 2>/dev/null)"
     code=$?
     if sc7_none "$code" "$out"; then
         pass "T12_sc7_absent_path_none: absent state path -> exit 0, RESULT=NONE"
@@ -68,22 +68,24 @@ test_T15_T18_sc7_variants() {
     local sf out code
     sf="$(ctl_path f1463-t15 supervisor-state.json)"; mkdir -p "${WF_DIR}/f1463-t15.control" "${WF_DIR}/f1463-t18.control"
     printf '{"alert":{"findings":[{"categories":["workflow"],"severity":"warning","detail":"d-t15"}],"findings_surfaced_at":null},"layer1":{"findings":[]},"audit":{"findings":[]}}\n' > "$sf"
-    out="$(run_with_timeout 120 node "$SC7_JS" "$sf" f1463-t15 2>/dev/null)"; code=$?
+    out="$(run_with_timeout 120 node "$SC7_JS" --session f1463-t15 2>/dev/null)"; code=$?
     if sc7_shows "$code" "$out" d-t15; then pass "T15_T18_sc7_variants: T15 unsurfaced finding is in the body"; else fail "T15_T18_sc7_variants: T15 expected RESULT=BODY with the finding, got exit $code, out='$out'"; fi
     sf="$(ctl_path f1463-t18 supervisor-state.json)"  # its own session: the body T15 registered would answer again
     printf '{"alert":{"findings":[{"categories":["workflow"],"severity":"warning","detail":"t"}],"findings_surfaced_at":"2026-01-01T00:00:00Z"},"layer1":{"findings":[]},"audit":{"findings":[]}}\n' > "$sf"
-    out="$(run_with_timeout 120 node "$SC7_JS" "$sf" f1463-t18 2>/dev/null)"; code=$?
+    out="$(run_with_timeout 120 node "$SC7_JS" --session f1463-t18 2>/dev/null)"; code=$?
     if sc7_none "$code" "$out"; then pass "T15_T18_sc7_variants: T18 already-surfaced -> RESULT=NONE"; else fail "T15_T18_sc7_variants: T18 already-surfaced expected RESULT=NONE, got exit $code, out='$out'"; fi
 }
 
 # ============ T22-T27: #2434 sc7 derives supervisor-state from --session ============
 
 SC7_UNSURFACED='{"alert":{"findings":[{"categories":["workflow"],"severity":"warning","detail":"d2434"}],"findings_surfaced_at":null},"layer1":{"findings":[]},"audit":{"findings":[]}}'
-SC7_RC=0; SC7_OUT=""
-sc7_run() {  # argv... -> SC7_RC / SC7_OUT
+SC7_RC=0; SC7_OUT=""; SC7_ERR=""
+sc7_run() {  # argv... -> SC7_RC / SC7_OUT / SC7_ERR
     SC7_RC=0
-    SC7_OUT="$(run_with_timeout 120 node "$SC7_JS" "$@" 2>/dev/null)" || SC7_RC=$?
+    SC7_OUT="$(run_with_timeout 120 node "$SC7_JS" "$@" 2>"${TMPDIR_BASE}/sc7.err")" || SC7_RC=$?
+    SC7_ERR="$(cat "${TMPDIR_BASE}/sc7.err")"
 }
+sc7_usage_refused() { [ "$SC7_RC" = "1" ] && [ -z "$SC7_OUT" ] && [[ "$SC7_ERR" == "Usage: "*"--session"* ]]; }
 seed_sc7_state() {  # <sid>: unsurfaced findings at the derived control path
     mkdir -p "${WF_DIR}/$1.control"
     printf '%s\n' "$SC7_UNSURFACED" > "$(ctl_path "$1" supervisor-state.json)"
@@ -100,23 +102,24 @@ test_T22_T23_sc7_session_form() {
     else fail "T23: expected exit 0 + RESULT=NONE, got exit $SC7_RC, out='$SC7_OUT'"; fi
 }
 
-test_T24_sc7_session_migrates_plans_state() {
+test_T24_sc7_session_ignores_plans_state() {
     if [ ! -f "$SC7_JS" ]; then skip "T24 (bin/session-close-render-sc7.js missing)"; return; fi
-    printf '%s\n' "$SC7_UNSURFACED" > "${PLANS_DIR}/f1463-s24-supervisor-state.json"
+    local stray="${PLANS_DIR}/f1463-s24-supervisor-state.json"
+    printf '%s\n' "$SC7_UNSURFACED" > "$stray"
     sc7_run --session f1463-s24
-    if sc7_shows "$SC7_RC" "$SC7_OUT" d2434 && [ -f "$(ctl_path f1463-s24 supervisor-state.json)" ]; then
-        pass "T24: legacy PLANS supervisor-state migrated and rendered"
+    if sc7_none "$SC7_RC" "$SC7_OUT" && [ -f "$stray" ] && [ ! -e "$(ctl_path f1463-s24 supervisor-state.json)" ]; then
+        pass "T24: a supervisor-state in PLANS_DIR is neither read nor moved"
     else
-        fail "T24: expected RESULT=BODY with the finding + derived file, got exit $SC7_RC, out='$SC7_OUT'"
+        fail "T24: expected exit 0 + RESULT=NONE + stray untouched, got exit $SC7_RC, out='$SC7_OUT'"
     fi
 }
 
-test_T25_sc7_legacy_derived_positional() {
+test_T25_sc7_derived_positional_refused() {
     if [ ! -f "$SC7_JS" ]; then skip "T25 (bin/session-close-render-sc7.js missing)"; return; fi
     seed_sc7_state f1463-s25
     sc7_run "$(ctl_path f1463-s25 supervisor-state.json)" f1463-s25
-    if sc7_shows "$SC7_RC" "$SC7_OUT" d2434; then pass "T25: legacy derived positional accepted"
-    else fail "T25: expected RESULT=BODY with the finding, got exit $SC7_RC"; fi
+    if sc7_usage_refused; then pass "T25: a path argument is refused even when it names the derived file"
+    else fail "T25: expected exit 1 + empty stdout + usage on stderr, got exit $SC7_RC, out='$SC7_OUT', err='$SC7_ERR'"; fi
 }
 
 test_T26_sc7_rejected_positionals() {
@@ -127,8 +130,8 @@ test_T26_sc7_rejected_positionals() {
     while IFS='|' read -r label p; do
         [ -n "$label" ] || continue
         sc7_run "$p" f1463-s26
-        if [ "$SC7_RC" != "0" ] && [ -z "$SC7_OUT" ]; then pass "T26: rejected legacy state path ($label)"
-        else fail "T26: rejected legacy state path ($label) -- got exit $SC7_RC, out='$SC7_OUT'"; fi
+        if sc7_usage_refused; then pass "T26: rejected legacy state path ($label)"
+        else fail "T26: rejected legacy state path ($label) -- got exit $SC7_RC, out='$SC7_OUT', err='$SC7_ERR'"; fi
     done <<EOF
 other-sid-control|$(ctl_path f1463-s26-other supervisor-state.json)
 arbitrary-path|$(node_path "${TMPDIR_BASE}/sc7-arbitrary.json")
@@ -149,13 +152,6 @@ space|a b
 empty|
 missing|@MISSING@
 EOF
-    local line
-    line="$(grep -F 'session-close-render-sc7.js' "$SKILL_MD" | head -1)"
-    if printf '%s' "$line" | grep -qF -- '--session' && ! printf '%s' "$line" | grep -qF '<CONTROL_DIR>/'; then
-        pass "T27: SKILL sc7 call passes --session and no control path"
-    else
-        fail "T27: SKILL sc7 call still passes a control path: $line"
-    fi
 }
 
 # ============ Run all ============
@@ -167,8 +163,8 @@ test_T14_detect_wf_meta_no
 test_T17_detect_no_state
 test_T15_T18_sc7_variants
 test_T22_T23_sc7_session_form
-test_T24_sc7_session_migrates_plans_state
-test_T25_sc7_legacy_derived_positional
+test_T24_sc7_session_ignores_plans_state
+test_T25_sc7_derived_positional_refused
 test_T26_sc7_rejected_positionals
 test_T27_sc7_invalid_sid
 

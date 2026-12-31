@@ -69,7 +69,8 @@ guard refuse every model write there without touching the artifact workflow.
 | `<fmt>-finalize-diagnostic.txt` | `concern-ledger finalize` (on failure) | Human |
 | `worker-<name>[-<seq>].draft.json` | Model (WD-2) | `bin/worker-dispatch-payload` only; deleted on publish |
 | `notes-backup/` | `capture-env.sh` | worktree-end |
-| `issue-create-dispatch.txt`, `issue-create-survey.json`, `refactor-prompts-scan.json`, `sweep-plans-approved-sessions.txt` | Model, subagents, scratchpad scripts | Owning skill |
+| `issue-create-dispatch.txt`, `issue-create-survey.json`, `refactor-prompts-scan.json` | Model, subagents, scratchpad scripts | Owning skill |
+| `sweep-plans-approved-sessions.txt` | `skills/sweep-plans/scripts/sweep-plans-driver.js`, after the user's approval | `bin/sweep-plans.sh` pass 2 |
 | `sweep-issues-{batch,result}-<k>.json` (one pair per subagent, deleted once ingested) | `bin/sweep-issues/pipeline.js begin` (batch), `sweep-issues-auditor` (result) | The auditor reads the batch, `pipeline.js ingest` the result |
 | `issue-create-confirm.log` | `skills/issue-create/scripts/record-confirm-decision.sh` (Phase 3 confirm decision, auto or asked) | Human (traces a filing CC decided without asking) |
 | `followup-consult.json`, `followup-consult-message.md`, `followup-consult-self.txt` | `worktree-notes-triage.js consult prepare` (record, PM message, empty self file); the model fills the self file; `consult resolve` marks the record consumed | `consult resolve`, `consult dialog`, `/issue-create` `run-placement.sh` (a placement is used only when the resolved record holds it) |
@@ -99,7 +100,7 @@ guard refuse every model write there without touching the artifact workflow.
 | `supervisor-state.json` | `hooks/lib/supervisor-state-writer/` | Supervisor agents, `bin/supervisor-*`, sweep-supervisor-state |
 | `wi-checkpoint.json`, `wt-cleanup-active`, `workflow-init-aborted-*.md` | checkpoint.js, worktree-cleanup-marker.js, path-a-label-and-board.sh | The same modules, workflow-init |
 | `risk-signal.json`, `progress-pressure.json` | control-sidecar.js (`recordRiskSignal`; the progress request, `recordCompaction`, `bin/progress-file`) | progress-pressure.js, risk-signal.js, progress-nudge.js ([progress-file.md](progress-file.md#state-file)) |
-| `handoff.md`, `handoff-{risk,pressure,flush-mark}.json` (kind `legacy-handoff`) | Nobody since #2652; the state handoff records live in the state file ([state-handoff-record.md](state-handoff-record.md)) | The state handoff reader reads a leftover `handoff.md` during the migration; the JSON files are read by nobody |
+| `handoff.md`, `handoff-{risk,pressure,flush-mark}.json` (kind `legacy-handoff`) | Nobody since #2652; the state handoff records live in the state file ([state-handoff-record.md](state-handoff-record.md)) | The state handoff reader reads a leftover `handoff.md`; the JSON files are read by nobody |
 | `companion-precheck.json` | `precheck-companions/worker.sh` (removes the previous one first, then temp file + rename) | clarify-intent, which matches its `run_id` ([companion-extraction.md](companion-extraction.md)) |
 | `pm-destination.json` (in `<first_session_id>.control/`, shared by the chain) | `bin/lib/pm-destination.js`, when the user picks one of several PMs | `bin/pm-destination`, the plan-stage audit route ([cross-session-messaging.md](../cross-session-messaging.md) §7) |
 | `intent-scan-block.txt`, `guard-attempt.tmp` | clarify-commit-scope.sh, clarify-guard-loop.sh | clarify-intent |
@@ -109,6 +110,8 @@ guard refuse every model write there without touching the artifact workflow.
 | `issue-title.json` (in `<first_session_id>.control/`, shared by the chain) | `hooks/user-prompt-submit-issue-title.js` (temp file + rename) | The same hook only (last emitted title, title and failure caches) |
 | `plan-confirmed-<step>-<sha256>.md` (in `<first_session_id>.control/`, shared by the chain) | `hooks/workflow-state/plan-impact/confirm-capture.js`, when a plan version is confirmed (temp file + rename) | `bin/workflow/lib/plan-impact/plan-diff.js` ([plan-impact-judgment.md](plan-impact-judgment.md)) |
 | `plan-impact-input-<key>.md`, `plan-impact-changes.md` | `bin/workflow/plan-impact input`; `next-step` while a plan change is being fixed | The `plan-impact-judge` agent; the main conversation |
+| `driver-<driver>.state.json` (the skill driver's position and data), `driver-<driver>.attempts.json` (`{<item>: <count>}`, a separate file so that counting never rewrites the state) | `bin/workflow/lib/driver-state.js`, called by that driver (temp file + rename) | The same driver only |
+| `scan-offensive-manifest.jsonl`, `scan-offensive-items-<k>.json` (the scanned texts, kept out of the synced plans dir; the next scan replaces them) | `scan-repo.sh` (manifest) and `scan-offensive-driver.js` (items) under `skills/scan-offensive/scripts/` | The model (items), `scan-repo.sh --apply` (manifest) |
 
 Named exceptions:
 
@@ -117,9 +120,7 @@ Named exceptions:
 - The sid-less `codex-context-built/` holds one empty file per live `build-codex-context` output, named by the sha256 of its bytes; `review-plan-codex` splits a `<fmt>-codex-context.md` by its section markers only when that record exists, so a same-named file from anywhere else stays untrusted text (#2814). Owner: `bin/lib/codex-context-marker.sh`.
 - The sid-less `sweep-issues/<owner>__<repo>/` holds the candidates and the last verification dates of `/sweep-issues` (`state.json`, `candidates/<N>.json`, `surveys/<id>.moves.tsv`, `store.lock`), so a candidate outlives the session that found it. Only `bin/sweep-issues/pipeline.js` writes it, and no sweep removes it.
 - The sid-less file `codex-usage-limit` holds the recorded Codex recovery time, shared by every session ([codex-launch.md](codex-launch.md#the-usage-limit-record)).
-- Never moved: `*.lock`, `*.tmp`, `*.migrating.*.tmp`, `.sg-*`, `.prev-*`. `guard-attempt.tmp` is a short-lived marker that expires in place (`MIGRATABLE_KINDS` excludes it).
-- Never migrated from the plans dir: `worker-outcome` and `worker-ingested`, so a
-  forged outcome placed there cannot be carried into the control dir (#2544).
+- `guard-attempt.tmp` is a short-lived marker that expires in place.
 
 ## Resolving the state root
 
@@ -139,7 +140,7 @@ prompts use `bin/workflow-state-dir --session <sid> | --global | --roots`.
   `.env`, never from the parent process environment.
 
 While the legacy root still exists, an unpinned session routes per the
-migration below.
+state-root migration below.
 
 ## Worker logs
 
@@ -168,10 +169,14 @@ Every reader and writer goes through one entry point:
   directory; `forWrite` creates `<sid>.control/` but not the file. A symlinked
   or non-directory `<sid>.control` is refused.
 - Shell and prompts: `bin/workflow-control-dir --session <sid> [--file <name>] [--for-write]`.
-  Exit 2 is a bad sid or name, 3 a legacy file that could not be migrated
-  (`ControlMigrationError`), 1 any other refusal. Review-loop wrappers turn any
+  Exit 2 is a bad sid or name, 1 any other refusal. Review-loop wrappers turn any
   nonzero exit into the public exit 4 (`skills/_shared/codex-review-loop/exit-codes.md`).
 - The session-facts block exposes the directory as `CONTROL_DIR`.
+- A control file left under PLANS_DIR by an old version is neither read nor
+  moved, and never makes a resolve fail.
+- Never run an in-development worktree's bins or hooks against the live
+  `WORKFLOW_STATE_DIR` / `WORKFLOW_PLANS_DIR`: isolate both (and `HOME`) to temp
+  dirs. Agents invoked from a worktree use `$AGENTS_MAIN_ROOT/bin`.
 
 Readers that bypass the entry point are caught by the import allowlist test and
 by the RC-4 lint below.
@@ -209,52 +214,6 @@ Accepted residual: the guard blocks writes under `WORKFLOW_STATE_DIR`, but delet
 Division of labor: enforce-worktree decides *which worktree* a write may land
 in; this guard decides *which state directory* a file may land in. Neither
 relaxes the other.
-
-## Migration (temporary)
-
-Existing sessions keep control files under PLANS_DIR until they migrate. The
-code lives in `hooks/lib/temporary-migrations/control-dir-split/` with the
-manual face `bin/migrate-control-dir --session <sid> | --all`.
-
-- **Gate**: only names that parse as a `MIGRATABLE_KINDS` control kind for the
-  owning sid move; unregistered, ambiguous, artifact, lock and tmp files stay.
-- **Triggers**: SessionStart runs `migrateAll` with a 2 s budget; a directory
-  scan cursor (`<wf>/.control-migration-cursor.json`) skips unchanged
-  directories. `controlPath` migrates the requested file of its own session
-  on demand. Other sessions wait out a 10-minute quiet period so a running
-  flow is never moved under its feet.
-- **Atomic per session**: every file is staged as `<name>.migrating.*.tmp`,
-  then published exclusively (hard link, or `wx` open where links are not
-  supported). Any fault unwinds the whole batch: no destination file remains
-  and the sources stay byte-identical. Path strings inside JSON files are
-  rewritten to the control directory.
-- **Conflict**: an existing destination with different bytes wins; the legacy
-  file stays and one line goes to `<wf>/control-migration.log`.
-- **Fail closed**: a file that cannot be migrated raises
-  `ControlMigrationError` on read (evidence resolvers answer "no evidence") and
-  exit 3 / exit 4 on the CLI and wrappers. It never falls back to the legacy
-  path. A reader that degrades this way prints one stderr line per file per
-  process, so "no evidence" is never silent.
-- **Legacy-argument shims**: `--out`, `--signals-file`, `--output-file`,
-  `concern-ledger --plans-dir` and payload path fields are still accepted when
-  the value equals the expected legacy basename; the real I/O always uses the
-  derived path.
-- **Isolation**: never run an in-development worktree's bins or hooks against
-  the live `WORKFLOW_STATE_DIR` / `WORKFLOW_PLANS_DIR` — isolate both (and
-  `HOME`) to temp dirs; agents invoked from a worktree use
-  `$AGENTS_MAIN_ROOT/bin`. A worktree's migration would otherwise move live
-  sessions while main's hooks still write the legacy paths.
-
-Dependency: guard (c) must not be weakened while the migration code remains,
-because it is what stops a stale prompt from recreating a legacy control file
-the migration would then move.
-
-Deletion: every piece is wrapped in
-`BEGIN/END temporary: plans-dir control files -> workflow control dir migration`
-blocks with the deletion condition "remove after 2026-12-28". The daily
-sweep (`sweep.yml` job `stale-migration-issue`) opens a "Stale temporary migration blocks (>90 days)" issue when a block
-outlives it (`bin/open-stale-migration-issue.sh`); that job fails loudly
-rather than `|| true`.
 
 ## State-root migration (temporary)
 
@@ -334,9 +293,8 @@ renaming it needs a migration. Rule:
 ## Cleanup
 
 - `zombie-cleanup` removes `<wf>/<sid>.control/` when `<sid>.json` is gone and
-  the newest file inside is older than 30 days (migration preserves mtimes, so
-  this never shortens the PLANS_DIR retention), and any `*.tmp` inside it
-  (including `*.migrating.*.tmp`) after 24 hours. A worker log written after
+  the newest file inside is older than 30 days, and any `*.tmp` inside it
+  after 24 hours. A worker log written after
   the session ended counts as the newest file, so it restarts the 30 days.
 - `zombie-cleanup` judges `<wf>/<sid>.json` state files by 30 days since their
   last activity (`STATE_RETENTION_DAYS`, equal to the control-dir retention,

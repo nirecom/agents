@@ -5,7 +5,8 @@
 // #3056 condition 10 (MUST): names.js PM_STATE_SKILLS is the one list of state-changing PM skills; each has
 // disable-model-invocation: true in its SKILL.md and is denied by the PreToolUse Skill guard (a leading "/"
 // stripped, WORKFLOW_OFF no bypass, broken input denied, the deny text asking the user to type the command);
-// every skills/pm-* directory is in the list; other skills pass; settings.json registers the guard.
+// other skills pass; settings.json registers the guard. Every skills/pm-* directory is in that list or in
+// USER_ONLY_SPAWN_SKILLS (#3380: typed by the user only, but no change of PM state), never in both.
 // TL3 gap: whether Claude Code honors disable-model-invocation and still runs a typed /pm-* (plan step 12,
 // the VSCode extension) is a manual check before merge.
 
@@ -29,7 +30,10 @@ const ROOT = path.resolve(__dirname, "..", "..");
 const GUARD = path.join(ROOT, "hooks", "deny-llm-pm-command.js");
 const EXPECTED = ["pm-init", "pm-add", "pm-remove", "pm-rename", "pm-promote", "pm-demote"];
 const SID = "30560000-0000-4000-8000-00000000a001";
-const stateSkills = () => require(path.join(ROOT, "hooks", "pm-session", "names.js")).PM_STATE_SKILLS;
+const names = () => require(path.join(ROOT, "hooks", "pm-session", "names.js"));
+const stateSkills = () => names().PM_STATE_SKILLS;
+// Its content is checked in feature-3380-pm-spawn-hook.js; with no such export, a skills/pm-spawn fails G2 as unlisted.
+const spawnSkills = () => names().USER_ONLY_SPAWN_SKILLS || [];
 
 // guard(stdin) -> {code, out, json}: the hook run as a child with the pinned state dir and no session id.
 function guard(stdin) {
@@ -69,11 +73,12 @@ test("G1 PM_STATE_SKILLS is exactly the six state-changing PM skills", () => {
 caseEnd();
 
 caseBegin("pm-level-guard-state-skills-cover-pm-dirs", "hooks/pm-session/names.js");
-test("G2 every skills/pm-* directory is in PM_STATE_SKILLS, and each listed skill has disable-model-invocation: true", () => {
-  const list = stateSkills();
+test("G2 every skills/pm-* directory is in exactly one of the two lists, and each listed skill has disable-model-invocation: true", () => {
+  const listed = [...stateSkills(), ...spawnSkills()];
   const dirs = fs.readdirSync(path.join(ROOT, "skills")).filter((d) => d.startsWith("pm-") && fs.existsSync(path.join(ROOT, "skills", d, "SKILL.md")));
-  for (const d of dirs) assert.ok(list.includes(d), `skills/${d} is not in PM_STATE_SKILLS`);
-  for (const name of list) {
+  for (const d of dirs) assert.ok(listed.includes(d), `skills/${d} is in neither PM_STATE_SKILLS nor USER_ONLY_SPAWN_SKILLS`);
+  assert.strictEqual(new Set(listed).size, listed.length, `a skill is listed twice: ${listed}`);
+  for (const name of listed) {
     const f = path.join(ROOT, "skills", name, "SKILL.md");
     assert.ok(fs.existsSync(f), `skills/${name}/SKILL.md missing`);
     assert.ok(frontmatter(f).some((l) => /^disable-model-invocation:\s*true\s*$/.test(l)), `${name}: no disable-model-invocation: true`);

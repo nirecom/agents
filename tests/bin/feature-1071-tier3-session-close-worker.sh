@@ -1,6 +1,6 @@
 #!/bin/bash
 # tests/bin/feature-1071-tier3-session-close-worker.sh
-# Tests: bin/worker-dispatch/workers/session-close-gate.js, hooks/lib/worker-dispatch-registry.js, bin/worker-dispatch/emit.js, skills/session-close/SKILL.md
+# Tests: bin/worker-dispatch/workers/session-close-gate.js, hooks/lib/worker-dispatch-registry.js, bin/worker-dispatch/emit.js
 # Tags: static, worker, worker-dispatch, session-close, gate-action, TL2, scope:issue-specific
 # Session-close gate contract (#1071; #1643 moved it to bin/worker-dispatch/workers/session-close-gate.js,
 # dispatched by session-close SC-4+SC-5 via skills/_shared/worker-dispatch.md). gate_action cases
@@ -15,8 +15,6 @@ nodepath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else e
 WORKER_JS="${SCRIPT_CHECKOUT_ROOT}/bin/worker-dispatch/workers/session-close-gate.js"
 REGISTRY_JS="${SCRIPT_CHECKOUT_ROOT}/hooks/lib/worker-dispatch-registry.js"
 EMIT_JS="${SCRIPT_CHECKOUT_ROOT}/bin/worker-dispatch/emit.js"
-SC_MD="${SCRIPT_CHECKOUT_ROOT}/skills/session-close/SKILL.md"
-SHARED_MD="skills/_shared/worker-dispatch.md"
 
 DISPLAY_FIXTURE_JS="$(nodepath "$SCRIPT_CHECKOUT_ROOT")/tests/lib/verbatim-display-fixture.js"
 
@@ -26,16 +24,6 @@ TMPD="$(make_tmp)"
 readonly TMPD
 trap 'rm -rf "$TMPD"' EXIT
 harness_isolate "$(nodepath "$TMPD")"
-
-# Extract the SC-4+SC-5 gate block: everything between its heading and the next
-# `## ` heading. Gate-scoped greps must never see unrelated sections (see T13).
-extract_gate_block() {
-    awk '/^## SC-4\+SC-5/ { inb = 1; print; next }
-         inb && /^## / { exit }
-         inb { print }' "$1"
-}
-
-GATE_BLOCK="$TMPD/gate-block.md"
 
 # ── Test 1: worker module exists ──────────────────────────────────────────────
 test_worker_exists() {
@@ -128,20 +116,7 @@ test_gate_action_yield() {
     fi
 }
 
-# ── Test 5: yield semantics — caller STOPs, SC-6 does not run ────────────────
-# A plain script cannot stop its caller, so the yield contract now lives entirely
-# in the SC-4+SC-5 gate block. Scoped so an unrelated section cannot satisfy it.
-test_yield_stops_sc6() {
-    if [ ! -s "$GATE_BLOCK" ]; then
-        fail "5: SC-4+SC-5 gate block not found in $SC_MD"
-        return
-    fi
-    if grep -qE 'yield.*(STOP|stop|halt)' "$GATE_BLOCK" && grep -qE 'SC-6 does not run' "$GATE_BLOCK"; then
-        pass "5: gate block documents yield = STOP / SC-6 does not run"
-    else
-        fail "5: gate block missing yield→STOP semantics" "$(cat "$GATE_BLOCK")"
-    fi
-}
+# What the caller does on yield, proceed and failed: tests/skills/feature-3331-drivers-release-session-close.js.
 
 # ── Test 6: no workflow sentinels emitted by the worker ──────────────────────
 # The worker cannot mark a workflow step complete, and emit.js neutralizes sentinel-like
@@ -223,137 +198,14 @@ test_close_cli_records_gate() {
     fi
 }
 
-# ── Test 10: gate block: yield → STOP after sentinel ─────────────────────────
-test_sc_skill_yield_stop() {
-    if [ ! -s "$GATE_BLOCK" ]; then
-        fail "10: SC-4+SC-5 gate block not found in $SC_MD"
-        return
-    fi
-    if grep -qE 'yield.*(stop|STOP|halt|do not.*SC-6|SC-6.*not)' "$GATE_BLOCK" || \
-       grep -qE '(stop|STOP|halt).*yield' "$GATE_BLOCK"; then
-        pass "10: gate block documents yield → STOP (SC-6 skipped)"
-    else
-        fail "10: gate block missing yield→STOP semantics"
-    fi
-}
-
-# ── Test 11: gate block: proceed → SC-6 runs ─────────────────────────────────
-test_sc_skill_proceed_continues() {
-    if [ ! -s "$GATE_BLOCK" ]; then
-        fail "11: SC-4+SC-5 gate block not found in $SC_MD"
-        return
-    fi
-    if grep -qE 'proceed.*(SC-6|continue)|(SC-6|continue).*proceed' "$GATE_BLOCK"; then
-        pass "11: gate block documents proceed → SC-6 continues"
-    else
-        fail "11: gate block missing proceed→SC-6 semantics"
-    fi
-}
-
-# ── Test 12: gate block: worker failed → STOP (fail-closed) ──────────────────
-test_sc_skill_failed_stop() {
-    if [ ! -s "$GATE_BLOCK" ]; then
-        fail "12: SC-4+SC-5 gate block not found in $SC_MD"
-        return
-    fi
-    if grep -qE 'failed.*(stop|STOP|halt|abort)|(stop|STOP|halt|abort).*failed' "$GATE_BLOCK"; then
-        pass "12: gate block documents worker failed → STOP (fail-closed)"
-    else
-        fail "12: gate block missing fail-closed (worker failed → STOP)"
-    fi
-}
-
-# ── Test 13: the GATE BLOCK has no fail-open path ────────────────────────────
-# Was a whole-file grep and therefore a false positive: an unrelated
-# "Fail-open." in a step after SC-6 matched and the case could never pass.
-# Scoped to the gate block, which is the only place the wording would be a defect.
-test_sc_skill_no_fail_open() {
-    if [ ! -s "$GATE_BLOCK" ]; then
-        fail "13: SC-4+SC-5 gate block not found in $SC_MD"
-        return
-    fi
-    if grep -qiE 'fail.open|fail open' "$GATE_BLOCK"; then
-        fail "13: SC-4+SC-5 gate block has 'fail-open' text (the gate must be fail-closed)"
-    else
-        pass "13: SC-4+SC-5 gate block has no 'fail-open' text (correctly fail-closed)"
-    fi
-}
-
-# ── Test 13b: mutation probe for the T13 extractor ───────────────────────────
-# Proves the scoping is not a blanket pass: on a synthetic SKILL the extractor
-# must SEE fail-open inside the gate block and must NOT see it outside.
-test_extractor_mutation_probe() {
-    local synth="$TMPD/synthetic-skill.md" blk="$TMPD/synthetic-block.md"
-    local inside outside
-
-    printf '%s\n' \
-        '## SC-3 — before' \
-        'Fail-open. unrelated preamble' \
-        '## SC-4+SC-5 — gate' \
-        'On failure: Fail-open and continue.' \
-        '## SC-6 — after' \
-        'Fail-open. unrelated postscript' > "$synth"
-    extract_gate_block "$synth" > "$blk"
-    inside=0
-    grep -qiE 'fail.open|fail open' "$blk" && inside=1
-
-    printf '%s\n' \
-        '## SC-3 — before' \
-        'Fail-open. unrelated preamble' \
-        '## SC-4+SC-5 — gate' \
-        'On status failed: STOP. This path is fail-closed.' \
-        '## SC-6 — after' \
-        'Fail-open. unrelated postscript' > "$synth"
-    extract_gate_block "$synth" > "$blk"
-    outside=0
-    grep -qiE 'fail.open|fail open' "$blk" && outside=1
-
-    if [ "$inside" -eq 1 ] && [ "$outside" -eq 0 ]; then
-        pass "13b: extractor sees fail-open inside the gate block only (mutation probe)"
-    else
-        fail "13b: extractor scoping wrong" "inside=$inside (want 1) outside=$outside (want 0)"
-    fi
-}
-
-# ── Test 14: gate block dispatches via the shared worker-dispatch protocol ───
-test_sc_skill_shared_protocol() {
-    if [ ! -s "$GATE_BLOCK" ]; then
-        fail "14: SC-4+SC-5 gate block not found in $SC_MD"
-        return
-    fi
-    local has_worker has_shared
-    has_worker=0; has_shared=0
-    grep -qF 'session-close-gate' "$GATE_BLOCK" && has_worker=1
-    grep -qF "$SHARED_MD" "$GATE_BLOCK" && has_shared=1
-    if [ "$has_worker" -eq 1 ] && [ "$has_shared" -eq 1 ]; then
-        pass "14: gate block dispatches session-close-gate per $SHARED_MD"
-    else
-        fail "14: gate block dispatch reference incomplete" "worker=$has_worker shared=$has_shared"
-    fi
-}
-
-if [ -f "$SC_MD" ]; then
-    extract_gate_block "$SC_MD" > "$GATE_BLOCK"
-else
-    : > "$GATE_BLOCK"
-    fail "0: skills/session-close/SKILL.md missing"
-fi
-
 test_worker_exists
 test_output_contract
 test_gate_action_proceed
 test_gate_action_yield
-test_yield_stops_sc6
 test_no_sentinels
 test_no_ask
 test_no_skill_invocations
 test_close_cli_records_gate
-test_sc_skill_yield_stop
-test_sc_skill_proceed_continues
-test_sc_skill_failed_stop
-test_sc_skill_no_fail_open
-test_extractor_mutation_probe
-test_sc_skill_shared_protocol
 
 echo ""
 echo "Total: PASS=$PASS FAIL=$FAIL"

@@ -2,14 +2,13 @@
 "use strict";
 // Tests: bin/workflow/run-tests-baseline-evidence, bin/workflow/lib/run-tests-baseline-evidence.js
 // Tags: TL2, bin, run-tests, rerun-list, hits, scope:issue-specific, input-version, cache-key, baseline, evidence, record, table-driven, issue-3093
-// #2803: `run-tests-baseline-evidence rerun-list --session <sid>` prints, one path per line,
-// the latest run's failing tests plus the ids of its `worktree-change <id>` HIT lines, so
-// SKILL.md can rerun just those. A HIT with no test id means only a full rerun is safe:
-// exit 9. The command only reads state.
-// #2688: `input-version --session <sid>` prints the branch-rerun cache key (`n1:` + 64 hex digits,
-// exit 0) in a fixture repo's cwd, and nothing with exit 1 when no merge base resolves.
+// #2803: `rerun-list --session <sid>` prints the paths a rerun needs, one per line, and only reads state.
+// #2688: `input-version --session <sid>` prints the branch-rerun cache key, or nothing with exit 1 without a merge base.
 // #3093: `record` (--head, 7 / 9-column lines, unrunnable reason, no retired hint) — see the record section.
-// TL3 gap: input-version's cost on a large diff, and the model reading record's stderr (RNT-9), are not run.
+// TL3 gap (what this test does NOT catch):
+// - The cost of input-version on a large diff.
+// - The model reading the stderr of record in a live /run-tests session (RNT-9).
+// Closest-to-action mitigation: checked at WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh category: skill-orchestration.
 
 const { after, test } = require("node:test");
 const { caseBegin, caseEnd } = require("../lib/harness");

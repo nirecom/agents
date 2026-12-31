@@ -1,5 +1,5 @@
 "use strict";
-// Tests: hooks/session-start.js, hooks/session-start/repo-ignore-repair.js
+// Tests: hooks/session-start-followup.js, hooks/session-start.js, hooks/session-start/repo-ignore-repair.js
 // Tags: feature-3166, session-start, repair, deadline, fail-open, step-order, report, recheck, timeout, gitlink,gitignore, exclude, created-notice, corrupt-notice, output-shape, issue-3056, scope:issue-specific, TL2, pwsh-not-required
 // TL3 gap: the SessionStart hook runs as a child process with a fixture payload; a real Claude
 // Code session start (its own 5s hook timeout and payload) is not exercised.
@@ -41,7 +41,8 @@ after(() => {
   fs.rmSync(SB, { recursive: true, force: true });
 });
 
-const HOOK = F.rel("hooks/session-start.js");
+// #3380: the repair runs in the second of the two SessionStart hooks.
+const HOOK = F.rel("hooks/session-start-followup.js");
 const REPAIR = "hooks/session-start/repo-ignore-repair.js";
 const DEFAULT_IGNORE = path.join(XDG, "git", "ignore");
 const BEGIN = "# --- BEGIN agents-managed ---";
@@ -71,7 +72,10 @@ function runHook(argv, cwd, input) {
 function hook(cwd, preload) {
   const argv = preload ? ["-r", preload, HOOK] : [HOOK];
   const r = runHook(argv, cwd, JSON.stringify({ session_id: `test-3166-${++n}`, cwd }));
-  const ctx = contextOf(HOOK, "SessionStart", r.out) || null;
+  let nested;
+  try { nested = JSON.parse(r.out).hookSpecificOutput?.additionalContext; } catch (_) { nested = null; }
+  // The second hook may have nothing to say: "" is a valid context, null is a missing or misplaced one.
+  const ctx = typeof nested === "string" ? contextOf(HOOK, "SessionStart", r.out) : null;
   return Object.assign(r, { ctx, lines: ctx === null ? [] : ctx.split("\n") });
 }
 
@@ -99,11 +103,11 @@ test("session-start-repairs-exclude-and-stale-block-with-one-notice", () => {
 });
 caseEnd();
 
-caseBegin("file-repair-completes-when-no-time-is-left", "hooks/session-start.js");
+caseBegin("file-repair-completes-when-no-time-is-left", "hooks/session-start-followup.js");
 test("file-repair-completes-when-no-time-is-left", () => {
   const main = repo("late");
   writeStale();
-  // Burn the hook's own 5s budget before session-start.js runs, so every slice is 0.
+  // Burn the hook's own 5s budget before it runs, so every slice is 0.
   const burn = writePreload("burn", "const end = Date.now() + 4500; while (Date.now() < end) {}\n");
   const r = hook(main, burn);
   assert.equal(r.rc, 0, `rc=${r.rc} err=${r.err}`);
@@ -112,7 +116,7 @@ test("file-repair-completes-when-no-time-is-left", () => {
 });
 caseEnd();
 
-caseBegin("throwing-repair-step-keeps-the-hook-successful", "hooks/session-start.js");
+caseBegin("throwing-repair-step-keeps-the-hook-successful", "hooks/session-start-followup.js");
 test("throwing-repair-step-keeps-the-hook-successful", () => {
   const main = repo("throw");
   const marker = path.join(SB, `called-${n}`);
@@ -138,7 +142,7 @@ caseEnd();
 
 // A later step that never returns (the host kills the hook there): pm-inbox's pmInboxLines exits
 // the process, so only the work done before it counts. The repair must already be finished.
-caseBegin("repair-runs-before-a-later-step-that-kills-the-hook", "hooks/session-start.js");
+caseBegin("repair-runs-before-a-later-step-that-kills-the-hook", "hooks/session-start-followup.js");
 test("repair-runs-before-a-later-step-that-kills-the-hook", () => {
   const main = repo("order");
   writeStale();
@@ -412,16 +416,17 @@ const SHAPE_ROWS = [
   ["malformed stdin", () => "NOT JSON"],
 ];
 caseBegin("stdout-is-one-nested-session-start-context-object", "hooks/session-start.js");
-for (const [label, input] of SHAPE_ROWS) {
-  test(`stdout-is-one-nested-session-start-context-object: ${label}`, () => {
+for (const [rel, label, input] of ["hooks/session-start.js", "hooks/session-start-followup.js"].flatMap((h) => SHAPE_ROWS.map((row) => [h, ...row]))) {
+  test(`stdout-is-one-nested-session-start-context-object: ${rel}: ${label}`, () => {
     const cwd = repo("shape");
-    const r = runHook([HOOK], cwd, input(cwd));
+    const r = runHook([F.rel(rel)], cwd, input(cwd));
     assert.equal(r.rc, 0, `rc=${r.rc} err=${r.err}`);
     const out = JSON.parse(r.out);
     assert.ok(!Object.hasOwn(out, "additionalContext"), `no top-level additionalContext: ${r.out.slice(0, 200)}`);
     assert.equal(out.hookSpecificOutput?.hookEventName, "SessionStart");
     assert.equal(typeof out.hookSpecificOutput.additionalContext, "string");
-    assert.notEqual(out.hookSpecificOutput.additionalContext.trim(), "");
+    // Only the first hook always has something to say.
+    if (rel === "hooks/session-start.js") assert.notEqual(out.hookSpecificOutput.additionalContext.trim(), "");
   });
 }
 caseEnd();

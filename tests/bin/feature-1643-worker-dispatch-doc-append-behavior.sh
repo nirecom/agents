@@ -90,7 +90,7 @@ CANNED="$TMPD/canned.json"
 CALLLOG="$TMPD/calls.jsonl"
 
 DOUT=""; DRC=0
-write_payload() { printf '%s' "$2" > "$PLANS_RAW/$1.json"; nodepath "$PLANS_RAW/$1.json"; }
+write_payload() { local d="$TMPD/wf/wd-fixture.control"; mkdir -p "$d"; printf '%s' "$2" > "$d/worker-$1.json"; nodepath "$d/worker-$1.json"; }
 field_of() {
     local v
     v="$(printf '%s\n' "$DOUT" | sed -n "s/^$1: //p" | head -1)"
@@ -209,12 +209,11 @@ group_cli_failure() {
 # Group 5 — idempotency, asserted on the observable outcome
 # ===========================================================================
 group_idempotency() {
-    local p
-    p="$(write_payload da-idem "{\"mode\":\"history\",\"cwd\":\"$CWD\",$BASE_TEXT,\"commits\":\"abc1234\",\"artifact_dir\":\"$PLANS\"}")"
-    dispatch_da "$OK" "$p"
+    local body="{\"mode\":\"history\",\"cwd\":\"$CWD\",$BASE_TEXT,\"commits\":\"abc1234\",\"artifact_dir\":\"$PLANS\"}"
+    dispatch_da "$OK" "$(write_payload da-idem-1 "$body")"
     assert_eq "idem/first-run-appends" "appended" "$(field_of status)"
-    # Same payload again; the CLI reports the entry is already present.
-    dispatch_da '[{"stdout":"entry already exists for this date"}]' "$p"
+    # Same body under a new name (a payload file is one-shot); the CLI reports the entry is present.
+    dispatch_da '[{"stdout":"entry already exists for this date"}]' "$(write_payload da-idem-2 "$body")"
     assert_eq "idem/second-run-is-noop-not-appended" "noop" "$(field_of status)"
     assert_eq "idem/noop-summary" "history: nothing to append (entry already present)" "$(field_of summary)"
     assert_eq "idem/second-run-still-exit0" "0" "$DRC"

@@ -3,7 +3,8 @@
 // resolveNode(projectRoot) picks the test compute node named by TEST_COMPUTE_NODE (.env first, then
 // process.env; blank or unset means local). An unknown name throws; it never falls back to local.
 // runSuite(request, launch) — a whole or file-selected run; returns launch's value untouched.
-// runFile(request) — one run-tests baseline re-run ({wt, rel, timeout, logdir, seq}); returns the exit code.
+// runFile(request) — one test file ({wt, rel, timeout, logdir, seq, cwd, env?, baseEnv?}); returns the exit code.
+// baseEnv replaces process.env as the child's base env.
 // Both tag the child env with RUN_ALL_TEST_COMPUTE_NODE=<node name>.
 // CLI: node test-abstract-node.js run-file --wt <dir> --rel <path> --timeout <s> --logdir <dir> --seq <n>.
 const fs = require("node:fs");

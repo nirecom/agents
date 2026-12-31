@@ -50,15 +50,17 @@ module.exports = ({ test, X, K }) => {
         assert.deepStrictEqual(K.acceptsOf(s, s.path).map((e) => e.state), ["recheck"], "the accept waits for a re-check");
       });
     }
-    test("the test passes: the accept ends with the failure", () => {
-      const s = K.accepted("block", "own-pass");
-      assert.strictEqual(K.acceptsOf(s, s.path).length, 1, "an accept is recorded for the path");
-      s.run([s.path], { pass: [s.path] });
-      assert.deepStrictEqual(K.verdict(s), ["complete", null, null], "complete by proof, nothing to disclose");
-      assert.strictEqual(K.acceptsOf(s, s.path).length, 0, "no accept is left");
-      s.run([s.path], K.failRes(s.path));
-      K.pendingOn(s, [s.path], "a later failure is not covered by the ended accept");
-    });
+    for (const [label, args] of [["partial", (p) => [p]], ["full", () => []]]) {
+      test(`the test passes in a ${label} run: the accept ends with the failure`, () => {
+        const s = K.accepted("block", `own-pass-${label}`);
+        assert.strictEqual(K.acceptsOf(s, s.path).length, 1, "an accept is recorded for the path");
+        s.run(args(s.path), { pass: [s.path] });
+        assert.deepStrictEqual(K.verdict(s), ["complete", null, null], "complete by proof, nothing to disclose");
+        assert.strictEqual(K.acceptsOf(s, s.path).length, 0, "no accept is left");
+        s.run([s.path], K.failRes(s.path));
+        K.pendingOn(s, [s.path], "a later failure is not covered by the ended accept");
+      });
+    }
     test("the test file was deleted: the accept ends with the failure", () => {
       const s = K.accepted("block", "own-deleted");
       assert.strictEqual(K.acceptsOf(s, s.path).length, 1, "an accept is recorded for the path");
@@ -83,6 +85,17 @@ module.exports = ({ test, X, K }) => {
     assert.strictEqual(r.rc, 0, `record restores the accept: ${r.err}`);
     assert.deepStrictEqual(K.verdict(s), before, "restored with its basis and disclosure");
     K.kept(s, () => s.run([C], { pass: [C] }), "the restored accept reaches past the full run");
+  });
+
+  groups.changed = () => test("a full run fails the accepted test with another exit code only: judged as a new failure", () => {
+    const s = K.accepted("block", "changed-full");
+    assert.deepStrictEqual(K.acceptsOf(s, s.path).map((e) => e.exit), [1], "fixture: accepted with exit 1");
+    s.run([], { fail: [s.path], pass: [C], exits: { [s.path]: 3 } });
+    assert.deepStrictEqual(K.acceptsOf(s, s.path).map((e) => e.state), ["recheck"], "the accept waits for the comparison");
+    const r = K.classify(s, [K.KINDS.block.spec]);
+    assert.strictEqual(r.rc, 1, `record asks again: ${r.err}`);
+    assert.deepStrictEqual(K.acceptsOf(s, s.path), [], "the old accept is gone");
+    K.pendingOn(s, [s.path], "the changed failure is open");
   });
 
   groups.unreadable = () => {

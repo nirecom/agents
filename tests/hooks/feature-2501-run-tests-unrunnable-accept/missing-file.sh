@@ -5,7 +5,7 @@
 # #2646: an UNRUNNABLE caused by a missing test file is a broken test path, not a missing
 # runtime, so the accept sentinel refuses it. The run-tests hook records the count as
 # unrunnable_missing_files on a contract-unrunnable run; the handler reads only that field.
-# Sourced by the dispatcher after reject.sh.
+# Sourced by the dispatcher after accept.sh.
 
 echo ""
 echo "=== missing-file: a run with a missing test file cannot be accepted ==="

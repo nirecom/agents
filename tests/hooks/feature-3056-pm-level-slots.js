@@ -1,17 +1,19 @@
 "use strict";
 // Tests: hooks/pm-duties-slot.js, hooks/pm-duties-slot/gate.js, hooks/pm-duties-slot/emit.js, hooks/lib/pm-instructions/parts.js, hooks/lib/peer-address/probe.js, hooks/lib/pm-instructions/delivery.js, hooks/lib/pm-instructions/delivered-marks.js, hooks/conv-lang-reinject.js, hooks/session-start.js, settings.json
-// Tags: TL2, scope:issue-specific, issue-3056, pm-level, pm-duties-delivery, pm-duties-slot, continuation-sidecar, fail-open, peer-probe
+// Tags: TL2, scope:issue-specific, issue-3056, pm-level, pm-duties-delivery, pm-duties-slot, continuation-sidecar, fail-open, peer-probe, issue-3331, omitted-line
 // #3056 p3 S1/S2: the duties reach the context in one event as part 0 (the body hook) plus parts 1..n (slot k prints part
 // k). Assumed contract (detail plan S1; open names fixed here): delivery.partsOf({timing, now}) -> {set, parts:[{k, n, text,
 // digest}]}, set = sha256(digests joined).slice(0, 12); the part head and the part 0 notice match PART_HEAD_RE / PARTS_NOTICE_RE
 // (world.js); slot k marks <sid>.control/pm-duties-delivered-<k>.json with the part's digest.
-// TL3 gap: whether Claude Code puts several additionalContext outputs of one event into the same turn (detail S10).
-// Split: the world lives in feature-3056-pm-level-slots/world.js (loading it isolates the process); gate and drain cases in
-// feature-3056-pm-level-slots/gate-cases.js.
+// Split, in feature-3056-pm-level-slots/: world.js (loading it isolates the process); gate-cases.js (gate and drain cases).
+// TL3 gap (what this test does NOT catch):
+// - whether Claude Code puts several additionalContext outputs of one event into the same turn (detail S10).
+// Closest-to-action mitigation: checked at WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh category: hook-registration.
 
 const { caseBegin, caseEnd } = require("../lib/harness");
 const V = require("./feature-3056-pm-level-slots/world");
 const G = require("./feature-3056-pm-level-slots/gate-cases");
+const O = require("./feature-3228-qcd-kpi/omitted-line");
 const { test } = require("node:test");
 const assert = require("node:assert");
 const cp = require("node:child_process");
@@ -55,7 +57,8 @@ test("parts hold every PM session line in order and the QCD-KPI lines outside th
     const all = partsNow(timing).parts.map((p) => body(p).join("\n")).join("\n");
     assert.strictEqual(inOrder(all, PM_LINES()), null, `${timing}: a PM session line is missing or out of order`);
     assert.ok(all.includes("kpi-soft-00"), `${timing}: the first SOFT row belongs to the parts`);
-    assert.ok(!all.includes("kpi-hard-00"), `${timing}: a HARD row belongs to part 0 (the minimal form), not to the parts`);
+    // The omitted line (#3331) may name a HARD row; only its detail line is barred from the parts.
+    assert.ok(!all.split("\n").some((l) => l.startsWith("kpi-hard-00 ")), `${timing}: a HARD row belongs to part 0 (the minimal form), not to the parts`);
   }
 });
 caseEnd();
@@ -107,6 +110,25 @@ test("SessionStart: part 0 of session-start.js and slots 1..N join into the mini
   for (const r of parts) { const h = V.headOf(r.ctx); assert.ok(h && h[3] === m[2], `set of part 0 ${m[2]} vs ${r.ctx.split("\n")[0]}`); }
   assert.ok(body0.out.length <= LIMIT && parts.every((r) => bytes(r.out) <= LIMIT), "every output within 8192 bytes");
   assert.strictEqual(inOrder([body0.ctx].concat(parts.map((r) => r.ctx)).join("\n"), PM_LINES()), null, "a PM session line did not reach this event");
+});
+caseEnd();
+
+caseBegin("slots-omitted-line-and-details", "hooks/session-start.js");
+test("3331: with the queue free, part 0 names every WARN row in the omitted line and the parts hold their detail lines", () => {
+  const spec = O.smallSpec(1, 4);
+  const state = path.join(V.TMP, "agents-state-omitted");
+  fs.mkdirSync(path.join(state, "logs"), { recursive: true });
+  fs.writeFileSync(path.join(state, "logs", "qcd-kpi-ledger.jsonl"), B.ledgerRows(spec).map((r) => JSON.stringify(r)).join("\n") + "\n");
+  const env = { AGENTS_STATE_DIR: state };
+  const input = V.ev(V.pmSid({ level: "pml2" }), "SessionStart", { source: "startup" });
+  const part0 = V.run("session-start.js", [], input, env);
+  assert.strictEqual(part0.code, 0, V.brief(part0));
+  const m = part0.ctx.match(PARTS_NOTICE_RE);
+  assert.ok(m, `part 0 carries the parts notice: ${V.brief(part0)}`);
+  const parts = Array.from({ length: Number(m[1]) }, (_, i) => V.slot(i + 1, input, env).ctx).join("\n");
+  const warn = O.wantOf(spec).filter((x) => x.kind === "WARN");
+  assert.deepStrictEqual(O.detailsOf(parts).sort(O.byId), warn, "the parts hold each WARN detail line once");
+  assert.deepStrictEqual(O.checkCover(part0.ctx, O.wantOf(spec), "part 0").omitted.sort(O.byId), warn);
 });
 caseEnd();
 

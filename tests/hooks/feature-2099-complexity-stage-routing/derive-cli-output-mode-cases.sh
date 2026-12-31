@@ -75,11 +75,9 @@ d2099dm_both_print_flags() {
 # answer the requested table and never a level — a caller handed `level=` here
 # would act on a stage it never asked to be judged on.
 d2099dm_print_beats_derivation() {
-    local table ids got f
+    local table ids got
     table=$(d2099dm_stdout --print-markdown-table)
     ids=$(d2099dm_stdout --print-signal-ids)
-    f="$WORKFLOW_PLANS_DIR/dm-signals.txt"
-    printf 'S1b-wide-change' > "$f"
 
     assert_eq "DM-10 --print-markdown-table beside a full derivation call prints the table, not a level" \
         "$table" "$(d2099dm_stdout --stage detail --signals "S1b-wide-change" --print-markdown-table)"
@@ -95,25 +93,30 @@ d2099dm_print_beats_derivation() {
         "0" "$(d2099dm_rc --print-markdown-table --stage nonsense --signals "")"
     assert_eq "DM-14 a missing --signals beside --print-signal-ids is never reached (exit 0)" \
         "0" "$(d2099dm_rc --print-signal-ids --stage detail)"
-    assert_eq "DM-15 the --signals/--signals-file exclusion is never reached either (exit 0)" \
-        "0" "$(d2099dm_rc --print-markdown-table --stage detail --signals "S1b-wide-change" --signals-file "$f")"
-    assert_contains "DM-15b ... and the unreadable path in DM-15 was genuinely never opened" \
-        '| `write_code` |' "$(d2099dm_stdout --print-markdown-table --stage detail --signals-file "$WORKFLOW_PLANS_DIR/dm-absent.txt")"
+    assert_eq "DM-15 the --signals/--session exclusion is never reached either (exit 0)" \
+        "0" "$(d2099dm_rc --print-markdown-table --stage detail --signals "S1b-wide-change" --session dm-absent)"
+    assert_contains "DM-15b ... and a session with no signals file was genuinely never opened" \
+        '| `write_code` |' "$(d2099dm_stdout --print-markdown-table --stage detail --session dm-absent)"
 }
 
 # DM-16: the teeth for DM-13..DM-15 — the SAME invocations WITHOUT the print flag
 # are rejected. Otherwise those would pass equally on a CLI that validates nothing.
 d2099dm_derivation_path_still_validates() {
-    local f got
-    f="$WORKFLOW_PLANS_DIR/dm-signals.txt"
-    printf 'S1b-wide-change' > "$f"
+    local got ctl="$WORKFLOW_DIR/dm-present.control"
+    # A readable signals file, so DM-18 can only be refused for the exclusion itself.
+    mkdir -p "$ctl"
+    printf 'S1b-wide-change' > "$ctl/detail-signals.txt"
 
     assert_eq "DM-16 without a print flag, an invalid --stage is a usage error (exit 1)" \
         "1" "$(d2099dm_rc --stage nonsense --signals "")"
     assert_eq "DM-17 without a print flag, a missing --signals is a usage error (exit 1)" \
         "1" "$(d2099dm_rc --stage detail)"
     assert_eq "DM-18 without a print flag, both signal sources together is a usage error (exit 1)" \
-        "1" "$(d2099dm_rc --stage detail --signals "S1b-wide-change" --signals-file "$f")"
+        "1" "$(d2099dm_rc --stage detail --signals "S1b-wide-change" --session dm-present)"
+    assert_eq "DM-18b ... while that session alone is answered (exit 0)" \
+        "0" "$(d2099dm_rc --stage detail --session dm-present)"
+    assert_eq "DM-18c without a print flag, a session with no signals file is refused (exit 1)" \
+        "1" "$(d2099dm_rc --stage detail --session dm-absent)"
     assert_eq "DM-19 without a print flag, no arguments at all is a usage error (exit 1)" \
         "1" "$(d2099dm_rc)"
 

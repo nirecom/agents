@@ -56,6 +56,11 @@ sched() {
     if [ -n "${SCHED_FNM_MULTI:-}" ]; then export FNM_MULTISHELL_PATH="$SCHED_FNM_MULTI"; fi
     run_with_timeout 120 bash "${SCHED_RUN:-$SCHED}" "$@" ) >>"$d/out" 2>&1
 }
+# copy_sched <checkout> — the script and, #3380, the lib/ beside it that holds its node resolver, for SCHED_RUN.
+copy_sched() {
+  cp "$SCHED" "$1/$SCHED_REL"
+  if [ -d "$(dirname "$SCHED")/lib" ]; then cp -r "$(dirname "$SCHED")/lib" "$(dirname "$1/$SCHED_REL")/"; fi
+}
 branch() { mkdir -p "$ROOT/$1/home"; : >"$ROOT/$1/log"; : >"$ROOT/$1/out"; printf '%s' "$ROOT/$1"; }
 count() { local n; n="$(find "$1" -maxdepth 1 -name "$2" 2>/dev/null | wc -l | tr -d ' ')"; printf '%s' "${n:-0}"; }
 ck() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "want=[$2] got=[$3]"; fi; }

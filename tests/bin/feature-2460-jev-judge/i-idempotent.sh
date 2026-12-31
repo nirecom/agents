@@ -9,8 +9,6 @@
 echo "=== jev-judge: finalize twice ==="
 need_mod bin/workflow/jev-judge || return 0
 
-mtime_of() { if [ -f "$1" ]; then stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; else echo absent; fi; }
-
 case_begin "jj-finalize-twice" "bin/workflow/jev-judge"
 jj_fx twice
 mock_p 0.01 S2-architecture 0.99
@@ -18,14 +16,14 @@ jj_query complexity
 jj finalize --session "$SID" --ticket "$TICKET"
 FIRST="$(out_text)"; N1="$(log_count)"
 SIGF="$(ctl complexity-signals.txt)"; OWNF="$(ctl complexity-signals-owner.json)"
-S1="$(pb sha "$SIGF")|$(pb sha "$OWNF")"; M1="$(mtime_of "$SIGF")|$(mtime_of "$OWNF")"
-sleep 1.1
+S1="$(pb sha "$SIGF")|$(pb sha "$OWNF")"; M1="$(srv_mtime "$SIGF")|$(srv_mtime "$OWNF")"
+sleep 0.05
 jj finalize --session "$SID" --ticket "$TICKET"
 check "second finalize: exit 0" "0" "$JJ_RC"
 check "second finalize: stdout byte-equal to the first" "$FIRST" "$(out_text)"
 check "second finalize: decision log unchanged in size" "$N1" "$(log_count)"
 check "second finalize: fixed file and owner marker content unchanged" "$S1" "$(pb sha "$SIGF")|$(pb sha "$OWNF")"
-check "second finalize: fixed file and owner marker mtime unchanged" "$M1" "$(mtime_of "$SIGF")|$(mtime_of "$OWNF")"
+check "second finalize: fixed file and owner marker mtime unchanged" "$M1" "$(srv_mtime "$SIGF")|$(srv_mtime "$OWNF")"
 case_end
 
 # ticket_files_sig <ticket>: count and combined sha256 of every broker file named after the

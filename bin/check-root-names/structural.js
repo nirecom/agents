@@ -17,7 +17,6 @@ const SUBPATH_RE = new RegExp(`(?<![A-Za-z0-9_])${AMR}\\}?["']?(?:[\\\\/]|["'\`]
 // Through process.env or any env-named object (`env.X = v`, `childEnv["X"] = v`).
 const JS_ENV_WRITE = new RegExp(`(?<![\\w$])[\\w$]*[Ee][Nn][Vv][\\w$]*(?:\\.${SCR}(?![\\w$])|\\[["']${SCR}["']\\])\\s*=(?![=>])`);
 const PY_ENV_WRITE = new RegExp(`(?<![\\w.])(?:os\\.)?environ(?:\\[["']${SCR}["']\\]\\s*=(?!=)|\\.setdefault\\(\\s*["']${SCR}["'])`);
-const JS_ENV_KEY = new RegExp(`(?:^\\s*|[{,]\\s*)["']?${SCR}["']?\\s*:(?!:)`);
 const PS_ENV_WRITE = new RegExp(`\\$env:${SCR}\\s*=(?!=)`, "i");
 // A parameter named after the checkout root, with or without a modifier around it.
 const PARAM_RE = new RegExp(`^(?:(?:[a-z][A-Za-z0-9]*${CAMEL[0].toUpperCase()}|${CAMEL[0]})${CAMEL.slice(1)}[A-Za-z0-9]*|${SCR})$`);
@@ -54,12 +53,39 @@ function shHandover(cmds) {
   return null;
 }
 
-// inDestructuring(line, index) — the position sits in a `const { a: b } = x` pattern (a read).
-function inDestructuring(line, index) {
-  for (const m of line.matchAll(/(?:const|let|var)\s*\{[^}]*\}\s*=(?!=)/g)) {
-    if (index >= m.index && index < m.index + m[0].length) return true;
+// unmatched(text, from, step) — the index of the bracket that encloses `from` on the side `step` walks to, or -1.
+function unmatched(text, from, step) {
+  const [enters, leaves] = step > 0 ? ["([{", ")]}"] : [")]}", "([{"];
+  let depth = 0;
+  for (let i = from; i >= 0 && i < text.length; i += step) {
+    if (enters.includes(text[i])) depth++;
+    else if (leaves.includes(text[i]) && depth-- === 0) return i;
+  }
+  return -1;
+}
+
+// inDestructuring(bare, row, col) — the position sits in a destructuring pattern (a read), not in
+// an object literal: walk outwards until a bracket is assigned to, iterated into, or a parameter list.
+function inDestructuring(bare, row, col) {
+  const text = bare.join("\n");
+  const at = bare.slice(0, row).reduce((n, line) => n + line.length + 1, col);
+  let open = unmatched(text, at - 1, -1);
+  let close = unmatched(text, at, 1);
+  while (open >= 0 && close >= 0) {
+    const next = text.slice(close + 1).trimStart();
+    if (text[open] === "(") return /^(?:=>|\{)/.test(next);
+    if (/^(?:=(?![=>])|(?:of|in)\b)/.test(next)) return true;
+    if (!/(?:[:,{[(]|\.\.\.)$/.test(text.slice(0, open).trimEnd())) return false;
+    open = unmatched(text, open - 1, -1);
+    close = unmatched(text, close + 1, 1);
   }
   return false;
+}
+
+// literalKeys(v, row, token) — how often the line writes `token:` as a key of an object literal.
+function literalKeys(v, row, token) {
+  const key = new RegExp(`(?:^\\s*|[{,]\\s*)["']?${escapeRe(token)}["']?\\s*:(?!:)`, "g");
+  return [...v.code[row].matchAll(key)].filter((m) => !inDestructuring(v.bare, row, m.index + m[0].length)).length;
 }
 
 function carrierWrites(table, rel, v, i) {
@@ -69,8 +95,7 @@ function carrierWrites(table, rel, v, i) {
     if (c.source === rel || !line.includes(c.token)) continue;
     const t = escapeRe(c.token);
     if (c.kind === "property") {
-      const key = new RegExp(`(?:^\\s*|[{,]\\s*)["']?${t}["']?\\s*:(?!:)`).exec(line);
-      const written = new RegExp(`\\.${t}\\s*=(?![=>])`).test(line) || (key && !inDestructuring(line, key.index));
+      const written = new RegExp(`\\.${t}\\s*=(?![=>])`).test(line) || literalKeys(v, i, c.token) > 0;
       if (written) out.push("only the source of this carrier writes the property");
     } else if (c.kind === "function") {
       const defined = new RegExp(`\\bfunction\\s+${t}\\s*\\(|(?:const|let|var)\\s+${t}\\s*=(?!=)(?!\\s*require\\()`).test(line);
@@ -80,8 +105,14 @@ function carrierWrites(table, rel, v, i) {
   return out;
 }
 
+// onlyWritesKey(file, token) — every code line naming the key writes it once into an object literal.
+function onlyWritesKey(file, token) {
+  const v = view(file);
+  return v.code.every((line, i) => !line.includes(token) || (line.split(token).length === 2 && literalKeys(v, i, token) === 1));
+}
+
 // payloadKey(ctx, table) — the key is declared in its source, and a listed script that
-// reads the key compares it with the property carrier.
+// reads the key compares it with the property carrier; the worker compares what a writer sends.
 function payloadKey(ctx, table) {
   const out = [];
   const property = table.carriers.find((c) => c.kind === "property");
@@ -91,7 +122,7 @@ function payloadKey(ctx, table) {
       if (file.rel === c.source) {
         if (!file.text.includes(c.token)) out.push(`${file.rel}: structural: the source of the payload key does not declare it`);
       } else if (c.files.has(file.rel) && view(file).lang === "js" && file.text.includes(c.token)) {
-        if (!property || !file.text.includes(property.carrier)) {
+        if (!onlyWritesKey(file, c.token) && (!property || !file.text.includes(property.carrier))) {
           out.push(`${file.rel}: structural: a script that reads the payload key must compare it with its own checkout root`);
         }
       }
@@ -117,7 +148,7 @@ function check(ctx) {
       if (line.includes(SCR)) {
         let how = null;
         if (v.lang === "sh") how = shHandover(v.cmds[i]);
-        else if (v.lang === "js" && (JS_ENV_WRITE.test(line) || JS_ENV_KEY.test(line))) how = "it is put into an environment";
+        else if (v.lang === "js" && (JS_ENV_WRITE.test(line) || literalKeys(v, i, SCR) > 0)) how = "it is put into an environment";
         else if (v.lang === "ps" && PS_ENV_WRITE.test(line)) how = "it is put into the environment";
         else if (v.lang === "py" && PY_ENV_WRITE.test(line)) how = "it is put into an environment";
         if (how) say(i, `the checkout root stays inside its own process, but ${how}`);

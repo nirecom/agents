@@ -153,3 +153,46 @@ test("release on an invalid reservations file -> 4 REASON=unknown, no record lis
   assert.strictEqual(fs.readFileSync(RES_FILE, "utf8"), '{"version":2,"reservations":[]}');
 });
 caseEnd();
+
+caseBegin("reserve-fixer-session-spawn", "bin/lib/qcd-kpi/reserve.js");
+// #3380: a session launch of the issue that has no session yet.
+const launching = (issue) => ({
+  id: "1.launch", purpose: "session-spawn", issue: `spawn:${issue}`, holder_session: P.uuid(0x3228dfff), reserved_at: new Date().toISOString(), expires_at: "9999-12-31T23:59:59.999Z", claimed_by: null,
+  spawn: { launch_id: "11111111-2222-4333-8444-555555555555", short_id: null, kind: "workflow", weight: 1, issues: [issue], name: null, launch_until: new Date(Date.now() + 120000).toISOString(), claude_dir: CFG, prior: [] },
+});
+test("reserve-fixer and release-fixer on an issue being launched -> 4 REASON=starting, the record kept", () => {
+  asPm();
+  const text = JSON.stringify({ version: 1, reservations: [launching("o/fix#9107")] });
+  for (const f of ["reserveFixer", "releaseFixer"]) {
+    seed(text);
+    const c = capture();
+    assert.strictEqual(R[f]({ ref: ref("O/Fix", 9107) }, c.io), 4, f);
+    assert.deepStrictEqual(c.out, ["REASON=starting"], f);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(RES_FILE, "utf8")), JSON.parse(text), f);
+  }
+});
+test("counterpart: another issue is granted and released next to the launch", () => {
+  asPm();
+  seed(JSON.stringify({ version: 1, reservations: [launching("o/fix#9107")] }));
+  const g = capture();
+  assert.strictEqual(R.reserveFixer({ ref: ref("o/fix", 9108) }, g.io), 0, g.err.join("\n"));
+  const c = capture();
+  assert.strictEqual(R.releaseFixer({ ref: ref("o/fix", 9108) }, c.io), 0);
+  assert.deepStrictEqual(c.out, ["RELEASED=1"]);
+});
+test("reserve-fixer on an issue a live workflow session has, with no reservation left -> 4 REASON=running", () => {
+  const caller = asPm();
+  const sid = P.uuid(0x3228de01);
+  const st = P.seedState(sid, { wfInit: "complete" });
+  P.writeRaw(sid, Object.assign(st, { pm_owner_records: { "o/fix#9109": { pm_id: null, at: new Date().toISOString() } } }));
+  const entry = path.join(CFG, "sessions", "1.json");
+  fs.writeFileSync(entry, JSON.stringify({ sessionId: sid, name: "wf", updatedAt: Date.now(), pid: process.pid }));
+  try {
+    const c = capture();
+    assert.strictEqual(R.reserveFixer({ ref: ref("o/fix", 9109) }, c.io), 4, caller);
+    assert.deepStrictEqual(c.out, ["REASON=running"]);
+    const other = capture();
+    assert.strictEqual(R.reserveFixer({ ref: ref("o/fix", 9110) }, other.io), 0, other.err.join("\n"));
+  } finally { fs.rmSync(entry); }
+});
+caseEnd();

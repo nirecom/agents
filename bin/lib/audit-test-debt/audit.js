@@ -28,22 +28,15 @@ const { prsForRange, initialRange, short } = require("./attribution");
 const { fingerprintOf, assignGroups } = require("./group");
 const { nextLedger, ledgerDiff } = require("./update");
 const { publishAudit, branchLedger, branchOf, trailerText } = require("./pr");
-const { bashPath } = require("../bash-path");
+const { childStarter, MAX_BUFFER } = require("./child-env");
 
 const LEDGER_REL = "tests/test-debt-ledger.tsv";
-const MAX_BUFFER = 512 * 1024 * 1024;
 
 // git(args, {cwd, env}) — env is laid over process.env (origin-access.js adds GIT_TERMINAL_PROMPT=0).
 function git(args, { cwd, env, timeout } = {}) {
   const r = spawnSync("git", args, { cwd, env: env ? Object.assign({}, process.env, env) : undefined, encoding: "utf8",
     maxBuffer: MAX_BUFFER, windowsHide: true, timeout });
   return { status: r.status, stdout: r.stdout || "", stderr: r.stderr || String(r.error || "") };
-}
-
-// launch — the local test compute node's spawn of tests/run-all.sh; output is captured, never echoed.
-function launch(req) {
-  return spawnSync(bashPath(), [req.script].concat(req.args || []), { cwd: req.cwd, env: Object.assign({}, process.env, req.env),
-    encoding: "utf8", maxBuffer: MAX_BUFFER, timeout: req.timeoutMs, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
 }
 
 // redact(text, dirs) — text without the checkout, repo and state paths (they name the user and the host).
@@ -71,14 +64,13 @@ function readLastOk(file) {
   return m;
 }
 
-function heavyRowsFor(p, run, text) {
-  const all = new Set(passPaths(text, p.checkout).concat(run.fail.map((f) => f.path), run.xfail.map((x) => x.path),
+function heavyRowsFor(p, run, passed, child) {
+  const all = new Set(passed.concat(run.fail.map((f) => f.path), run.xfail.map((x) => x.path),
     run.xpass.map((x) => x.path), run.timeout));
   if (all.size === 0) return [];
   const pf = path.join(p.root, "heavy-paths.txt");
   fs.writeFileSync(pf, [...all].sort().join("\n") + "\n");
-  const r = spawnSync(bashPath(), [path.join(__dirname, "heavy.sh").replace(/\\/g, "/"), p.checkout, p.durations, pf],
-    { encoding: "utf8", maxBuffer: MAX_BUFFER, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+  const r = child.launch({ script: path.join(__dirname, "heavy.sh").replace(/\\/g, "/"), args: [p.checkout, p.durations, pf] });
   return r.status === 0 ? parseHeavyJudge(r.stdout) : [];
 }
 
@@ -86,20 +78,20 @@ const readLines = (f) => (readText(f) || "").split(/\r?\n/).filter(Boolean);
 
 // targetsOf(...) -> the plan paths this run runs, in run order. A new generation has observed nothing yet, so its
 // observations count as empty (a same-second row before the run must not hide a path).
-function targetsOf({ p, run, plan, observed, base, head, node, git, selectLaunch }) {
+function targetsOf({ p, run, plan, observed, base, head, node, git, selectLaunch, env }) {
   const genObserved = run.fresh ? new Map() : observed;
   // No forge: a branch merged into base has an empty delta, open PR or not, and a dry run reaches no forge.
   const { latest } = branchLedger({ git, cwd: p.checkout, base, ledgerRel: LEDGER_REL, branch: branchOf(node), forge: null });
   // Origin = HEAD has no change to relate; the tool would read the working tree instead.
-  const changed = run.fresh || run.origin === head ? [] : changedTests({ checkoutDir: p.checkout, sha: run.origin, launch: selectLaunch });
+  const changed = run.fresh || run.origin === head ? [] : changedTests({ checkoutDir: p.checkout, sha: run.origin, launch: selectLaunch, env });
   const paths = selectTargets({ planPaths: plan.paths, observed: genObserved, genStartEpoch: run.full.started, changed,
     ledger: latest, node, notRun: readLines(p.notRun) });
   return { genObserved, paths: orderPaths(paths, genObserved, run.full.started) };
 }
 
-// listPlan(p, fileTimeout, tan) -> {paths, hits}: the checkout-relative paths of run-all --print-plan --all.
-function listPlan(p, fileTimeout, tan) {
-  const res = runSuiteFor({ checkoutDir: p.checkout, durations: p.durations, fileTimeout, node: tan, launch,
+// listPlan(p, fileTimeout, tan, child) -> {paths, hits}: the checkout-relative paths of run-all --print-plan --all.
+function listPlan(p, fileTimeout, tan, child) {
+  const res = runSuiteFor({ checkoutDir: p.checkout, durations: p.durations, fileTimeout, node: tan, launch: child.launch,
     args: ["--print-plan", "--all"] });
   if (!res || res.error) throw new Error(`the suite did not run: ${res && res.error ? res.error.code || "error" : "no result"}`);
   const text = String(res.stdout || "");
@@ -109,7 +101,7 @@ function listPlan(p, fileTimeout, tan) {
     const tail = stderrTail(redact(String(res.stderr || ""), [p.checkout, p.root]));
     throw new Error(`the plan listing failed: run-all --print-plan exited ${res.status}${tail ? `; stderr tail: ${tail}` : ""}`);
   }
-  const rel = relTo(p.checkout);
+  const rel = relTo(p.checkout, child.env);
   return { paths: [...new Set(parsePlan(text).map(rel))], hits };
 }
 
@@ -139,11 +131,12 @@ function invalidRun(hits, dirs, out) {
   return 1;
 }
 
-// audit({repoDir, node, paths, dryRun, fileTimeout, force, full, tan, forgeOf, out, git, selectLaunch}) -> exit
-// code; git (default the module's own) runs every git call of the run, selectLaunch (default launch) starts
-// bin/select-tests.sh.
+// audit({repoDir, node, paths, dryRun, fileTimeout, force, full, tan, forgeOf, out, git, launchEnv, selectLaunch}) ->
+// exit code; launchEnv (required) is the env test children are built from (child-env.js), git (default the module's
+// own) runs every git call of the run, selectLaunch (default child-env.js's launch) starts bin/select-tests.sh.
 function audit({ repoDir, node, paths: p, dryRun, fileTimeout, force, full, tan, forgeOf, out, git = gitDefault,
-  selectLaunch = launch }) {
+  launchEnv, selectLaunch }) {
+  const child = childStarter(launchEnv);
   const startedAt = Date.now();
   const markers = readMarkers({ repoDir, node, git, lastMarkerFile: p.lastMarker });
   const tip = markers.tip;
@@ -155,17 +148,18 @@ function audit({ repoDir, node, paths: p, dryRun, fileTimeout, force, full, tan,
   const dirs = [p.checkout, repoDir, p.root];
   fs.mkdirSync(p.durations, { recursive: true });
   const gen = decideRun({ markers, full, git, cwd: p.checkout, head, runStartEpoch: Math.floor(startedAt / 1000) });
-  const plan = listPlan(p, fileTimeout, tan);
+  const plan = listPlan(p, fileTimeout, tan, child);
   if (plan.hits.length > 0) return invalidRun(plan.hits, dirs, out);
   const observed = readObserved(p.observed);
-  const targets = targetsOf({ p, run: gen, plan, observed, base, head, node, git, selectLaunch });
+  const targets = targetsOf({ p, run: gen, plan, observed, base, head, node, git,
+    selectLaunch: selectLaunch || child.launch, env: child.env });
   out(`${gen.mode === "delta" ? `delta run from ${short(gen.origin)}` : `full generation (${gen.fresh ? "new" : "continued"})`}: `
     + `${targets.paths.length} of ${plan.paths.length} path(s)`);
-  const batches = runSuiteBatches({ checkoutDir: p.checkout, durations: p.durations, fileTimeout, node: tan, launch,
-    paths: targets.paths });
+  const batches = runSuiteBatches({ checkoutDir: p.checkout, durations: p.durations, fileTimeout, node: tan,
+    launch: child.launch, paths: targets.paths });
   if (batches.aborted !== null) throw new Error(`run-all exited ${batches.aborted}; the run is aborted and nothing is published`);
   const text = batches.completed.map((c) => c.stdout).join("\n");
-  const run = parseRunOutput(text, p.checkout);
+  const run = parseRunOutput(text, p.checkout, child.env);
   if (run.hits.length > 0) return invalidRun(run.hits, dirs, out);
   const runObserved = [...new Set(observedPaths(run))];
   const runSeen = [...new Set(seenPaths(run))];
@@ -178,7 +172,7 @@ function audit({ repoDir, node, paths: p, dryRun, fileTimeout, force, full, tan,
   fs.rmSync(p.logs, { recursive: true, force: true });
   fs.mkdirSync(p.logs, { recursive: true });
   const rerun = rerunFailed({ checkoutDir: p.checkout, failing: run.fail.map((f) => f.path).filter((x) => !timedOut.has(x)),
-    node: tan, logdir: p.logs, timeout: fileTimeout, until: startedAt + WATCHDOG_MS });
+    node: tan, logdir: p.logs, timeout: fileTimeout, baseEnv: child.env, until: startedAt + WATCHDOG_MS });
 
   const lastOk = readLastOk(p.lastOk);
   const since = (kind, file) => (lastOk.has(`${kind}\t${file}`) ? `${short(lastOk.get(`${kind}\t${file}`))}..${short(head)}` : null);
@@ -192,7 +186,8 @@ function audit({ repoDir, node, paths: p, dryRun, fileTimeout, force, full, tan,
   const norm = { root: p.checkout, baseWt: p.checkout };
   assignGroups(xr.newPins.map((x) => ({ entry: x.entry, fingerprint: safeFingerprint(x.resDir, norm) })));
 
-  const heavyRows = heavyRowsFor(p, run, text);
+  const passed = passPaths(text, p.checkout, child.env);
+  const heavyRows = heavyRowsFor(p, run, passed, child);
   const heavy = judgeHeavy({ ledger, node, run, heavyRows, newRange, prsFor,
     rangeFor: (f, row) => since("heavy", f) || initialRange({ kind: "heavy", lastRun: fallbackFor(f), head,
       samples: row ? row.samples : TEST_TIME.minHardSamples, minSamples: TEST_TIME.minHardSamples, judgedBefore: true }) }).entries;
@@ -245,7 +240,7 @@ function audit({ repoDir, node, paths: p, dryRun, fileTimeout, force, full, tan,
   if (dryRun) {
     printRemovals();
     out("dry run: nothing pushed");
-    writeState(p, head, text, heavyRows, lastOk, run);
+    writeState(p, head, passed, heavyRows, lastOk, run);
     return 0;
   }
   ensureIdentity(p.checkout, git);
@@ -263,7 +258,7 @@ function audit({ repoDir, node, paths: p, dryRun, fileTimeout, force, full, tan,
   writeObserved(p.observed, runSeen, head, Math.floor(Date.now() / 1000));
   fs.writeFileSync(p.notRun, batches.notRun.length ? batches.notRun.join("\n") + "\n" : "");
   fs.writeFileSync(p.lastMarker, `${trailerText(marker)}\n`);
-  writeState(p, head, text, heavyRows, lastOk, run);
+  writeState(p, head, passed, heavyRows, lastOk, run);
   return 0;
 }
 
@@ -271,9 +266,9 @@ function safeFingerprint(resDir, norm) {
   try { return fingerprintOf(resDir, norm); } catch { return null; }
 }
 
-function writeState(p, head, text, heavyRows, lastOk, run) {
+function writeState(p, head, passed, heavyRows, lastOk, run) {
   const failed = new Set(run.fail.map((f) => f.path).concat(run.xfail.map((x) => x.path)));
-  for (const f of passPaths(text, p.checkout)) if (!failed.has(f)) lastOk.set(`xfail\t${f}`, head);
+  for (const f of passed) if (!failed.has(f)) lastOk.set(`xfail\t${f}`, head);
   for (const r of heavyRows) {
     if (r.tier !== "HARD" && r.tier !== "?" && Number(r.samples) >= TEST_TIME.minHardSamples) lastOk.set(`heavy\t${r.path}`, head);
   }

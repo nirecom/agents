@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # lang-check: ignore -- rows intentionally accept English/Japanese for the same regex needle (see below).
 # tests/skills/fix-1689-run-tests-contract.sh
-# Tests: skills/run-tests/scripts/diff-scope-driver.js, skills/run-tests/scripts/next-action.js
+# Tests: skills/run-tests/scripts/run-tests-driver/scope.js, skills/run-tests/scripts/run-tests-driver/settle.js
 # Tags: run-tests, merge-base, recovery, scope:issue-specific, pwsh-not-required, TL2, baseline, test-lang-exception:text-only
 
-# Pins the run-tests drivers' contract: the diff-scope driver's range choice and git invocations
-# (#1638, #1779, #2148), and next-action.js's settle / baseline branches (#1689, #2431, #2517).
-# Rows assert load-bearing tokens in the driver sources and the drivers' own output.
+# Pins the run-tests driver source: range choice and git calls (#1638, #1779, #2148), no retired recovery (#2431, #2517).
+# Printed branches: tests/skills/feature-3331-drivers-workflow-run-tests.js, feature-3275-run-tests-scripts.js.
 
 # TL3 gap: whether a model actually follows the RUN= lines, or whether the named commands
 # work in a real repo, is not checked here -- see WORKFLOW_USER_VERIFIED preflight
@@ -21,7 +20,7 @@ FAIL=0
 
 pass() { echo "PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "FAIL: $1"; FAIL=$((FAIL + 1)); }
-# Harness only for case_begin/case_end markers; its counter guard keeps PASS/FAIL above.
+# Harness only for the case markers; its counter guard keeps PASS/FAIL above.
 # shellcheck source=tests/lib/harness.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/harness.sh"
 
@@ -35,10 +34,10 @@ expect_no_match() { # <row> <desc> <ere> <text>
   if printf '%s' "$4" | grep -qiE -- "$3"; then fail "$1: $2 -- /$3/ is still present"; else pass "$1: $2"; fi
 }
 
-NEXT_ACTION_JS="$SCRIPT_CHECKOUT_ROOT/skills/run-tests/scripts/next-action.js"
-DIFF_DRIVER_JS="$SCRIPT_CHECKOUT_ROOT/skills/run-tests/scripts/diff-scope-driver.js"
+SETTLE_JS="$SCRIPT_CHECKOUT_ROOT/skills/run-tests/scripts/run-tests-driver/settle.js"
+DIFF_DRIVER_JS="$SCRIPT_CHECKOUT_ROOT/skills/run-tests/scripts/run-tests-driver/scope.js"
 script_text() { [ -f "$1" ] && tr '\n' ' ' <"$1"; }
-NA_TEXT="$(script_text "$NEXT_ACTION_JS")"
+SETTLE_TEXT="$(script_text "$SETTLE_JS")"
 DD_TEXT="$(script_text "$DIFF_DRIVER_JS")"
 # Tokens of one command may sit in a JS array (`"--format", "kv"`): quotes and commas separate too.
 SEP="[\"',[:space:]]+"
@@ -51,14 +50,12 @@ readonly TMP_ROOT
 trap 'rm -rf "$TMP_ROOT"' EXIT
 harness_isolate "$TMP_ROOT/iso"
 unset CLAUDE_CODE_SESSION_ID
-mkdir -p "$TMP_ROOT/cwd"
-na_out() { [ -f "$NEXT_ACTION_JS" ] && (cd "$TMP_ROOT/cwd" && node "$NEXT_ACTION_JS" "$@" 2>&1); }
 choose_range() { # <json fields> ; prints the range chooseRange picks, "" when the driver is absent
   [ -f "$DIFF_DRIVER_JS" ] || return 0
   node -e 'const d=require(process.argv[1]);process.stdout.write(d.chooseRange(JSON.parse(process.argv[2])).range)' "$DIFF_DRIVER_JS" "$1" 2>&1
 }
 
-case_begin "diff-scope-driver-range-contract" "skills/run-tests/scripts/diff-scope-driver.js"
+case_begin "diff-scope-range-contract" "skills/run-tests/scripts/run-tests-driver/scope.js"
 
 # #1779: Tier 1/Tier 2 must resolve the SAME range, via --format kv (not the old bare --format
 # base, which reads as HEAD on a zero-commit branch and silently reviews nothing).
@@ -122,50 +119,13 @@ expect_match "S10t" "naming the filenames that make the terminator necessary" \
   'leading[- ](dash|hyphen)|option[- ]?(terminat|injection)|metachar|word[- ]split|newline' "$DD_TEXT"
 case_end
 
-case_begin "next-action-settle-and-baseline" "skills/run-tests/scripts/next-action.js"
-
-# #1689 / #3275: the settle branches are next-action.js's RUN= lines.
-if [ -f "$NEXT_ACTION_JS" ]; then pass "S12ptr2: next-action.js exists"; else fail "S12ptr2: $NEXT_ACTION_JS does not exist"; fi
-expect_match "S12" "a pass settles through the advance CLI (--step run_tests --complete), not the retired MARK_STEP sentinel" \
-  '^RUN=.*--advance --step run_tests --complete' "$(na_out --status pass --session sid-1689 --worktree /tmp/wt)"
-expect_match "S13" "and a failure prints the pending sentinel" \
-  '^RUN=.*<<WORKFLOW_MARK_STEP_run_tests_pending>>' "$(na_out --status fail --session sid-1689 --worktree /tmp/wt)"
-
-expect_match "S14" "next-action.js documents a recovery for failures unrelated to the diff" \
-  'unrelated|pre-?existing' "$NA_TEXT"
-expect_match "S16" "the evidence is shown in the same turn" \
-  'same turn' "$NA_TEXT"
-expect_match "S17" "and without the evidence the step stays pending for the user to judge" \
-  'pending' "$NA_TEXT"
-expect_match "S18" "next-action.js forbids the session-wide OFF sentinel for this purpose" \
-  'WORKFLOW_ENFORCE_WORKFLOW_OFF|EMERGENCY[_ ]OFF' "$NA_TEXT"
-
+case_begin "settle-has-no-retired-recovery" "skills/run-tests/scripts/run-tests-driver/settle.js"
 # #2431: bin/run-tests-baseline replaces self-reported recovery.
-expect_script_no_match "S2431-a2" "next-action.js does not carry the self-reported recovery chain" \
-  'surgical[- ]?recovery|same failure reproduces|reproduces on main' "$NEXT_ACTION_JS" "$NA_TEXT"
-
-expect_match "S2431-c" "a failing run hands the baseline classification to bin/run-tests-baseline" \
-  '^RUN=.*bin/run-tests-baseline' "$(na_out --status fail --session sid-1689 --worktree /tmp/wt)"
-
-expect_match "S2431-d" "next-action.js specifies the 600000 Bash tool timeout for the baseline call" \
-  '600000' "$NA_TEXT"
-
-# All four exit codes must be addressed: each prints an ACTION= line for the model.
-for _ex in 0:e 1:f 3:g 4:h; do
-  expect_match "S2431-${_ex#*:}" "next-action.js handles baseline exit ${_ex%%:*}" \
-    '^ACTION=' "$(na_out --baseline-exit "${_ex%%:*}" --session sid-1689 --worktree /tmp/wt)"
-done
-expect_match "S2431-h2" "and exit 4 sends the user to choose the base as in RNT-1" \
-  '^NEXT_HINT=.*(RNT-1|base)' "$(na_out --baseline-exit 4 --session sid-1689 --worktree /tmp/wt)"
-
-# #2517 entry, #2688: the user grant is retired (rest: tests/skills/feature-2544-run-tests-background-procedure.sh)
-expect_script_no_match "S2517-a2" "next-action.js does not name the retired baseline accept sentinel" \
-  'WORKFLOW_RUN_TESTS_BASELINE_ACCEPTED' "$NEXT_ACTION_JS" "$NA_TEXT"
-# Both outcomes must reach the RUN= line that launches the baseline CLI, not only `fail`.
-for _st in timeout runner-error; do
-  expect_match "S2517-c[$_st]" "a $_st run enters the baseline as well" \
-    '^RUN=.*bin/run-tests-baseline' "$(na_out --status "$_st" --session sid-1689 --worktree /tmp/wt)"
-done
+expect_script_no_match "S2431-a2" "the settlement does not carry the self-reported recovery chain" \
+  'surgical[- ]?recovery|same failure reproduces|reproduces on main' "$SETTLE_JS" "$SETTLE_TEXT"
+# #2517 entry, #2688: the user grant is retired.
+expect_script_no_match "S2517-a2" "the settlement does not name the retired baseline accept sentinel" \
+  'WORKFLOW_RUN_TESTS_BASELINE_ACCEPTED' "$SETTLE_JS" "$SETTLE_TEXT"
 case_end
 
 echo ""

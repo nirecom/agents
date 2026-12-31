@@ -120,7 +120,7 @@ A digest that could not be computed equals nothing.
 An accept settles only its own tests.
 When something else is open, the accept is recorded and `run_tests` stays pending:
 
-- `bin/run-tests-baseline` exits 1 and prints one `BASELINE_REMAINING: <factor>: <exit>` line per factor on stderr. Without such a line, exit 1 means the failures themselves are not accepted. `skills/run-tests/scripts/next-action.js` tells the two apart by these lines, passed with `--stderr-file`.
+- `bin/run-tests-baseline` exits 1 and prints one `BASELINE_REMAINING: <factor>: <exit>` line per factor on stderr. Without such a line, exit 1 means the failures themselves are not accepted. The `baseline` point of `skills/run-tests/scripts/run-tests-driver.js` does not read stderr: for exit 1 it prints the steps of both cases, each conditional on these lines.
 - `RUN_TESTS_UNRUNNABLE_ACCEPTED` names the remaining factors and their exits in its message.
 
 ### States written before #3115

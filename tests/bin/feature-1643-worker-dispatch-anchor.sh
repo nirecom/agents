@@ -105,6 +105,14 @@ echo "alt-secret" > "$ALT_RAW/alt-file.txt"
 MAIN="$(nodepath "$MAIN_RAW")"
 ALT="$(nodepath "$ALT_RAW")"
 
+# One real suite in the target, so an accepted dispatch leaves a marker file.
+SUITE_MARK="$TMPD/target-suite.ran"
+mkdir -p "$MAIN_RAW/tests"
+printf '%s\n' '{"tests":{"dir":"tests","categorization":"flat","testHarness":"off","caseMarker":"off"}}' > "$MAIN_RAW/.agents.json"
+printf '#!/usr/bin/env bash\n# %s: README.md\nprintf ran > "%s"\nexit 0\n' Tests "$(nodepath "$SUITE_MARK")" > "$MAIN_RAW/tests/target-suite.sh"
+git -C "${MAIN_RAW:?}" add .agents.json tests/target-suite.sh 2>/dev/null
+git -C "${MAIN_RAW:?}" commit -q --no-verify -m suite 2>/dev/null
+
 LINKED_RAW="$TMPD/linked-wt"
 git -C "$MAIN_RAW" worktree add -q -b feature/anchor-probe "$LINKED_RAW" >/dev/null 2>&1
 LINKED="$(nodepath "$LINKED_RAW")"
@@ -112,8 +120,16 @@ LINKED="$(nodepath "$LINKED_RAW")"
 NONGIT_RAW="$TMPD/plain-dir"; mkdir -p "$NONGIT_RAW"
 NONGIT="$(nodepath "$NONGIT_RAW")"
 
-printf '%s' "{\"cwd\":\"$MAIN\",\"test_args\":[],\"timeout_seconds\":15}" > "$PLANS_RAW/tr.json"
-PAYLOAD="$(nodepath "$PLANS_RAW/tr.json")"
+# new_payload — a payload is one-shot, so each dispatch gets its own; sets PAYLOAD.
+CTRL_RAW="$TMPD/wf/wd-anchor.control"; mkdir -p "$CTRL_RAW"
+PAYLOAD=""
+PAYLOAD_N=0
+new_payload() {
+    PAYLOAD_N=$((PAYLOAD_N + 1))
+    PAYLOAD="$CTRL_RAW/worker-test-runner-$PAYLOAD_N.json"
+    printf '%s' "{\"cwd\":\"$MAIN\",\"test_args\":[],\"timeout_seconds\":50}" > "$PAYLOAD"
+    PAYLOAD="$(nodepath "$PAYLOAD")"
+}
 
 # Fake agents checkout carrying BOTH trust markers (hooks/enforce-worktree.js + bin/).
 FAKE_CHECKOUT_RAW="$TMPD/fake-script-checkout"
@@ -133,8 +149,9 @@ mkdir -p "$SHIM_DIR"
 for real_bin in git gh uv docker bash; do
     real_path="$(command -v "$real_bin" 2>/dev/null || true)"
     [ -z "$real_path" ] && continue
+    # An absolute interpreter: "env bash" would find the bash shim itself and never end.
     cat > "$SHIM_DIR/$real_bin" <<SHIM
-#!/usr/bin/env bash
+#!$BASH
 printf '%s %s\n' "$real_bin" "\$*" >> "$SPAWN_LOG"
 exec "$real_path" "\$@"
 SHIM
@@ -167,7 +184,12 @@ case_a() {
     head_before="$(git -C "$ALT_RAW" rev-parse HEAD)"
     : > "$SPAWN_LOG"
 
+    new_payload
     run_dispatch "$ALT_RAW" test-runner "$MAIN" "$PAYLOAD"
+
+    # Positive evidence first: an inert alt repo means nothing if the worker never ran.
+    assert_eq "cwd-alt-repo/worker-reports-pass" "0/status: pass" "$DRC/$(printf '%s\n' "$DOUT" | grep '^status:' | head -1)"
+    assert_eq "cwd-alt-repo/target-suite-ran" "ran" "$(cat "$SUITE_MARK" 2>/dev/null)"
 
     after="$(snapshot "$ALT_RAW")"
     head_after="$(git -C "$ALT_RAW" rev-parse HEAD)"
@@ -283,24 +305,34 @@ TABLE
 # (c)/(d) argv[3] must be an existing, absolute, MAIN worktree root
 # ===========================================================================
 case_cd() {
-    local name arg want
-    while IFS='|' read -r name arg want; do
+    local name arg want msg
+    while IFS='|' read -r name arg want msg; do
         [ -z "$name" ] && continue
         case "$name" in \#*) continue ;; esac
         name="$(echo "$name" | xargs)"
         arg="$(echo "$arg" | xargs)"
         want="$(echo "$want" | xargs)"
         impl_missing "mainroot/$name" "$DISPATCH_JS" "bin/worker-dispatch.js" && continue
+        msg="$(echo "$msg" | xargs)"
+        new_payload
         run_dispatch "$MAIN_RAW" test-runner "$arg" "$PAYLOAD"
         assert_eq "mainroot/$name" "$want" "$DRC"
+        # The first line names the target root; a payload refusal would be a YAML status instead.
+        assert_eq "mainroot/$name/refused-for-the-target-root" "worker-dispatch: target-main-root $msg" "$(printf '%s\n' "$DOUT" | head -1)"
+        case "$DOUT" in *payload:*) fail "mainroot/$name/not-a-payload-refusal — $DOUT" ;; *) pass "mainroot/$name/not-a-payload-refusal" ;; esac
     done <<TABLE
-linked-worktree   | $LINKED                     | 2
-non-git-dir       | $NONGIT                     | 2
-non-existent      | $TMPD/nope/nope             | 2
-relative-dot      | .                           | 2
-relative-path     | ./mainrepo                  | 2
-plans-dir-as-root | $PLANS                      | 2
+linked-worktree   | $LINKED                     | 2 | is not a main worktree
+non-git-dir       | $NONGIT                     | 2 | is not a git repository
+non-existent      | $TMPD/nope/nope             | 2 | does not exist
+relative-dot      | .                           | 2 | must be an absolute path
+relative-path     | ./mainrepo                  | 2 | must be an absolute path
+plans-dir-as-root | $PLANS                      | 2 | is not a git repository
 TABLE
+    # The same dispatch with only the target root corrected is accepted.
+    impl_missing "mainroot/control-main-worktree" "$DISPATCH_JS" "bin/worker-dispatch.js" && return
+    new_payload
+    run_dispatch "$MAIN_RAW" test-runner "$MAIN" "$PAYLOAD"
+    assert_eq "mainroot/control-main-worktree-accepted" "0/status: pass" "$DRC/$(printf '%s\n' "$DOUT" | grep '^status:' | head -1)"
 }
 
 # ===========================================================================

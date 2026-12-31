@@ -75,13 +75,13 @@ dispatch_worker() {
 
 dfield() { printf '%s\n' "$DOUT" | sed -n "s/^$1: //p" | head -1 | tr -d '"'; }
 
-# write_doc_append_payload <merge_commit> — merge_commit is `text` in the
+# write_doc_append_payload <arm> <merge_commit> — merge_commit is `text` in the
 # registry payloadSpec, so free text really does reach the CLI's own validator.
 write_doc_append_payload() {
-    local p="$PLANS_RAW/doc-append-payload.json"
-    cat > "$p" <<PAYEOF
+    local p="$WFDIR_RAW/wd1812-leak-session.control/worker-doc-append-$1.json"
+    mkdir -p "${p%/*}"; cat > "$p" <<PAYEOF
 {"mode":"compose","notes_path":"$(nodepath "$WT_RAW/WORKTREE_NOTES.md")",
- "branch":"$BRANCH","pr_number":"1812","merge_commit":"$1",
+ "branch":"$BRANCH","pr_number":"1812","merge_commit":"$2",
  "pr_title":"secret leak probe","closes_issues_count":0,
  "cwd":"$(nodepath "$WT_RAW")","artifact_dir":"$PLANS"}
 PAYEOF
@@ -93,7 +93,7 @@ PAYEOF
 # token never reaches the worker: containment by redirect, asserted as absence.
 arm_doc_append_contained() {
     local p
-    p="$(write_doc_append_payload "0123456789abcdef0123456789abcdef01234567")"
+    p="$(write_doc_append_payload a1 "0123456789abcdef0123456789abcdef01234567")"
     dispatch_worker doc-append "$p"
 
     if [ "$(dfield status)" != "failed" ]; then
@@ -133,7 +133,7 @@ arm_doc_append_contained() {
 # redacts anything, so A1's absence is redirect-shaped, not redaction-shaped.
 arm_doc_append_leak() {
     local p
-    p="$(write_doc_append_payload "$LEAK_HOOK_TOKEN")"
+    p="$(write_doc_append_payload a2 "$LEAK_HOOK_TOKEN")"
     dispatch_worker doc-append "$p"
 
     if [ "$(dfield status)" != "failed" ]; then
@@ -167,8 +167,8 @@ arm_commit_push() {
     printf 'change\n' >> "$WT_RAW/README.md"
     git -C "$WT_RAW" -c core.hooksPath=/dev/null add README.md >/dev/null 2>&1
 
-    local p="$PLANS_RAW/commit-push-payload.json"
-    cat > "$p" <<PAYEOF
+    local p="$WFDIR_RAW/wd1812-leak-session.control/worker-commit-push.json"
+    mkdir -p "${p%/*}"; cat > "$p" <<PAYEOF
 {"commit_message":"chore(1812): secret leak probe","branch":"$BRANCH",
  "worktree_path":"$(nodepath "$WT_RAW")","session_id":"wd1812-leak-session",
  "enforce_worktree":"off","artifact_dir":"$PLANS"}

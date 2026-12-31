@@ -1,12 +1,14 @@
 "use strict";
 // Tests: hooks/lib/qcd-kpi/inject.js, hooks/lib/pm-instructions/inject.js, hooks/session-start.js, hooks/post-compact.js
-// Tags: TL2, scope:issue-specific, qcd-kpi, issue-3228, pm-session, session-start, post-compact, fail-open, conv-lang, install-marker, job-log, pm-level
+// Tags: TL2, scope:issue-specific, qcd-kpi, issue-3228, pm-session, session-start, post-compact, fail-open, conv-lang, install-marker, job-log, pm-level, issue-3331, omitted-line
 // #3228 S8 (detail plan): renderQcdKpiBlock(now) reads the QCD-KPI ledger: header [qcd-kpi] (level pml2: the census header [qcd-kpi qcd_max_fixer_sessions=…]), one line per broken line, one `unmeasured:` line, a no-ledger line, null when nothing to say,
 // 2048 bytes at most. The PM role gets it after the duties block from both SessionStart and PostCompact.
-// The #3228 p3-5/6/7/9 render cases (opts.level, empty rows, value unit) live in feature-3228-qcd-kpi/inject-p3-cases.js.
+// Split, in feature-3228-qcd-kpi/: inject-p3-cases.js (opts.level, empty rows, value unit); omitted-cases.js (byte cap, #3331 omitted line).
 // Assumed: the child env's CONV_LANG picks the reference label (japanese -> the Japanese label, english/noop -> reference).
-// TL3 gap: a real Claude Code host feeding the injected text to the model.
 // lang-check: ignore -- the Japanese reference label is user-facing output pinned by tests (functional data).
+// TL3 gap (what this test does NOT catch):
+// - a real Claude Code host feeding the injected text to the model.
+// Closest-to-action mitigation: checked at WORKFLOW_USER_VERIFIED preflight via bin/check-verification-gate.sh category: hook-registration.
 
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const { after, test } = require("node:test");
@@ -44,12 +46,12 @@ function stateWith(rows) {
   fs.writeFileSync(path.join(dir, "logs", "qcd-kpi-spike.json"), JSON.stringify({ computed_at: NOW, day: NOW.slice(0, 10), spikes: [], data_short: 0 }));
   return dir;
 }
-// block(rows, env) -> renderQcdKpiBlock's output in a child (null, or the text).
-function block(rows, env = {}) {
+// block(rows, env, opts) -> renderQcdKpiBlock(NOW, opts)'s output in a child (null, or the text).
+function block(rows, env = {}, opts = undefined) {
   const e = Object.assign({}, process.env, { AGENTS_STATE_DIR: stateWith(rows), AGENTS_MAIN_ROOT: CFG, CONV_LANG: "english", CLAUDE_CONFIG_DIR: NO_SESSIONS_CONFIG, HOME, USERPROFILE: HOME }, env);
   delete e.CLAUDE_CODE_SESSION_ID;
   if (!("MAX_SESSIONS_PER_HOST" in env)) delete e.MAX_SESSIONS_PER_HOST;
-  const r = cp.spawnSync(process.execPath, [PROBE, NOW], { cwd: TMP, env: e, encoding: "utf8", timeout: 30000 });
+  const r = cp.spawnSync(process.execPath, [PROBE, NOW, ...(opts ? [JSON.stringify(opts)] : [])], { cwd: TMP, env: e, encoding: "utf8", timeout: 30000 });
   if (r.status !== 0) throw new Error(`probe exit=${r.status}: ${String(r.stderr).split("\n").find((l) => /Error|Cannot find/.test(l)) || r.stderr}`);
   return JSON.parse(r.stdout).out;
 }
@@ -68,11 +70,11 @@ test("3228 S8: with no level the header is exactly [qcd-kpi]; neither QCD_MAX_SE
   assert.ok(!out.includes("QCD_MAX_SESSIONS") && !out.includes("qcd_max_fixer_sessions"), out);
 });
 // #3228 p3-7: a space separates the value from its unit (`value=200 h`), was `value=200h`.
-test("3228 S8: a broken HARD line -> `<id> HARD value=<v> <unit> baseline=<b> line=<term> owner=<pm> measured=<date>`", () => {
-  assert.match(block(BREACH), /^D-TTR HARD value=200 h baseline=24 line=.*abs.* owner=pm-ownera0001 measured=2026-12-05/m);
+test("3228 S8: a broken HARD line -> `<id> HARD value=<v> <unit> baseline=<b> line=<term> owner=<pm> measured=<full ledger time>`", () => {
+  assert.match(block(BREACH), /^D-TTR HARD value=200 h baseline=24 line=.*abs.* owner=pm-ownera0001 measured=2026-12-05T02:00:00\.000Z$/m);
 });
 test("3228 S8 (#3328 WARN): a broken WARN line is shown with its own term", () => {
-  assert.match(block(BREACH), /^D-OIS WARN value=690 count baseline=680 line=.*ratio.* owner=pm-ownerb0001 measured=2026-12-05/m);
+  assert.match(block(BREACH), /^D-OIS WARN value=690 count baseline=680 line=.*ratio.* owner=pm-ownerb0001 measured=2026-12-05T02:00:00\.000Z$/m);
 });
 test("3228 S8: a measured row with no broken line is not shown", () => {
   assert.ok(!/^C-RTR\b/m.test(block(BREACH)), block(BREACH));
@@ -163,67 +165,24 @@ test("3228 S8: a non-reference line carries no label", () => {
 });
 caseEnd();
 
+const OMIT = require("./feature-3228-qcd-kpi/omitted-cases")({ block });
 caseBegin("render-cap", "hooks/lib/qcd-kpi/inject.js");
-test("3228 S8: many broken rows still fit 2048 bytes and keep the header", () => {
-  const rows = Array.from({ length: 60 }, (_, i) => F.ledgerRow({ kpi_id: `Z${i}`, unit: "h", value: 99999, owner_pm: "pm-longowner0001", measured_at: fresh, hard: broke(["abs"]) }));
-  const out = block(rows);
-  assert.ok(Buffer.byteLength(out, "utf8") <= 2048, `${Buffer.byteLength(out, "utf8")} bytes`);
-  assert.ok(out.startsWith("[qcd-kpi"), out.slice(0, 80));
-  assert.match(out, /^Z0 HARD/m);
-});
-// Over 2048 bytes (detail Risks): rows drop lowest priority first (a larger number is lower, as in
-// render-breaches) and the last line carries the dropped count. Assumed form: that count as a bare number
-// next to dropped/omitted/more, in any wording.
-const MIXED = [
-  ...Array.from({ length: 30 }, (_, i) => F.ledgerRow({ kpi_id: `L${i}`, unit: "h", value: 99999, priority: 9, owner_pm: "pm-longowner0001", measured_at: fresh, hard: broke(["abs"]) })),
-  ...Array.from({ length: 30 }, (_, i) => F.ledgerRow({ kpi_id: `M${i}`, unit: "h", value: 99999, priority: 5, owner_pm: "pm-longowner0001", measured_at: fresh, hard: broke(["abs"]) })),
-  F.ledgerRow({ kpi_id: "H0", unit: "h", value: 99999, priority: 1, owner_pm: "pm-longowner0001", measured_at: fresh, hard: broke(["abs"]) }),
-];
-const shown = (out, p) => out.split("\n").filter((l) => new RegExp(`^${p}\\d+ `).test(l)).length;
-test("3228 S8: over 2048 bytes the high-priority row stays", () => {
-  const out = block(MIXED);
-  assert.ok(Buffer.byteLength(out, "utf8") <= 2048, `${Buffer.byteLength(out, "utf8")} bytes`);
-  assert.match(out, /^H0 HARD/m);
-});
-test("3228 S8: over 2048 bytes the lowest-priority rows drop first", () => {
-  const out = block(MIXED);
-  assert.ok(shown(out, "L") + shown(out, "M") < 60, "nothing was dropped");
-  if (shown(out, "L") > 0) assert.strictEqual(shown(out, "M"), 30, out);
-});
-test("3228 S8: over 2048 bytes the last line carries the dropped count", () => {
-  const out = block(MIXED);
-  const dropped = 61 - shown(out, "H") - shown(out, "M") - shown(out, "L");
-  const last = out.split("\n").filter(Boolean).pop();
-  assert.match(last, /dropped|omitted|more/i, last);
-  assert.ok((last.match(/\d+/g) || []).map(Number).includes(dropped), `dropped=${dropped}: ${last}`);
-});
+OMIT.cap();
 caseEnd();
-
 caseBegin("render-cap-keeps-unmeasured-count", "hooks/lib/qcd-kpi/inject.js");
-// Many unmeasured rows with long reasons and many broken rows: the `unmeasured:` line survives the cap with
-// whole leading ids and a `+N more` suffix, so the total count is still readable.
-const LONG = "gh failed: HTTP 502 Bad Gateway while fetching the merged pull requests of the window";
-const UNM_CAP = [
-  ...Array.from({ length: 40 }, (_, i) => F.ledgerRow({ kpi_id: `U${i}`, status: "unmeasured", value: null, reason: LONG, measured_at: fresh })),
-  ...Array.from({ length: 40 }, (_, i) => F.ledgerRow({ kpi_id: `B${i}`, unit: "h", value: 99999, priority: 3, owner_pm: "pm-longowner0001", measured_at: fresh, hard: broke(["abs"]) })),
-];
-test("3228 C6: over 2048 bytes the `unmeasured:` line stays, with whole ids and `+N more`", () => {
-  const out = block(UNM_CAP);
-  assert.ok(Buffer.byteLength(out, "utf8") <= 2048, `${Buffer.byteLength(out, "utf8")} bytes`);
-  const line = out.split("\n").find((l) => l.startsWith("unmeasured:"));
-  assert.ok(line, out);
-  const m = line.match(/, \+(\d+) more$/) || line.match(/^unmeasured: \+(\d+) more$/);
-  assert.ok(m, line);
-  const ids = line.replace(/^unmeasured: /, "").split(", ").filter((x) => !/^\+\d+ more$/.test(x));
-  assert.ok(ids.length > 0, line);
-  for (const id of ids) assert.match(id, /^U\d+\(gh failed: HTTP 502 .*window\)$/, `cut mid-id: ${id}`);
-  assert.strictEqual(ids.length + Number(m[1]), 40, line);
-});
-test("3228 C6: the broken rows still get the room the `unmeasured:` line leaves", () => {
-  const out = block(UNM_CAP);
-  assert.match(out, /^B0 HARD/m);
-  assert.match(out.split("\n").filter(Boolean).pop(), /dropped/);
-});
+OMIT.unmeasuredCount();
+caseEnd();
+caseBegin("render-omitted-line", "hooks/lib/qcd-kpi/inject.js");
+OMIT.omittedLine();
+caseEnd();
+caseBegin("render-omitted-line-boundary", "hooks/lib/qcd-kpi/inject.js");
+OMIT.boundary();
+caseEnd();
+caseBegin("render-omitted-line-minimal-forms", "hooks/lib/qcd-kpi/inject.js");
+OMIT.minimalForms();
+caseEnd();
+caseBegin("render-omitted-line-every-kpi-broken", "hooks/lib/qcd-kpi/inject.js");
+OMIT.everyKpiBroken();
 caseEnd();
 
 const P3 = require("./feature-3228-qcd-kpi/inject-p3-cases")({ TMP, CFG, NOW, stateWith });

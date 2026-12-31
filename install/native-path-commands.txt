@@ -1,0 +1,13 @@
+# native-path-commands.txt
+# Single source of truth (CPR-SSOT) for the bin/ commands a terminal runs directly with the OS's own node.
+#
+# Consumed by BOTH installers, each looping over this file:
+#   install/win/dotfileslink.ps1   -> .ps1, .cmd and Git Bash launchers via Write-Launcher
+#   install/linux/dotfileslink.sh  -> ln -sf symlink
+# Unlike install/path-exposed-commands.txt, no launcher goes through WSL and bash-guard allows no name listed here.
+#
+# Format: one command name per line. Lines starting with `#` are comments;
+#         blank lines are ignored. Names must match a node script under bin/.
+
+wf-spawn
+pm-spawn

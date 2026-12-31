@@ -274,7 +274,7 @@ function checkBinding(payload, state, ctx) {
   if (!samePath(rec.target_main_root, state.target_main_root)) {
     return "finalize session binding record target_main_root does not match the state file";
   }
-  if (!paths.bindingStateMatches(rec.state_file_path, payload.state_file_path, sessionId, payload.root_issue_number)) {
+  if (!paths.bindingStateMatches(rec.state_file_path, payload.state_file_path)) {
     return "finalize session binding record points at a different state file";
   }
   if (Number(state.root_issue_number) !== Number(payload.root_issue_number)) {

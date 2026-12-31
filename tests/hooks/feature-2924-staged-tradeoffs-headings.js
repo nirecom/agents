@@ -1,6 +1,6 @@
 "use strict";
 // tests/hooks/feature-2924-staged-tradeoffs-headings.js
-// Tests: hooks/lib/plan-schema.js, bin/sweep-plan-headings.js
+// Tests: hooks/lib/plan-schema.js, bin/sweep-plan-headings.js, hooks/lib/lint-plan-lang.js
 // Tags: TL1, TL2, hooks, plan-schema, sweep, accepted-tradeoffs, staged-heading, lint-plan-lang, table-driven, scope:issue-specific
 // lang-check: ignore — the assertions match plan-language marker values and plan text the code under test emits (functional data).
 // #2924: each plan stage writes its own `## Accepted Tradeoffs (<stage>)`; the legacy
@@ -109,7 +109,7 @@ test("CLI --accepted-tradeoffs-headings lists the 3 staged headings and the lega
 });
 caseEnd();
 
-caseBegin("lint-plan-lang-accepts-staged-and-legacy", "hooks/lib/plan-schema.js");
+caseBegin("lint-plan-lang-accepts-staged-and-legacy", "hooks/lib/lint-plan-lang.js");
 const { lintPlanLang } = require(path.join(ROOT, "hooks", "lib", "lint-plan-lang.js"));
 const LINT_CASES = [
   { name: "intent-staged", type: "intent", heading: "Accepted Tradeoffs (intent)" },

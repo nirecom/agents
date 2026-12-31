@@ -221,13 +221,18 @@ test("session-start-writes-same-lineage", () => noNewFailures(failures, () => {
     inherit("p4-up", "p4-root");
     const explicit = inherit("p4-explicit", "p4-up");
     const preload = path.join(SCRATCH, "force-upstream.js");
-    fs.writeFileSync(preload, `const b = require(${JSON.stringify(path.join(F.ROOT, "hooks/workflow-state"))});\n` +
-      "b.resolveInheritanceUpstream = () => ({ upstream: { session_id: 'p4-up' }, decision: 'inherited', candidateSessionId: 'p4-up', ancestors: [] });\n");
+    // NODE_OPTIONS, not -r: the hook may resolve the upstream in a child process, which must get the same stub.
+    const barrels = ["hooks/workflow-state/inheritance", "hooks/workflow-state"].map((m) => path.join(F.ROOT, m));
+    fs.writeFileSync(preload, `for (const m of ${JSON.stringify(barrels)}) require(m).resolveInheritanceUpstream = ` +
+      "() => ({ upstream: { session_id: 'p4-up' }, decision: 'inherited', candidateSessionId: 'p4-up', ancestors: [] });\n");
     const home = fs.mkdtempSync(path.join(SCRATCH, "home-"));
     const tbase = fs.mkdtempSync(path.join(SCRATCH, "transcripts-"));
-    const env = Object.assign({}, process.env, { HOME: home, USERPROFILE: home, CLAUDE_TRANSCRIPT_BASE_DIR: tbase });
+    const env = Object.assign({}, process.env, {
+      HOME: home, USERPROFILE: home, CLAUDE_TRANSCRIPT_BASE_DIR: tbase,
+      NODE_OPTIONS: `--require "${preload.replace(/\\/g, "/")}"`,
+    });
     delete env.CLAUDE_CODE_SESSION_ID;
-    const run = spawnSync(process.execPath, ["-r", preload, path.join(F.ROOT, "hooks/session-start.js")], {
+    const run = spawnSync(process.execPath, [path.join(F.ROOT, "hooks/session-start.js")], {
       cwd: home, env, encoding: "utf8", timeout: 60000,
       input: JSON.stringify({ session_id: "p4-ss", source: "resume", transcript_path: path.join(tbase, "p4-ss.jsonl") }),
     });

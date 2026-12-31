@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# History docs search procedure for survey-history (SH-4b).
+# History docs search procedure for survey-history.
 set -euo pipefail
 cat <<'TEMPLATE'
 History docs entries since issue opened (follow progressive disclosure per skills/_shared/file-investigation.md):
