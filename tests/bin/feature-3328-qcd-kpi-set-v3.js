@@ -5,7 +5,7 @@
 // definition_hash kept; set.js normalizes `soft` on load, rejects a row holding both, applies the id format only from
 // ID_FORMAT_FROM_VERSION (3), compares ids through canonicalId and rejects colliding `.env` names. measure and
 // show carry an old-id history over to the new id; measure warns on stderr about orphan / old-form QCD_* names.
-// TL3 gap: the nightly scheduler running measure on a real ledger is covered by the installer tests.
+// TL3 gap: the cron jobs timer running measure on a real ledger is covered by the installer tests.
 
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const { after, beforeEach, test } = require("node:test");

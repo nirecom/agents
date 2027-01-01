@@ -1,6 +1,6 @@
 "use strict";
 // Tests: bin/lib/bash-path.js, bin/lib/audit-test-debt/audit.js, bin/lib/test-compute-node/local.js
-// Tags: TL2, scope:issue-specific, audit-test-debt, test-debt, bash-path, git-bash, nightly-jobs, pwsh-not-required, full-generation
+// Tags: TL2, scope:issue-specific, audit-test-debt, test-debt, bash-path, git-bash, cron-jobs, pwsh-not-required, full-generation
 // #2488: every bash the audit starts (tests/run-all.sh, select-tests.sh, heavy.sh, local-run-file.sh) is
 // AGENTS_BASH_PATH when it is set, else "bash". A driver child patches child_process.spawnSync before it loads
 // bin/audit-test-debt and logs the command each script was started with (node cannot spawn a .sh/.cmd shim on win32).
@@ -14,6 +14,7 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const S = require("./feature-2488-audit-test-debt/_shared");
 const D = require("./feature-2488-audit-test-debt/_delta");
+const { TIMER, jobRow, makeRunner, endRows } = require("./feature-3228-cron-jobs/runner");
 
 const restore = isolate();
 after(() => { restore(); S.cleanup(); });
@@ -59,7 +60,7 @@ function auditSpawns(bashEnv) {
   fs.writeFileSync(log, "");
   const env = Object.assign({}, process.env, { RUN_ALL_CACHE_DIR: f.cache, HOME: f.home, ATD_SPAWN_LOG: log,
     GIT_CEILING_DIRECTORIES: path.dirname(f.repo) });
-  for (const k of ["AGENTS_BASH_PATH", "NIGHTLY_JOBS_BASH", "CLAUDE_CODE_SESSION_ID", "TEST_COMPUTE_NODE"]) delete env[k];
+  for (const k of ["AGENTS_BASH_PATH", "CRON_JOBS_BASH", "CLAUDE_CODE_SESSION_ID", "TEST_COMPUTE_NODE"]) delete env[k];
   if (bashEnv) env.AGENTS_BASH_PATH = bashEnv;
   const r = spawnSync(process.execPath, [driver, S.CLI, "--node", "local", "--dry-run"],
     { cwd: f.repo, env, encoding: "utf8", timeout: 100000 });
@@ -208,30 +209,25 @@ test("3228 p3-3 audit: an empty stderr leaves the message unchanged (no tail cla
 });
 caseEnd();
 
-// #3228 p3-3 end to end: bin/nightly-jobs runs the real bin/audit-test-debt (a job wrapper cds into the fixture
+// #3228 p3-3 end to end: `cron-jobs run` runs the real bin/audit-test-debt (a job wrapper cds into the fixture
 // repo) whose run-all prints 15 long stderr lines plus its cwd and exits 5 on --print-plan; the runner's
-// nightly-jobs.jsonl row must carry the redacted, capped tail in stderr_tail.
+// cron-jobs.jsonl end row must carry the redacted, capped tail in stderr_tail.
 const PLAN_FAIL_RUN_ALL = "#!/usr/bin/env bash\nif [ \"${1:-}\" = \"--print-plan\" ]; then\n" +
   "  for i in $(seq -w 0 14); do echo \"ERR-LINE-$i $(printf 'z%.0s' $(seq 1 200))\" >&2; done\n" +
   "  echo \"CWD-LINE $(cygpath -m \"$PWD\" 2>/dev/null || echo \"$PWD\")\" >&2\n  exit 5\nfi\nexit 0\n";
-caseBegin("nightly-row-carries-print-plan-stderr-tail", "bin/lib/audit-test-debt/audit.js");
-test("3228 p3-3 nightly: the audit-test-debt row's stderr_tail holds the redacted tail (10 lines, 1500 chars)", () => {
+caseBegin("cron-jobs-row-carries-print-plan-stderr-tail", "bin/lib/audit-test-debt/audit.js");
+test("3228 p3-3 cron jobs: the audit-test-debt row's stderr_tail holds the redacted tail (10 lines, 1500 chars)", () => {
   const f = S.auditedRepo({ "tests/run-all.sh": PLAN_FAIL_RUN_ALL });
-  const work = S.tmpDir("nightly-tail");
+  const work = S.tmpDir("cron-jobs-tail");
   const wrapper = path.join(work, "atd-job.js");
   fs.writeFileSync(wrapper, `process.chdir(${JSON.stringify(f.repo)});\nprocess.argv = [process.argv[0], ${JSON.stringify(S.CLI)},`
     + ` "--node", "local", "--dry-run"];\nrequire(${JSON.stringify(S.CLI)});\n`);
-  const jobs = path.join(work, "jobs.json");
-  fs.writeFileSync(jobs, JSON.stringify([{ name: "audit-test-debt", bin: wrapper }]));
-  const state = path.join(work, "agents-state");
-  const env = Object.assign({}, process.env, { RUN_ALL_CACHE_DIR: f.cache, HOME: f.home, AGENTS_STATE_DIR: state,
-    GIT_CEILING_DIRECTORIES: path.dirname(f.repo), WORKFLOW_STATE_DIR: path.join(work, "wf"), WORKFLOW_PLANS_DIR: path.join(work, "plans") });
-  for (const k of ["AGENTS_BASH_PATH", "NIGHTLY_JOBS_BASH", "CLAUDE_CODE_SESSION_ID", "TEST_COMPUTE_NODE"]) delete env[k];
-  const r = spawnSync(process.execPath, [path.join(S.ROOT, "bin", "nightly-jobs"), "--jobs", jobs, "--bash", realBash()],
-    { cwd: work, env, encoding: "utf8", timeout: 120000 });
-  const log = path.join(state, "logs", "nightly-jobs.jsonl");
-  assert.ok(fs.existsSync(log), `no nightly-jobs.jsonl; runner stderr: ${String(r.stderr).slice(-800)}`);
-  const row = fs.readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).pop();
+  const R = makeRunner(work);
+  const env = R.env({ RUN_ALL_CACHE_DIR: f.cache, HOME: f.home, GIT_CEILING_DIRECTORIES: path.dirname(f.repo) });
+  delete env.TEST_COMPUTE_NODE;
+  const r = R.run(["run", ...TIMER, "--bash", realBash()], { jobs: [jobRow("audit-test-debt", wrapper)], env, timeout: 120000 });
+  const row = endRows(path.join(env.AGENTS_STATE_DIR, "logs", "cron-jobs.jsonl")).pop();
+  assert.ok(row, `no end row in cron-jobs.jsonl; runner stderr: ${String(r.stderr).slice(-800)}`);
   assert.equal(row.name, "audit-test-debt");
   assert.notEqual(row.exit_code, 0, "the failed plan listing must fail the job");
   const m = TAIL_RE.exec(row.stderr_tail);

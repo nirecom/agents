@@ -1,6 +1,6 @@
 "use strict";
-// Commit fixture of tests/hooks/feature-2507-precommit-node.js and -commit-edge.js (#2507). Holds
-// no case markers.
+// Commit fixture of tests/hooks/feature-2507-precommit-commit-flow.js and -commit-edge.js (#2507).
+// Holds no case markers.
 // One template repo carries this checkout's hooks/ and bin/, a synthetic private-info list and
 // stub gate checkers; each case copies it and runs a real `git commit` through its hooks/.
 const assert = require("node:assert");

@@ -1,7 +1,7 @@
 "use strict";
 // Tests: bin/lib/audit-test-debt/preflight.js, bin/lib/audit-test-debt/cli.js
 // Tags: TL2, scope:issue-specific, audit-test-debt, test-debt, preflight, bash-path, git-https-access, pwsh-not-required, full-generation
-// #2488: preflight({git, access, env, spawn, platform}) -> {ok, lines} stops a nightly audit before it fetches: the
+// #2488: preflight({git, access, env, spawn, platform}) -> {ok, lines} stops a scheduled audit before it fetches: the
 // AGENTS_BASH_PATH bash must run, the wrapped git must read access.expectedUrl (a same-length insteadOf beats it),
 // and `git ls-remote -q origin HEAD` must reach origin; each failure names its exits. The lib cases inject git/spawn;
 // the cli cases run bin/audit-test-debt on a fixture repo (file origin, no forge, no network).
@@ -48,14 +48,14 @@ function spawnRec(status, uname = "Linux") {
 }
 const text = (r) => (r.lines || []).join("\n");
 
-caseBegin("preflight-failing-bash-names-nightly-jobs-bash", "bin/lib/audit-test-debt/preflight.js");
-test("preflight: an AGENTS_BASH_PATH bash that exits 1 fails before ls-remote and names NIGHTLY_JOBS_BASH", () => {
+caseBegin("preflight-failing-bash-names-cron-jobs-bash", "bin/lib/audit-test-debt/preflight.js");
+test("preflight: an AGENTS_BASH_PATH bash that exits 1 fails before ls-remote and names CRON_JOBS_BASH", () => {
   const git = fakeGit();
   const spawn = spawnRec(1);
   const r = preflight({ git, access: GH_ACCESS, env: { AGENTS_BASH_PATH: process.execPath }, spawn, platform: "linux" });
   assert.equal(r.ok, false, text(r));
   assert.ok(spawn.calls.length >= 1, "the bash was probed");
-  assert.match(text(r), /NIGHTLY_JOBS_BASH/);
+  assert.match(text(r), /CRON_JOBS_BASH/);
   assert.equal(git.lsRemoted(), false, "no ls-remote after a failed bash check");
 });
 caseEnd();
@@ -98,11 +98,11 @@ for (const [label, pushUrl] of [
 caseEnd();
 
 caseBegin("preflight-win32-bash-must-be-msys", "bin/lib/audit-test-debt/preflight.js");
-test("preflight: on win32 an AGENTS_BASH_PATH bash whose uname says Linux (WSL) fails before ls-remote naming NIGHTLY_JOBS_BASH", () => {
+test("preflight: on win32 an AGENTS_BASH_PATH bash whose uname says Linux (WSL) fails before ls-remote naming CRON_JOBS_BASH", () => {
   const git = fakeGit();
   const r = preflight({ git, access: GH_ACCESS, env: { AGENTS_BASH_PATH: process.execPath }, spawn: spawnRec(0, "Linux"), platform: "win32" });
   assert.equal(r.ok, false, text(r));
-  assert.match(text(r), /NIGHTLY_JOBS_BASH/);
+  assert.match(text(r), /CRON_JOBS_BASH/);
   assert.equal(git.lsRemoted(), false, "no ls-remote after a refused bash");
 });
 test("preflight: on win32 an AGENTS_BASH_PATH bash whose uname says MINGW64_NT-10.0 passes", () => {
@@ -149,10 +149,10 @@ test("preflight: a working AGENTS_BASH_PATH bash and an as-is reachable origin p
 caseEnd();
 
 // cliRun(f, extraEnv) — bin/audit-test-debt --dry-run with extraEnv laid over the CLI env (AGENTS_BASH_PATH /
-// NIGHTLY_JOBS_BASH removed first, so only what a case sets applies).
+// CRON_JOBS_BASH removed first, so only what a case sets applies).
 function cliRun(f, extraEnv) {
   const saved = {};
-  for (const k of ["AGENTS_BASH_PATH", "NIGHTLY_JOBS_BASH"].concat(Object.keys(extraEnv))) { saved[k] = process.env[k]; delete process.env[k]; }
+  for (const k of ["AGENTS_BASH_PATH", "CRON_JOBS_BASH"].concat(Object.keys(extraEnv))) { saved[k] = process.env[k]; delete process.env[k]; }
   Object.assign(process.env, extraEnv);
   try {
     return cli(f, DRY);
@@ -162,11 +162,11 @@ function cliRun(f, extraEnv) {
 }
 
 caseBegin("cli-preflight-failure-exits-1-before-fetch", "bin/lib/audit-test-debt/cli.js");
-test("cli: an AGENTS_BASH_PATH that does not exist exits 1 naming NIGHTLY_JOBS_BASH, and no checkout is made", () => {
+test("cli: an AGENTS_BASH_PATH that does not exist exits 1 naming CRON_JOBS_BASH, and no checkout is made", () => {
   const f = S.auditedRepo();
   const r = cliRun(f, { AGENTS_BASH_PATH: path.join(f.home, "no-such-bash") });
   assert.equal(r.status, 1, r.out);
-  assert.match(r.out, /NIGHTLY_JOBS_BASH/);
+  assert.match(r.out, /CRON_JOBS_BASH/);
   assert.equal(fs.existsSync(paths(f).checkout), false, "the state checkout is not created");
 });
 test("cli: an unreachable file origin exits 1 with the preflight's ssh-agent pass-through note, and no checkout is made", () => {

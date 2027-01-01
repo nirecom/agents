@@ -1,0 +1,20 @@
+[
+  {
+    "name": "qcd-kpi",
+    "command": ["bin/qcd-kpi", "measure"],
+    "cadence": "every-slot",
+    "key": "RUN_QCD_KPI"
+  },
+  {
+    "name": "qcd-kpi-backfill",
+    "command": ["bin/qcd-kpi", "backfill"],
+    "cadence": "daily",
+    "key": "RUN_QCD_KPI"
+  },
+  {
+    "name": "audit-test-debt",
+    "command": ["bin/audit-test-debt"],
+    "cadence": "daily",
+    "key": "RUN_AUDIT_TEST_DEBT"
+  }
+]

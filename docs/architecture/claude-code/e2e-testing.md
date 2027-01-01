@@ -116,7 +116,7 @@ Tool definitions, skill descriptions and CLAUDE.md files are input tokens a TL3 
 
 ## TL3 selection by diff (#3333)
 
-With `RUN_TL3=on`, `bin/select-tests.sh` asks `bin/lib/tl3-relevance.js` which TL3 tests the diff can break. The scheduled nightly runs cover the others, each about once in 7 days. A TL3 is selected when any of these holds:
+With `RUN_TL3=on`, `bin/select-tests.sh` asks `bin/lib/tl3-relevance.js` which TL3 tests the diff can break. The scheduled runs of the cron jobs cover the others, each about once in 7 days. A TL3 is selected when any of these holds:
 
 - The diff changes the test itself or a file in the directory of the same name.
 - The diff changes a target of its `Tests:` header, a file in the target's directory of the same name, or a file the target loads directly (one step; a markdown target "loads" the repo paths it names).

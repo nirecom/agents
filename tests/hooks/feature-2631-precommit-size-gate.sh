@@ -26,12 +26,12 @@ unset CLAUDE_CODE_SESSION_ID CODE_FILE_EXTENSIONS 2>/dev/null || true
 # Bodies live in the sibling folder; lane.sh runs them, and every case below replays its lanes'
 # sections. One hooks/pre-commit run costs about 7-10 s on a Windows host (twice that under load)
 # and a lane's fixture about 10-15 s, so each lane holds at most 4-5 runs (about 30-50 s alone).
-# Lanes run LANE_JOBS at a time: the host saturates, and 3 or 4 at once pushed 4-run lanes past
+# At most MAX_LANES lanes run at a time: the host saturates, and 3 or 4 at once pushed 4-run lanes past
 # LANE_TIMEOUT where 2 at once kept them near 70 s. A heavy table case is split across lanes by naming its rows
 # (case=function:row:row); rebalance by moving a spec to another lane.
 LANE_DIR="$ROOT/tests/hooks/feature-2631-precommit-size-gate"
 LANE_TIMEOUT=110
-LANE_JOBS=2
+MAX_LANES=2
 
 # lane | case=function[:row...] ... (heaviest first, so the last wave holds the short lanes)
 LANE_TABLE="$(cat <<'EOF'
@@ -54,7 +54,7 @@ readonly LANE_TABLE
 running=0
 while IFS='|' read -r lane specs; do
   [[ -z "$lane" || "$lane" =~ ^[[:space:]]*# ]] && continue
-  if ((running >= LANE_JOBS)); then wait -n; running=$((running - 1)); fi
+  if ((running >= MAX_LANES)); then wait -n; running=$((running - 1)); fi
   # shellcheck disable=SC2086 # specs is a word list on purpose
   run_with_timeout "$LANE_TIMEOUT" bash "$LANE_DIR/lane.sh" "$TMP_ROOT/$lane" $specs < /dev/null > "$TMP_ROOT/lane-$lane.log" 2>&1 &
   running=$((running + 1))

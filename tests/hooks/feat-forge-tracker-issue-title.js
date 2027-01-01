@@ -183,7 +183,7 @@ test("T5 stub -> null, 0 spawns", () => {
 caseEnd();
 
 // #2488: codehost.gitHttpsAccess(remoteUrl, settings?) -> {httpsUrl, credentialBase, helper} | null — the HTTPS
-// origin and credential helper the nightly audit's git uses instead of SSH. Pure: no spawn, no network.
+// origin and credential helper the scheduled audit's git uses instead of SSH. Pure: no spawn, no network.
 // TL3 gap: a real `gh auth git-credential` / `glab auth git-credential` login is not used here (Steps 9 and 10).
 const pick3 = (a) => (a ? { httpsUrl: a.httpsUrl, credentialBase: a.credentialBase, helper: a.helper } : a);
 const GH_ACCESS = { httpsUrl: "https://github.com/o/r.git", credentialBase: "https://github.com", helper: "!gh auth git-credential" };

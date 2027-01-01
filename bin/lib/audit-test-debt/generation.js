@@ -1,5 +1,5 @@
 "use strict";
-// bin/lib/audit-test-debt/generation.js — which run a nightly test debt audit is (#3291): a new full generation,
+// bin/lib/audit-test-debt/generation.js — which run a scheduled test debt audit is (#3291): a new full generation,
 // the rest of a running one, or a delta run from the last published Audit-Head. The record is read from the tip
 // of origin's audit branch, else from the local last-marker (the trailer lines of the last published commit).
 // A full record is {mode, started (epoch s), startHead, state: running|done, doneHead: <sha>|"none"}.

@@ -101,6 +101,7 @@ if (state) {
   add(() => derivedStatusLines(state, sessionId));
   add(() => ["", nextActionLine(sessionId, dl, TAIL_RESERVE_MS)]);
   add(() => resumeHintLines(dl, TAIL_RESERVE_MS));
+  add(() => require("./session-start/cron-jobs-requests").run({ sessionId, cwd: hookCwd, deadline: dl, reserveMs: TAIL_RESERVE_MS }));
 }
 if (ignoreLines.length > 0) lines.push("", ...ignoreLines);
 add(() => require("./session-start/pm-inbox").pmInboxLines(sessionId, dl.sliceMs(2000, TAIL_RESERVE_MS)));

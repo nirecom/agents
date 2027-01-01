@@ -6,3 +6,9 @@
 const { main } = require("./lib/audit-test-debt/cli");
 
 process.exitCode = main(process.argv.slice(2));
+
+// --- BEGIN temporary: audit-test-debt → cron-jobs migration added 2026-12-31 ---
+// deletion-condition: every PC is confirmed to keep only the cron-jobs timer (removed by a separate issue)
+const say = (line) => { if (line) process.stderr.write(`${line}\n`); };
+(async () => say((await require("./lib/cron-jobs/legacy-entry").afterAudit()).line))().catch((e) => say(`cron-jobs: ${e.message}`));
+// --- END temporary: audit-test-debt → cron-jobs migration ---

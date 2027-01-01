@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # install/linux/lib/stable-node.sh — sourced helper: the node whose path outlives this shell.
-# Sourced by nightly-jobs-schedule.sh and session-env.sh. Windows: install/win/lib/stable-node.ps1.
+# Sourced by cron-jobs-schedule.sh and session-env.sh. Windows: install/win/lib/stable-node.ps1.
 
 # under_dir <path> <dir> — 0 when <path> is <dir> or inside it.
 under_dir() { local d="${2%/}"; [[ "$1" == "$d" || "$1" == "$d"/* ]]; }

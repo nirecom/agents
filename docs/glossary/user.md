@@ -15,6 +15,12 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 - **Definition**: A per-step user-confirmation point switched by a `CONFIRM_*` flag (intent, outline, detail, tests, code, docs, worktree).
 - **Related**: [skills/_shared/confirm-plan.md](../../skills/_shared/confirm-plan.md)
 
+### cron jobs
+
+- **Definition**: The jobs an OS timer starts at set times, such as the QCD-KPI measurement and the test debt audit.
+  The name covers every kind of timer: Task Scheduler, launchd, systemd and crontab.
+- **Related**: [cron-jobs.md](../architecture/claude-code/cron-jobs.md)
+
 ### deliverable type
 
 - **Definition**: What a session builds, `wf-code` or `wf-meta`, recorded in the state field `deliverable_type`.
@@ -159,7 +165,7 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 
 ### QCD-KPI
 
-- **Definition**: An indicator of the quality, cost or delivery of the agents workflow, defined in a QCD-KPI set and measured nightly; more are added over time, and aggregates such as `bin/step-durations` output count as QCD-KPI too.
+- **Definition**: An indicator of the quality, cost or delivery of the agents workflow, defined in a QCD-KPI set and measured by the cron jobs; more are added over time, and aggregates such as `bin/step-durations` output count as QCD-KPI too.
   A PM session sees the broken ones in its injected QCD-KPI block.
 - **Related**: [architecture/claude-code/qcd-kpi.md](../architecture/claude-code/qcd-kpi.md)
 
@@ -195,6 +201,12 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 ### real-Claude test
 - **Definition**: A test that starts a real Claude session and checks its answer or behavior; the test selection, the launch helpers and QCD-KPI C-RCT use the term.
 - **Related**: [architecture/claude-code/e2e-testing.md](../architecture/claude-code/e2e-testing.md)
+
+### repo primary host
+
+- **Definition**: The one PC that takes on work a repo needs done on a single machine, such as cron jobs.
+  It is the PC named in the repo's single shared record, chosen from the PCs that have a PM of that repo.
+- **Related**: [cron-jobs.md](../architecture/claude-code/cron-jobs.md#which-pc-is-the-repo-primary-host)
 
 ### reset allowance
 - **Definition**: The number of `RESET_FROM` sentinels a session may still run without a permission prompt; it starts at 2, drops by 1 for each reset the hook allows, and returns to 2 when the user approves a reset to a pre-implementation step.

@@ -31,7 +31,7 @@ function unreachableLines(access, r) {
     lines.push(`  origin is used as configured (${(access && access.reason) || "as-is"}); its SSH auth is the ssh-agent pass-through,`);
     lines.push("  which a scheduler-started run does not have: start ssh-agent for it or give origin an HTTPS URL");
   }
-  lines.push(`  if the bash or node changed, re-run the installer (NIGHTLY_JOBS_BASH / NIGHTLY_JOBS_NODE pick them)`);
+  lines.push(`  if the bash or node changed, re-run the installer (CRON_JOBS_BASH / CRON_JOBS_NODE pick them)`);
   return lines;
 }
 

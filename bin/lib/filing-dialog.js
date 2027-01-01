@@ -3,6 +3,7 @@
 // their answers count (#3329). Used by bin/filing-approval-dialog and `consult dialog`.
 
 const { resolveConvLang } = require("../../hooks/lib/conv-lang");
+const dOis = require("../../hooks/lib/qcd-kpi/d-ois-line");
 const { appendIssued, normalizeText, APPROVAL_LABEL_MAX_CHARS } = require("../../hooks/lib/finding-approval");
 
 const isJapanese = () => resolveConvLang() === "japanese";
@@ -66,9 +67,19 @@ function distinctLabels(groups) {
   return items.map((group) => group.map(shownAs));
 }
 
+// withDOis(questions) -> questions whose first one opens with the last D-OIS value (#3383); a failure to get it only
+// changes that line, never stops the dialog.
+function withDOis([first, ...rest]) {
+  const lang = resolveConvLang();
+  let line;
+  try { line = dOis.dOisLine({ now: new Date(), lang }); } catch { line = dOis.unreadableLine(lang); }
+  return [{ ...first, question: `${line}\n${first.question}` }, ...rest];
+}
+
 // issueDialog(sid, {dialogId, questions, approvals, shown, shownKeys, recordsApproval}) -> the payload.
 // Throws when the record cannot be written: without it the answer would approve nothing.
-function issueDialog(sid, { dialogId, questions, approvals, shown, shownKeys, recordsApproval = true }) {
+function issueDialog(sid, { dialogId, questions: asked, approvals, shown, shownKeys, recordsApproval = true }) {
+  const questions = withDOis(asked);
   appendIssued(sid, {
     dialog_id: dialogId, questions, approvals, shown, shown_keys: [...new Set(shownKeys)], records_approval: recordsApproval,
   });

@@ -7,6 +7,8 @@
 // the code under test. Every path resolves against WORKFLOW_STATE_DIR, which the caller pins
 // (harness isolate() or an explicit env), so nothing here reaches a real state store.
 
+require("./temp-home");
+require("./cron-jobs-no-spawn");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");

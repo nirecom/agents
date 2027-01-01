@@ -2,7 +2,7 @@
 # run_case <fn> backgrounds a case (subshell, so its env never leaks); run_case_sync <fn>
 # runs a static file-content case in-process. Each writes result-<seq>-<fn>.txt ending in
 # an rc tag, so a case aborted by set -e is reported as FAIL, never silently lost.
-# IC_TEST_JOBS caps concurrent background cases (default 4).
+# IC_TEST_LANES caps concurrent background cases (default 4).
 
 PASS=0
 FAIL=0
@@ -23,7 +23,7 @@ run_with_timeout() {
     fi
 }
 
-IC_JOBS="${IC_TEST_JOBS:-4}"
+IC_LANES="${IC_TEST_LANES:-4}"
 IC_RUNNING=0
 IC_SEQ=0
 IC_RC_TAG="__IC_CASE_RC="
@@ -36,7 +36,7 @@ _ic_result_path() {
 run_case() {
     local fn="${1:?run_case requires a function name}"
     _ic_result_path "$fn"
-    if (( IC_RUNNING >= IC_JOBS )); then
+    if (( IC_RUNNING >= IC_LANES )); then
         wait -n || true
         IC_RUNNING=$((IC_RUNNING - 1))
     fi

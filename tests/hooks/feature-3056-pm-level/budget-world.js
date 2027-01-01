@@ -10,6 +10,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { contextOf } = require("../../lib/hook-context");
 const W8 = require("../feature-3019-pm-instructions/world");
+const { ON, expectHere } = require("../feature-3228-qcd-kpi/expected-seed");
 
 const { P, MD_ENV, SSOT_MD } = W8;
 const LIMIT = 8192;
@@ -125,6 +126,7 @@ function seedReservations(home, pmSid, k) {
 
 function make(TMP) {
   const S = W8.makeShared(TMP);
+  expectHere(S.home);
   // The census reads MAX_SESSIONS_PER_HOST from the world's AGENTS_MAIN_ROOT (S.cfg)/.env only, never the hook env.
   fs.writeFileSync(path.join(S.cfg, ".env"), "MAX_SESSIONS_PER_HOST=7\n");
   const COPY = path.join(TMP, "agents");
@@ -173,7 +175,7 @@ function make(TMP) {
     seedState();
     const claudeConfigDir = path.join(TMP, `claude-config-${n}`);
     if (o.sessions !== undefined) seedSessions(w, claudeConfigDir, sid, o.sessions);
-    const env = { [MD_ENV]: SSOT_MD, AGENTS_STATE_DIR: stateDir, CONV_LANG: "english", PLAN_LANG: o.planLang || null, CLAUDE_CONFIG_DIR: claudeConfigDir, MAX_SESSIONS_PER_HOST: null };
+    const env = { ...ON, [MD_ENV]: SSOT_MD, AGENTS_STATE_DIR: stateDir, CONV_LANG: "english", PLAN_LANG: o.planLang || null, CLAUDE_CONFIG_DIR: claudeConfigDir, MAX_SESSIONS_PER_HOST: null };
     // The world already pins HOME / USERPROFILE to its shared tmp home; a scenario with reservations gets a copy of it
     // of its own, so its records never reach another scenario's census.
     if (o.reservations) {

@@ -5,7 +5,7 @@
 
 // TL3 gap (what this test does NOT catch):
 // - the size and the run time on the real origin/main and a real week of transcripts
-// The first nightly measurement after the merge shows both.
+// The first scheduled measurement after the merge shows both.
 
 const { test, after } = require("node:test");
 const assert = require("node:assert/strict");
@@ -13,7 +13,7 @@ const fs = require("node:fs");
 const { caseBegin, caseEnd } = require("../lib/harness");
 const K = require("./feature-3331-qcd-kpi-c-wps/kpi-world");
 const { HOT, CALM, day } = require("./feature-3331-qcd-kpi-c-wps/history");
-const { ECHO_IDS, days, echoes, files, rules, moved, failures, start, lasting, nightly } = require("./feature-3331-qcd-kpi-c-wps/scenarios");
+const { ECHO_IDS, days, echoes, files, rules, moved, failures, start, lasting, cronJob } = require("./feature-3331-qcd-kpi-c-wps/scenarios");
 const SET = require("../../bin/lib/qcd-kpi/set");
 const F = require("./feature-3228-qcd-kpi/fixture");
 const { W } = K;
@@ -157,9 +157,9 @@ test("a size that stays over the WARN line is a WARN for seven days and a HARD f
 });
 caseEnd();
 
-caseBegin("the-nightly-command-measures-c-wps", "bin/lib/qcd-kpi/cli.js");
+caseBegin("the-cron-job-command-measures-c-wps", "bin/lib/qcd-kpi/cli.js");
 test("measure without --set takes C-WPS from the newest shipped set and its source from the registry", () => {
-  const { newest, added, ghCalls } = nightly();
+  const { newest, added, ghCalls } = cronJob();
   assert.deepEqual(added.map((r) => [r.kpi_id, r.kpi_set_version, r.measured_at]), [["C-WPS", newest.version, day(0)]]);
   assertMeasured(added[0], { commit: "EDGE", base: "START", next: "START", value: 100000 + 1000 * warnAt(), baseline: 100000 });
   assert.deepEqual(ghCalls, []);

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# c-gates.sh — install.sh's own skips and refusals stay out of the Failed list and the nightly line (#2007).
+# c-gates.sh — install.sh's own skips and refusals stay out of the Failed list and the cron jobs line (#2007).
 # Tests: install.sh
 # Tags: TL2, installer, step-aggregation, fail-safe, scope:issue-specific, pwsh-not-required
 set -uo pipefail
@@ -20,13 +20,13 @@ ck_out "no claude: no Failed heading" "$SB" no "=== Failed ("
 ck_out "no claude: Done is printed" "$SB" yes "=== Done ==="
 case_end
 
-# The Windows-shell refusal comes before any step; the nightly line must not be printed for it.
-case_begin "windows-shell-refusal-prints-no-nightly-line" "install.sh"
+# The Windows-shell refusal comes before any step; the cron jobs line must not be printed for it.
+case_begin "windows-shell-refusal-prints-no-cron-jobs-line" "install.sh"
 SB="$(make_sandbox mingw "MINGW64_NT-10.0")"
 run_install "$SB"
 ck "MINGW: install.sh exits 1" "1" "$(cat "$SB/rc.txt")"
 ck_out "MINGW: the refusal names install.ps1" "$SB" yes "Use install.ps1 instead"
-ck_out "MINGW: no nightly jobs schedule line" "$SB" no "Nightly jobs schedule:"
+ck_out "MINGW: no cron jobs schedule line" "$SB" no "Cron jobs schedule:"
 ck "MINGW: no step ran" "" "$(ls "$SB/calls")"
 case_end
 

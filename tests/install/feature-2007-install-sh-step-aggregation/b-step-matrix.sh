@@ -30,7 +30,7 @@ shellcheck       | optional | Installing shellcheck
 pwsh             | optional | Installing pwsh (PowerShell) and Pester
 codegraph        | optional | Configuring CodeGraph
 rtk              | optional | Configuring RTK
-audit-test-debt  | optional | Nightly jobs schedule (test debt audit, QCD-KPI)
+cron-jobs        | optional | Cron jobs schedule (test debt audit, QCD-KPI)
 TABLE
 )
 trim() { local v="$1"; v="${v#"${v%%[![:space:]]*}"}"; printf '%s' "${v%"${v##*[![:space:]]}"}"; }
@@ -91,7 +91,7 @@ for row in "${ROWS[@]}"; do
   RC="$(cat "$SB/rc.txt")"
   if [ "$RC" != "0" ]; then pass "$m_step: install.sh exits non-zero (rc=$RC)"; else fail "$m_step: install.sh exits non-zero" "rc=0"; fi
   ck "$m_step: install.sh stops before codex" "no" "$(called "$SB" codex)"
-  ck_out "$m_step: nightly jobs schedule reported as not run" "$SB" yes "Nightly jobs schedule: not run"
+  ck_out "$m_step: cron jobs schedule reported as not run" "$SB" yes "Cron jobs schedule: not run"
 done
 case_end
 

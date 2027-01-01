@@ -134,9 +134,9 @@ const lasting = once(() => {
   return { rows: [row0, row3, row6, row7], shown6, shown7: K.qcdKpi(["show", "--id", "C-WPS"], { state }) };
 });
 
-// The nightly command: no --set and no --source-registry. Every other KPI of the newest set was just measured, so only
+// The command cron jobs runs: no --set and no --source-registry. Every other KPI of the newest set was just measured, so only
 // C-WPS is due and no source that needs GitHub runs.
-const nightly = once(() => {
+const cronJob = once(() => {
   const sha = K.history();
   const newest = SET.shippedSets().pop();
   const others = newest.kpis.filter((k) => k.id !== "C-WPS");
@@ -147,4 +147,4 @@ const nightly = once(() => {
   return { newest, added: K.ledgerRows(state).slice(others.length), ghCalls: gh.calls() };
 });
 
-module.exports = { ECHO_IDS, days, echoes, files, rules, moved, failures, start, lasting, nightly };
+module.exports = { ECHO_IDS, days, echoes, files, rules, moved, failures, start, lasting, cronJob };

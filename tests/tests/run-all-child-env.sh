@@ -3,7 +3,7 @@
 # Tests: tests/run-all.sh
 # Tags: tests, run-all, tl2, scope:common
 
-# TL3 gap: the real nightly audit launching the batch (bin/audit-test-debt setting
+# TL3 gap: the real scheduled audit launching the batch (bin/audit-test-debt setting
 # RUN_ALL_DUR_DIR itself) is not run; here the caller's environment stands in for it.
 
 set -uo pipefail

@@ -17,14 +17,14 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const P = require("../lib/pm-state-fixture");
+const { ON, expectHere } = require("./feature-3228-qcd-kpi/expected-seed");
 
 const restore = isolate();
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "qcd-session-census-"));
-const SAVED = ["CLAUDE_CONFIG_DIR", "MAX_SESSIONS_PER_HOST", "AGENTS_STATE_DIR", "HOME", "USERPROFILE", "AGENTS_MAIN_ROOT"].map((k) => [k, process.env[k]]);
+const SAVED = ["CLAUDE_CONFIG_DIR", "MAX_SESSIONS_PER_HOST", "AGENTS_STATE_DIR", "HOME", "USERPROFILE", "AGENTS_MAIN_ROOT", "RUN_QCD_KPI"].map((k) => [k, process.env[k]]);
 const HOME = path.join(TMP, "home");
 fs.mkdirSync(HOME);
-process.env.HOME = HOME;
-process.env.USERPROFILE = HOME;
+Object.assign(process.env, ON, { HOME: expectHere(HOME), USERPROFILE: HOME });
 // The census reads MAX_SESSIONS_PER_HOST from AGENTS_MAIN_ROOT/.env (readDefaultEnvFile): a tmp root, never the real .env.
 const ENV_ROOT = path.join(TMP, "env-root");
 fs.mkdirSync(ENV_ROOT);

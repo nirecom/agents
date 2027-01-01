@@ -1,5 +1,5 @@
 "use strict";
-// Real-commit part of tests/hooks/feature-2507-precommit-node.js (#2507): the marker sequence of a
+// Cases of tests/hooks/feature-2507-precommit-commit-flow.js (#2507): the marker sequence of a
 // clean commit, the stop point and wording of every blocking section, the test-file gates, a
 // foreign repo reached through a global core.hooksPath, and the early end at a non-GitHub origin.
 // No case markers.

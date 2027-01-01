@@ -90,7 +90,7 @@ function fixture({ origin, pushurl, globalCfg = "", agentsEnv = "", localEnv = n
   const env = Object.assign({}, process.env, { AGENTS_MAIN_ROOT: path.join(dir, "agents"),
     GIT_CONFIG_GLOBAL: path.join(dir, "global.gitconfig"), GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0",
     GIT_CEILING_DIRECTORIES: dir });
-  for (const k of ["AGENTS_BASH_PATH", "NIGHTLY_JOBS_BASH", "CLAUDE_CODE_SESSION_ID", "CLAUDE_PROJECT_DIR", "GITLAB_HOSTNAME",
+  for (const k of ["AGENTS_BASH_PATH", "CRON_JOBS_BASH", "CLAUDE_CODE_SESSION_ID", "CLAUDE_PROJECT_DIR", "GITLAB_HOSTNAME",
     "GITLAB_SSH_HOSTNAME", "AUDIT_TEST_DEBT_FORGE_HTTPS", "GIT_ASKPASS", "SSH_ASKPASS"]) delete env[k];
   const key = Object.keys(env).find((k) => k.toLowerCase() === "path") || "PATH";
   env[key] = `${BIN}${path.delimiter}${env[key] || ""}`;

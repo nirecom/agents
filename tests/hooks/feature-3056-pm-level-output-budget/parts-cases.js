@@ -9,6 +9,7 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 const O = require("../feature-3228-qcd-kpi/omitted-line");
+const { restOf } = require("../feature-3228-qcd-kpi/expected-seed");
 
 module.exports = function cases({ TMP, X, B, lib, big, PM_BODY, DELTA, HARD_IDS }) {
   const { W8, POINTER, H, bytes, ledgerRows } = B;
@@ -25,9 +26,10 @@ module.exports = function cases({ TMP, X, B, lib, big, PM_BODY, DELTA, HARD_IDS 
       process.env.AGENTS_STATE_DIR = dir;
       try {
         const q = lib("hooks/lib/qcd-kpi/inject.js");
-        const full = q.renderQcdKpiBlock(new Date(), { maxBytes: 1000000 });
-        assert.ok(full && full.split("\n").length === 16, `the uncut block has every row: ${String(full).slice(0, 200)}`);
-        const cut = q.renderQcdKpiBlock(new Date(), { maxBytes: 1500 });
+        const block = (maxBytes) => big.w.within(() => q.renderQcdKpiBlock(new Date(), { maxBytes }));
+        const full = block(1000000);
+        assert.strictEqual(restOf(full).length, 16, `the uncut block has every row: ${String(full).slice(0, 200)}`);
+        const cut = block(1500);
         assert.ok(bytes(cut) <= 1500, `${bytes(cut)} bytes > 1500`);
         for (let i = 0; i < 5; i++) assert.match(cut, new RegExp(`^kpi-hard-${i} HARD `, "m"), `HARD kpi-hard-${i} dropped`);
         const { omitted } = O.checkCover(cut, O.wantOf(spec), "cap 1500");

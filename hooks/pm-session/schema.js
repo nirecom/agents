@@ -3,7 +3,7 @@
 // pm = {id, name, issues: [{number, repo?}], objective, current_since, upstream_session_id,
 //       assignment_log: [{at, op, issues, reason}], sequence: {updated_at, tables, unverified}, archived_at,
 //       meta_children?: {<meta ref>: [child ref]}, seen_notifications?: [id] (last SEEN_NOTIFICATIONS_MAX),
-//       legacy_tags?: [tag]} (#3205). An unmigrated pm still has tag / retired_tags / rename_pending instead.
+//       legacy_tags?: [tag], repo?: owner/repo or local:<git common dir> of the checkout it was made in (#3383)} (#3205). An unmigrated pm still has tag / retired_tags / rename_pending instead.
 // assignment_log[].reason is a non-empty string (REASON_UNSTATED when none was given). sequence.unverified
 // is {reason, at} | null, reason one of UNVERIFIED_REASONS; only a passing check clears it.
 // hasPmMark: the key exists (archived included); isActivePm: and archived_at is null.

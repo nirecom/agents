@@ -1,7 +1,7 @@
 "use strict";
 // Tests: hooks/lib/qcd-kpi/inject.js, hooks/lib/pm-instructions/inject.js, hooks/session-start.js, hooks/post-compact.js
 // Tags: TL2, scope:issue-specific, qcd-kpi, issue-3228, pm-session, session-start, post-compact, fail-open, conv-lang, install-marker, job-log, pm-level, issue-3331, omitted-line
-// #3228 S8 (detail plan): renderQcdKpiBlock(now) reads the QCD-KPI ledger: header [qcd-kpi] (level pml2: the census header [qcd-kpi qcd_max_fixer_sessions=…]), one line per broken line, one `unmeasured:` line, a no-ledger line, null when nothing to say,
+// #3228 S8 (detail plan): renderQcdKpiBlock(now) reads the QCD-KPI ledger: header [qcd-kpi] (level pml2: the census header [qcd-kpi qcd_max_fixer_sessions=…]), the D-OIS line (#3383: always there), one line per broken line, one `unmeasured:` line, a no-ledger line,
 // 2048 bytes at most. The PM role gets it after the duties block from both SessionStart and PostCompact.
 // Split, in feature-3228-qcd-kpi/: inject-p3-cases.js (opts.level, empty rows, value unit); omitted-cases.js (byte cap, #3331 omitted line).
 // Assumed: the child env's CONV_LANG picks the reference label (japanese -> the Japanese label, english/noop -> reference).
@@ -19,6 +19,7 @@ const os = require("node:os");
 const path = require("node:path");
 const F = require("../bin/feature-3228-qcd-kpi/fixture");
 const W8 = require("./feature-3019-pm-instructions/world");
+const { ON, expectHere, restOf } = require("./feature-3228-qcd-kpi/expected-seed");
 
 const restore = isolate();
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "qcd-inject-"));
@@ -34,7 +35,7 @@ const PROBE = path.join(__dirname, "feature-3228-qcd-kpi", "render-probe.js");
 // A Claude config dir with no sessions/ dir: the census of a PML2 block is unknown; never the developer's real one.
 const NO_SESSIONS_CONFIG = path.join(TMP, "no-sessions", ".claude");
 // The census reads <os.homedir()>/.agents/session-reservations: children get a tmp HOME / USERPROFILE.
-const HOME = path.join(TMP, "home");
+const HOME = expectHere(path.join(TMP, "home"));
 let n = 0;
 
 // stateWith(rows) -> a fresh AGENTS_STATE_DIR whose ledger holds rows (null -> no ledger file), next to a spike
@@ -46,9 +47,9 @@ function stateWith(rows) {
   fs.writeFileSync(path.join(dir, "logs", "qcd-kpi-spike.json"), JSON.stringify({ computed_at: NOW, day: NOW.slice(0, 10), spikes: [], data_short: 0 }));
   return dir;
 }
-// block(rows, env, opts) -> renderQcdKpiBlock(NOW, opts)'s output in a child (null, or the text).
+// block(rows, env, opts) -> renderQcdKpiBlock(NOW, opts)'s output in a child, on the PC expected to measure.
 function block(rows, env = {}, opts = undefined) {
-  const e = Object.assign({}, process.env, { AGENTS_STATE_DIR: stateWith(rows), AGENTS_MAIN_ROOT: CFG, CONV_LANG: "english", CLAUDE_CONFIG_DIR: NO_SESSIONS_CONFIG, HOME, USERPROFILE: HOME }, env);
+  const e = Object.assign({}, process.env, { AGENTS_STATE_DIR: stateWith(rows), AGENTS_MAIN_ROOT: CFG, CONV_LANG: "english", CLAUDE_CONFIG_DIR: NO_SESSIONS_CONFIG, HOME, USERPROFILE: HOME }, ON, env);
   delete e.CLAUDE_CODE_SESSION_ID;
   if (!("MAX_SESSIONS_PER_HOST" in env)) delete e.MAX_SESSIONS_PER_HOST;
   const r = cp.spawnSync(process.execPath, [PROBE, NOW, ...(opts ? [JSON.stringify(opts)] : [])], { cwd: TMP, env: e, encoding: "utf8", timeout: 30000 });
@@ -81,10 +82,11 @@ test("3228 S8: a measured row with no broken line is not shown", () => {
 });
 test("3228 S8: broken rows come in priority order", () => {
   const out = block(BREACH);
-  assert.ok(out.search(/^D-OIS /m) < out.search(/^D-TTR /m), out);
+  const [warn, hard] = [out.search(/^D-OIS WARN value=/m), out.search(/^D-TTR HARD value=/m)];
+  assert.ok(warn >= 0 && warn < hard, out);
 });
-test("3228 S8: all measured, fresh and unbroken -> null", () => {
-  assert.strictEqual(block([F.ledgerRow({ kpi_id: "C-RTR", measured_at: fresh })]), null);
+test("3228 S8 (#3383 D-OIS line): all measured, fresh and unbroken -> the header and the D-OIS line only", () => {
+  assert.deepStrictEqual(restOf(block([F.ledgerRow({ kpi_id: "C-RTR", measured_at: fresh })])), ["[qcd-kpi]"]);
 });
 caseEnd();
 
@@ -106,41 +108,41 @@ test("3228 S8: a jev_part still unmeasured and a stale row join the same line", 
   assert.match(line, /\bQ-CFR\(/);
   assert.match(line, /\bQ9\(/);
 });
-test("3228 S8: no ledger -> `no QCD-KPI ledger (nightly jobs not installed)`", () => {
-  assert.match(String(block(null)), /no QCD-KPI ledger \(nightly jobs not installed\)/);
+test("3228 S8: no ledger -> `no QCD-KPI ledger (cron jobs not installed)`", () => {
+  assert.match(String(block(null)), /no QCD-KPI ledger \(cron jobs not installed\)/);
 });
 caseEnd();
 
 caseBegin("render-no-ledger-three-states", "hooks/lib/qcd-kpi/inject.js");
-// #3228 reopen D5: with no ledger, nightly-jobs.jsonl (or a rotated generation) wins, then the nightly install
-// marker logs/nightly-install.json; with neither the not-installed line stays as it was.
-const RAN = "no QCD-KPI ledger (nightly jobs ran but wrote none; see nightly-jobs.jsonl)";
-const NEVER_RAN = "no QCD-KPI ledger (nightly jobs installed but never ran; check the scheduled task)";
-const NOT_INSTALLED = "no QCD-KPI ledger (nightly jobs not installed)";
-// noLedger(files) -> the block for a state dir with no ledger and the given logs/ files.
+// #3228 reopen D5: with no ledger, cron-jobs.jsonl (or a rotated generation) wins, then the install marker
+// logs/cron-jobs-install.json; with neither the not-installed line stays as it was.
+const RAN = "no QCD-KPI ledger (cron jobs ran but wrote none; see cron-jobs.jsonl)";
+const NEVER_RAN = "no QCD-KPI ledger (cron jobs installed but never ran; check the scheduled task)";
+const NOT_INSTALLED = "no QCD-KPI ledger (cron jobs not installed)";
+// noLedger(files) -> what follows the header and the D-OIS line for a state dir with no ledger and the given logs/ files.
 function noLedger(files) {
   const dir = stateWith(null);
-  for (const f of files) fs.writeFileSync(path.join(dir, "logs", f), f.startsWith("nightly-install") ? "{\"scheduler\":\"cron\"}\n" : "{\"name\":\"qcd-kpi\",\"exit_code\":1}\n");
-  return block(null, { AGENTS_STATE_DIR: dir }).split("\n").slice(1).join("\n");
+  for (const f of files) fs.writeFileSync(path.join(dir, "logs", f), f.startsWith("cron-jobs-install") ? "{\"v\":1,\"scheduler\":\"crontab\"}\n" : "{\"event\":\"end\",\"name\":\"qcd-kpi\",\"exit_code\":1}\n");
+  return restOf(block(null, { AGENTS_STATE_DIR: dir })).slice(1).join("\n");
 }
-test("3228 D5: no ledger, nightly-jobs.jsonl present -> the ran-but-wrote-none line", () => {
-  assert.strictEqual(noLedger(["nightly-jobs.jsonl"]), RAN);
+test("3228 D5: no ledger, cron-jobs.jsonl present -> the ran-but-wrote-none line", () => {
+  assert.strictEqual(noLedger(["cron-jobs.jsonl"]), RAN);
 });
 test("3228 D5: no ledger, only the marker -> the installed-but-never-ran line", () => {
-  assert.strictEqual(noLedger(["nightly-install.json"]), NEVER_RAN);
+  assert.strictEqual(noLedger(["cron-jobs-install.json"]), NEVER_RAN);
 });
 test("3228 D5: no ledger, no jsonl, no marker -> the not-installed line, unchanged", () => {
   assert.strictEqual(noLedger([]), NOT_INSTALLED);
 });
-test("3228 D5: only a rotated nightly-jobs.jsonl.1 still counts as ran", () => {
-  assert.strictEqual(noLedger(["nightly-jobs.jsonl.1"]), RAN);
+test("3228 D5: only a rotated cron-jobs.jsonl.1 still counts as ran", () => {
+  assert.strictEqual(noLedger(["cron-jobs.jsonl.1"]), RAN);
 });
 test("3228 D5: jsonl and marker both present -> ran wins", () => {
-  assert.strictEqual(noLedger(["nightly-install.json", "nightly-jobs.jsonl"]), RAN);
+  assert.strictEqual(noLedger(["cron-jobs-install.json", "cron-jobs.jsonl"]), RAN);
 });
 test("3228 D5: a ledger present ignores the jsonl and the marker (no no-ledger line)", () => {
   const dir = stateWith([F.ledgerRow({ kpi_id: "C-RTR", measured_at: fresh })]);
-  for (const f of ["nightly-jobs.jsonl", "nightly-install.json"]) fs.writeFileSync(path.join(dir, "logs", f), "{}\n");
+  for (const f of ["cron-jobs.jsonl", "cron-jobs-install.json"]) fs.writeFileSync(path.join(dir, "logs", f), "{}\n");
   assert.ok(!/no QCD-KPI ledger/.test(String(block(null, { AGENTS_STATE_DIR: dir }))));
 });
 test("3228 D5: inject.js exports the three no-ledger texts", () => {
@@ -219,7 +221,8 @@ const wf = W8.P.uuid(0x32280002);
 w.pm(pmSid, W8.P.pm({ id: "pm-qcdaaaaaaa", name: "PM-qcd", issues: [5101] }));
 w.plain(wf);
 w.intent(wf, ["#5101"]);
-const LED = { AGENTS_STATE_DIR: stateWith([F.ledgerRow({ kpi_id: "D-TTR", unit: "h", value: 200, baseline: 24, measured_at: new Date().toISOString(), hard: broke(["abs"]) })]) };
+expectHere(S.home);
+const LED = Object.assign({ AGENTS_STATE_DIR: stateWith([F.ledgerRow({ kpi_id: "D-TTR", unit: "h", value: 200, baseline: 24, measured_at: new Date().toISOString(), hard: broke(["abs"]) })]) }, ON);
 test("3228 S8: the PM library output is the duties block followed by the QCD-KPI block", () => {
   const r = w.probe({ sid: pmSid, deadline: "hook" }, LED);
   const v = String(r.value);
@@ -238,11 +241,14 @@ test("3228 S8: the real duties md is not truncated when the QCD-KPI block follow
   assert.ok(!/truncated at/.test(duties), "the duties block was truncated");
   assert.ok(Buffer.byteLength(duties, "utf8") <= W8.MAX_BYTES, `${Buffer.byteLength(duties, "utf8")} bytes`);
 });
-test("3228 S8: a ledger that cannot be read leaves the duties block alone (fail-open)", () => {
+test("3228 S8 (#3383 D-OIS line): a ledger that cannot be read leaves the duties block, the QCD header and the D-OIS line (fail-open)", () => {
   const bad = path.join(TMP, "state-bad");
   fs.mkdirSync(F.ledgerPathIn(path.join(bad, "logs")), { recursive: true });
-  const r = w.probe({ sid: pmSid, deadline: "hook" }, { AGENTS_STATE_DIR: bad });
-  assert.ok(String(r.value).startsWith("[pm-instructions role=pm "), W8.brief(r));
+  const r = w.probe({ sid: pmSid, deadline: "hook" }, Object.assign({}, ON, { AGENTS_STATE_DIR: bad }));
+  const v = String(r.value);
+  assert.ok(v.startsWith("[pm-instructions role=pm "), W8.brief(r));
+  assert.ok(v.includes("[qcd-kpi"), W8.brief(r));
+  restOf(v.slice(v.indexOf("[qcd-kpi")));
 });
 for (const [file, event] of [["session-start.js", "SessionStart"], ["post-compact.js", "PostCompact"]]) {
   test(`3228 S8: ${event} gives a PM session the QCD-KPI block`, () => {
