@@ -31,6 +31,13 @@ The durable state file is the only thing connecting them.
 | one G.5 loop step | `loop_step` | `run-loop-step.js` | `init_done` \| `awaiting_recursion` \| `terminal` \| `failed` |
 | Steps ICF-H/I/J/K | `finalize_terminal` | `run-finalize-terminal.sh` | `complete` \| `failed` |
 
+An issue can be worked on over several PRs, but `PR_NUMBER` / `MERGE_COMMIT` name
+only the one that closed it. `run-initial.sh` therefore also prints
+`PR_LIST=<number>:<commit>[,…]`, every merged PR of the issue from
+`find-pr-by-marker.sh --all`, oldest first. The list only adds to the record, so a
+failed lookup leaves it empty with a line on stderr and never fails the pass; it is
+never partial. It is empty when the pass has no PR step, and it is not in the state file.
+
 `awaiting_recursion` is the one status that hands control back to the caller for
 a nested `/issue-close-finalize <parent>` run; the caller marks
 `g5_history[-1].recursion_completed` and dispatches again with

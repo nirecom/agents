@@ -34,7 +34,7 @@ BASH = shutil.which("bash")
 TREE_FILES = (
     "bin/compose-doc-append-entry", "bin/doc-append.py", "bin/doc-rotate.py", "bin/print-size-limits",
     "bin/workflow-plans-dir", "bin/lib/github-contents-validate.sh", "hooks/lib/size-limits.js",
-    "hooks/lib/workflow-plans-dir.js",
+    "hooks/lib/workflow-plans-dir.js", "bin/lib/compose-doc-append/prs.sh",
 )
 
 

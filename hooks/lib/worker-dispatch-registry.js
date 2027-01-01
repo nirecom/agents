@@ -224,6 +224,10 @@ const workers = {
       merge_commit: { type: "text", required: false, max: 64 },
       pr_title: { type: "text", required: false, max: 300 },
       closes_issues_count: { type: "int", required: false, min: 0, max: 1000 },
+      issue: { type: "text", required: false, max: 200 },
+      all_issues: { type: "text", required: false, max: 8000 },
+      prior_prs: { type: "text", required: false, max: 8000 },
+      changelog_only: { type: "bool", required: false },
       bootstrap: { type: "bool", required: false },
       session_id: { type: "session-id", required: false },
       artifact_dir: { type: "path-under-plansdir", required: false },
@@ -310,6 +314,8 @@ const workers = {
       // keyword and an `issue-close-pr-of` marker in a PR body GitHub acts on, so
       // the identity has to survive the boundary intact.
       closes_issues: { type: "issue-ref[]", required: false, default: [], maxItems: 32 },
+      // Issues the PR advances without closing: `Refs` plus the marker, no closing keyword.
+      refs_issues: { type: "issue-ref[]", required: false, default: [], maxItems: 32 },
       pr_body_template: { type: "text", required: false, max: 60000 },
       wip_mode: { type: "bool", required: false, default: false },
       enforce_worktree: { type: "enum:on|off", required: false, default: "on" },

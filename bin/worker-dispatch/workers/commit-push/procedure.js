@@ -11,6 +11,7 @@
 // docs/architecture/claude-code/worker-dispatch/commit-push.md
 
 const { ensurePullRequest, resolveForgeForWorktree } = require("./pr");
+const { findRefsConflict, refsList } = require("./pr/body");
 const {
   countStagedFiles,
   firstNonMarkerLine,
@@ -58,6 +59,13 @@ function run(payload, ctx) {
       `checked-out branch '${headBranch}' does not match payload.branch '${branch}'`,
     );
   }
+
+  // Nothing is committed for a refs_issues entry the PR would close anyway. The
+  // origin is read only when there is such an entry to compare.
+  const refsConflict = refsList(payload).length === 0
+    ? null
+    : findRefsConflict(payload, resolveForgeForWorktree(payload, ctx, log).project);
+  if (refsConflict !== null) return finish("staging_check_failed", `refusing to commit: ${refsConflict}`);
 
   // Step 1 — staged changes must exist before anything else happens.
   const staged = runGit(ctx, payload, ["diff", "--cached", "--stat"], log);

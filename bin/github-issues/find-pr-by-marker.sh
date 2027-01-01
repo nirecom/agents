@@ -1,5 +1,5 @@
 #!/bin/bash
-# find-pr-by-marker.sh [--repo <owner/repo|repo>] <N>
+# find-pr-by-marker.sh [--all] [--repo <owner/repo|repo>] <N>
 # Resolve issue #<N> -> (PR_NUMBER, MERGE_COMMIT). Primary: gh/glab "closed by"
 # API (issue must be CLOSED; GitHub resolves each PR via `gh pr view`; newest
 # merged wins). Fallback: PR/MR body marker `<!-- issue-close-pr-of: <N> -->`
@@ -7,6 +7,7 @@
 # short form normalized via `gh repo view`). GitLab: forge auto-detected,
 # cross-repo rejected, project path is the CWD origin's (nested namespace ok).
 # Output: PR_NUMBER=<n> / MERGE_COMMIT=<sha>; exit 1 on failure (stderr diagnostic).
+# --all: every merged PR instead, `<n>:<sha>` per line, oldest first (lib/pr-marker-list.sh).
 
 set -uo pipefail
 
@@ -15,8 +16,10 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 urlenc() { node -e "process.stdout.write(encodeURIComponent(process.argv[1]))" "$1"; }
 
 REPO_ARG=""
+LIST_ALL=0
 while [ $# -gt 0 ]; do
     case "$1" in
+        --all) LIST_ALL=1; shift ;;
         --repo) [[ $# -ge 2 ]] || { echo "$1 needs a value" >&2; exit 2; }; REPO_ARG="$2"; shift 2 ;;
         --repo=*) REPO_ARG="${1#--repo=}"; shift ;;
         --) shift; break ;;
@@ -36,6 +39,11 @@ if ! printf '%s' "$N" | grep -qE '^[0-9]+$'; then
     exit 1
 fi
 
+if [ "$LIST_ALL" -eq 1 ]; then
+    # shellcheck source=lib/pr-marker-list.sh
+    . "$SCRIPT_DIR/lib/pr-marker-list.sh" || exit 1
+fi
+
 # Forge detection (#2308). Unknown/empty falls back to GitHub (pre-2308 default).
 FORGE=$(node "$SCRIPT_CHECKOUT_ROOT/bin/detect-forge-type" --repo-dir . --field type 2>/dev/null)
 [ -z "$FORGE" ] && FORGE="github"
@@ -49,6 +57,7 @@ if [ "$FORGE" = "gitlab" ]; then
         echo "Error: GitLab mode does not support cross-repo --repo; run from the target project's worktree" >&2; exit 2
     fi
     GL_ENC=$(urlenc "$GL_PROJECT")
+    if [ "$LIST_ALL" -eq 1 ]; then pr_marker_list_gitlab "$N" "$GL_ENC"; exit $?; fi
     # Primary: MRs that closed the issue (GitLab SSOT). Newest merged wins.
     PRIMARY_LINE=$(glab api "projects/$GL_ENC/issues/$N/closed_by" \
         --jq '[.[] | select(.merge_commit_sha != null)] | sort_by(.merged_at) | last | "\(.iid)\t\(.merge_commit_sha // "")"' \
@@ -92,6 +101,8 @@ if [[ -n "$REPO_ARG" ]] && [[ "$REPO_ARG" != *"/"* ]]; then
         exit 2
     }
 fi
+
+if [ "$LIST_ALL" -eq 1 ]; then pr_marker_list_github "$N" "$REPO_ARG"; exit $?; fi
 
 # Primary: closedByPullRequestsReferences (GitHub SSOT — #418 fix).
 # Only meaningful when CLOSED. The references carry only the PR number and its
