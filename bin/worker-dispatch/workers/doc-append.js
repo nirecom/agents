@@ -97,6 +97,10 @@ function buildArgs(payload, ctx) {
     args.push("--background", str(payload, "pr_title"));
     args.push("--closes-issues-count", String(payload.closes_issues_count || 0));
     if (str(payload, "test_gap") !== "") args.push("--test-gap", str(payload, "test_gap"));
+    for (const [key, flag] of [["issue", "--issue"], ["all_issues", "--all-issues"], ["prior_prs", "--prior-prs"]]) {
+      if (str(payload, key) !== "") args.push(flag, str(payload, key));
+    }
+    if (payload.changelog_only === true) args.push("--changelog");
     return { command: "bash", args };
   }
 
@@ -202,7 +206,8 @@ function run(payload, ctx) {
     return { status: "noop", summary: `${payload.mode}: nothing to append (entry already present)`, artifactPath: written };
   }
 
-  const target = payload.mode === "changelog" ? "CHANGELOG.md" : payload.mode === "history" ? "docs/history.md" : "docs/history.md + CHANGELOG.md";
+  const changelogOnly = payload.mode === "changelog" || (payload.mode === "compose" && payload.changelog_only === true);
+  const target = changelogOnly ? "CHANGELOG.md" : payload.mode === "history" ? "docs/history.md" : "docs/history.md + CHANGELOG.md";
   return { status: "appended", summary: `${payload.mode}: appended to ${target}`, artifactPath: written };
 }
 

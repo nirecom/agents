@@ -120,7 +120,7 @@ mkdir -p "$CI/skills/issue-close-finalize" "$CI/bin/github-issues" "$KVD" "$EVIL
 cp -r "$SCRIPT_CHECKOUT_ROOT/$SCRIPTS_REL" "$CI/$SCRIPTS_REL"
 for pair in "$SCRIPTS_REL/pre-flight.sh:preflight" "bin/github-issues/issue-close-finalize-triage.sh:triage" \
   "bin/github-issues/find-pr-by-marker.sh:findpr" "$SCRIPTS_REL/step-g5-loop.sh:g5"; do
-  printf '#!/usr/bin/env bash\ncat "%s/%s" >> "%s/calls/%s"\ncat "%s/%s"\n' "$KVD" "${pair##*:}" "$TMP_ROOT" "${pair##*:}" "$KVD" "${pair##*:}" >"$CI/${pair%%:*}"
+  printf '#!/usr/bin/env bash\n[[ " $* " == *" --all "* ]] && { printf "5\\tabc\\n"; exit 0; } # the PR list call (#2581) is not counted\ncat "%s/%s" >> "%s/calls/%s"\ncat "%s/%s"\n' "$KVD" "${pair##*:}" "$TMP_ROOT" "${pair##*:}" "$KVD" "${pair##*:}" >"$CI/${pair%%:*}"
 done
 printf '#!/usr/bin/env bash\nprintf "gate INJ=%%s\\n" "${INJ_KEY:-unset}" >> "%s/observe.log"\n' "$TMP_ROOT" >"$CI/bin/issue-close-gate.sh"
 printf '#!/usr/bin/env bash\nprintf "parent INJ=%%s\\n" "${INJ_KEY:-unset}" >> "%s/observe.log"\n' "$TMP_ROOT" >"$CI/bin/github-issues/parent-body-update.sh"

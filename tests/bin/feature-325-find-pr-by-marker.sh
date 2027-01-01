@@ -428,6 +428,11 @@ teardown_tmp_find
 # shellcheck source=feature-325-find-pr-by-marker/gitlab-cases.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-325-find-pr-by-marker/gitlab-cases.sh"
 
+# L-series (#2581): the --all flag.
+export TEST_FIXTURE_GROUP=feature-325-find-pr-by-marker
+# shellcheck source=feature-325-find-pr-by-marker/all-flag-cases.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-325-find-pr-by-marker/all-flag-cases.sh"
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

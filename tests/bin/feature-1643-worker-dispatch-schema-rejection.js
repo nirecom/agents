@@ -37,12 +37,12 @@ for (const args of [["init", "-q", "-b", "main"], ["config", "core.hooksPath", "
 }
 
 // Path and content of every file of the main repo (without .git), PLANS_DIR and the workflow dir.
-// The dispatcher's own one-shot marker is left out: it is written for a refused payload too.
+// The dispatcher's own one-shot marker and outcome record are left out: a refused payload gets them too.
 function snapshot() {
   const rows = [];
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (e.name === ".git" || e.name.endsWith(".dispatched")) continue;
+      if (e.name === ".git" || /^worker-test-runner-\d+\.(dispatched|outcome\.json)$/.test(e.name)) continue;
       const p = path.join(dir, e.name);
       if (e.isDirectory()) walk(p);
       else rows.push(`${path.relative(TMP, p)}\t${fs.readFileSync(p, "base64")}`);
@@ -55,10 +55,16 @@ function snapshot() {
 }
 const spawnCount = () => (fs.existsSync(SPAWN_LOG) ? fs.readFileSync(SPAWN_LOG, "utf8").trim().split("\n").length : 0);
 
-function dispatch(name, body) {
-  const file = path.join(CONTROL, `worker-${name}.json`);
+// The dispatcher drops TEST_LANES_HELD but passes HOME, so with the real HOME the inner runner
+// would wait for host lanes that an outer run-all already holds.
+const HOME = path.join(TMP, "home");
+fs.mkdirSync(HOME);
+let seq = 0;
+
+function dispatch(body) {
+  const file = path.join(CONTROL, `worker-test-runner-${++seq}.json`);
   fs.writeFileSync(file, body);
-  const env = { ...process.env, WORKFLOW_PLANS_DIR: slash(PLANS), WORKFLOW_STATE_DIR: slash(WF) };
+  const env = { ...process.env, HOME, USERPROFILE: HOME, WORKFLOW_PLANS_DIR: slash(PLANS), WORKFLOW_STATE_DIR: slash(WF) };
   delete env.CLAUDE_CODE_SESSION_ID;
   const before = snapshot();
   const r = spawnSync(process.execPath, [DISPATCH, "test-runner", slash(MAIN), slash(file)],
@@ -74,25 +80,26 @@ const test_args = ["tests/probe.sh"];
 // (skills/run-tests/SKILL.md RNT-9), so a validation rejection must arrive as `runner-error`.
 // The last row is the control: a valid payload does reach the runner, so the zeros mean something.
 const cases = [
-  { name: "missing-required-key", body: JSON.stringify({ test_args }), rejected: true },
-  { name: "type-mismatch-int", body: JSON.stringify({ cwd, test_args, timeout_seconds: "abc" }), rejected: true },
-  { name: "type-mismatch-array", body: JSON.stringify({ cwd, test_args: test_args[0] }), rejected: true },
-  { name: "unknown-key", body: JSON.stringify({ cwd, test_args, bogus_key: 1 }), rejected: true },
-  { name: "malformed-json", body: '{"cwd": not json', rejected: true },
-  { name: "not-an-object", body: '["cwd"]', rejected: true },
-  { name: "empty-file", body: "", rejected: true },
-  { name: "valid-control", body: JSON.stringify({ cwd, test_args, timeout_seconds: 30 }), rejected: false },
+  { name: "missing-required-key", body: JSON.stringify({ test_args }), reason: /capability: missing required field .*cwd/ },
+  { name: "type-mismatch-int", body: JSON.stringify({ cwd, test_args, timeout_seconds: "abc" }), reason: /capability: field .*timeout_seconds.* must be an integer/ },
+  { name: "type-mismatch-array", body: JSON.stringify({ cwd, test_args: test_args[0] }), reason: /capability: field .*test_args.* must be an array/ },
+  { name: "unknown-key", body: JSON.stringify({ cwd, test_args, bogus_key: 1 }), reason: /payload: unknown field .*bogus_key/ },
+  { name: "malformed-json", body: '{"cwd": not json', reason: /payload: payload file is not valid JSON/ },
+  { name: "not-an-object", body: '["cwd"]', reason: /payload: payload must be a JSON object/ },
+  { name: "empty-file", body: "", reason: /payload: payload file is not valid JSON/ },
+  { name: "valid-control", body: JSON.stringify({ cwd, test_args, timeout_seconds: 30 }), reason: null },
 ];
 
 caseBegin("payload rejection table", "bin/worker-dispatch/payload.js");
-for (const { name, body, rejected } of cases) {
+for (const { name, body, reason } of cases) {
   test(name, () => {
-    const r = dispatch(name, body);
-    if (!rejected) {
+    const r = dispatch(body);
+    if (reason === null) {
       assert.strictEqual(spawnCount(), 1, `${name}: ${r.out}`);
       return;
     }
     assert.strictEqual(r.status, "runner-error", `${name}: ${r.out}`);
+    assert.match(r.out, reason, `${name}: ${r.out}`);
     assert.strictEqual(r.rc, 0, `${name}: ${r.out}`);
     // A launched runner reports its own exit code, even when it dies before the probe.
     assert.match(r.out, /^exit_code: -1$/m, `${name}: ${r.out}`);
@@ -133,5 +140,68 @@ test("no other worker's child env carries USER", () => {
   const others = Object.entries(childEnvs("fixture-user")).filter(([name]) => name !== "test-runner");
   assert.ok(others.length > 0, "the registry lists other workers");
   assert.deepStrictEqual(others.filter(([, env]) => "USER" in env).map(([name]) => name), []);
+});
+caseEnd();
+
+// #2581: one declared field is validated alone, so no row fails for a missing required field.
+const { validate } = require("../../bin/worker-dispatch/capability");
+function validateField(worker, key, payload) {
+  const field = workers[worker].payloadSpec[key];
+  assert.ok(field, `${worker} declares ${key}`);
+  return validate(payload, { payloadSpec: { [key]: field } }, {});
+}
+
+caseBegin("commit-push refs_issues schema", "hooks/lib/worker-dispatch-registry.js");
+test("refs_issues defaults to an empty list and is bounded like closes_issues", () => {
+  const { closes_issues: closes, refs_issues: refs } = workers["commit-push"].payloadSpec;
+  assert.deepStrictEqual(refs, closes);
+  assert.deepStrictEqual(validateField("commit-push", "refs_issues", {}).value.refs_issues, []);
+});
+test("refs_issues accepts issue refs and refuses every other shape", () => {
+  const ROWS = [
+    ["bare number", [{ number: 4 }], true],
+    ["with a repo", [{ number: 4, repo: "o/r" }], true],
+    ["empty list", [], true],
+    ["at the limit", Array.from({ length: 32 }, (_, i) => ({ number: i + 1 })), true],
+    ["over the limit", Array.from({ length: 33 }, (_, i) => ({ number: i + 1 })), false],
+    ["bare integer item", [4], false],
+    ["not a list", { number: 4 }, false],
+    ["zero", [{ number: 0 }], false],
+    ["string number", [{ number: "4" }], false],
+    ["no number", [{ repo: "o/r" }], false],
+    ["path-like repo", [{ number: 4, repo: "../r" }], false],
+    ["unknown item key", [{ number: 4, state: "open" }], false],
+  ];
+  for (const [name, value, ok] of ROWS) {
+    const r = validateField("commit-push", "refs_issues", { refs_issues: value });
+    assert.strictEqual(r.ok, ok, `${name}: ${r.errors.join("; ")}`);
+  }
+});
+caseEnd();
+
+caseBegin("doc-append per-issue fields schema", "hooks/lib/worker-dispatch-registry.js");
+for (const [key, good] of [
+  ["issue", ["#4", "o/r#4"]],
+  ["all_issues", ["#4", "#5,o/r#4"]],
+  ["prior_prs", [`301:${"a".repeat(40)}`, `301:${"a".repeat(40)},302:${"b".repeat(40)}`]],
+]) {
+  test(`${key} is optional bounded text without a default`, () => {
+    const absent = validateField("doc-append", key, {});
+    assert.deepStrictEqual([absent.ok, absent.value], [true, {}], `${key}: absent stays absent`);
+    for (const v of good) assert.deepStrictEqual(validateField("doc-append", key, { [key]: v }).value, { [key]: v }, `${key}: ${v}`);
+    const { max } = workers["doc-append"].payloadSpec[key];
+    assert.ok(Number.isInteger(max), `${key}: has a length limit`);
+    for (const bad of [4, true, [good[0]], { number: 4 }, "x".repeat(max + 1)]) {
+      assert.strictEqual(validateField("doc-append", key, { [key]: bad }).ok, false, `${key}: refuses ${JSON.stringify(bad).slice(0, 40)}`);
+    }
+  });
+}
+test("changelog_only is an optional boolean without a default", () => {
+  const field = (payload) => validateField("doc-append", "changelog_only", payload);
+  assert.deepStrictEqual([field({}).ok, field({}).value], [true, {}], "absent stays absent");
+  for (const v of [true, false]) assert.deepStrictEqual(field({ changelog_only: v }).value, { changelog_only: v });
+  for (const bad of ["true", "", 1, 0, [true], {}]) {
+    assert.strictEqual(field({ changelog_only: bad }).ok, false, `refuses ${JSON.stringify(bad)}`);
+  }
 });
 caseEnd();

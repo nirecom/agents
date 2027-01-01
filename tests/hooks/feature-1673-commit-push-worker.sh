@@ -143,7 +143,7 @@ group_a() {
         p("req_" + k, r(k));
       }
       p("unknown_fields", Object.keys(spec).filter((k) => ![
-        "commit_message","branch","closes_issues","pr_body_template","wip_mode",
+        "commit_message","branch","closes_issues","refs_issues","pr_body_template","wip_mode",
         "enforce_worktree","script_checkout_root","artifact_dir","worktree_path","session_id",
       ].includes(k)).sort().join(","));
       p("write_scopes", (w.writeScopes || []).slice().sort().join(","));
