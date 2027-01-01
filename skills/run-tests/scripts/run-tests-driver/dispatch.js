@@ -5,6 +5,7 @@ const F = require("../../../../bin/lib/skill-driver/frame");
 const { publishPayload } = require("../../../../bin/lib/skill-driver/worker-payload");
 const { nobodyAnswers } = require("../../../../bin/lib/procedure-steps/lib/interactive");
 const { workers } = require("../../../../hooks/lib/worker-dispatch-registry");
+const split = require("./split");
 
 const { step, run, cont, tool, sentinel, line, parseKv, need, oneLine } = F;
 const SCRIPTS = "skills/run-tests/scripts";
@@ -66,9 +67,29 @@ function timeoutFor(c, tests) {
   return tl3 || tests.length > DEFAULT_TIME_TESTS ? Math.min(600 + 60 * tests.length, max) : undefined;
 }
 
-// dispatch(c, s, before, own): own is what only this dispatch changes: {tests, lanes, timeout_seconds}.
-function dispatch(c, s, before = [], own = {}) {
+// dispatch(c, s, before, own, mode): own is what only this dispatch changes: {tests, lanes, timeout_seconds}.
+// mode is the one of split.plan. Whatever was left of an earlier split is given up here.
+function dispatch(c, s, before = [], own = {}, mode = "replace") {
   const tests = own.tests || s.tests;
+  const plan = tests && split.plan(c, s.cwd, tests, mode);
+  const base = { ...s, split: undefined, cut: mode === "add" ? s.cut : undefined };
+  const dropped = s.split && mode === "add" && split.unrunTests(c.sid).some((p) => !tests.includes(p))
+    ? [step("Parts of the earlier split never ran. Their tests stay open, and rerun-list prints them once this run is settled.")] : [];
+  if (plan && plan.parts.length > 1) {
+    const sp = { ...plan, at: 0, statuses: [], lanes: own.lanes, timeout_seconds: own.timeout_seconds };
+    return sendPart(c, { ...base, cut: true, split: sp }, plan.parts[0], own, [before, dropped]);
+  }
+  // After a cut the repeat without tests must not bring back the whole selection, which no dispatch holds.
+  return send(c, base.cut ? { ...base, tests } : base, plan ? plan.parts[0] : tests, own, [before, dropped]);
+}
+
+// sendPart(c, s, tests, own, before): dispatches these tests as the part s.split.at.
+function sendPart(c, s, tests, own, before = []) {
+  const sp = { ...s.split, sent: tests };
+  return send(c, { ...s, split: sp }, tests, own, [split.lineOf(sp), before]);
+}
+
+function send(c, s, tests, own, before) {
   const seconds = own.timeout_seconds || timeoutFor(c, tests);
   const payload = { cwd: s.cwd, ...(tests && { test_args: tests }), ...(own.lanes && { lanes: own.lanes }), ...(seconds && { timeout_seconds: seconds }) };
   const command = publishPayload(c, WORKER, () => payload);
@@ -91,13 +112,25 @@ function again(c) {
   const own = c.input === undefined ? {} : c.json("the fields to change: tests, lanes, timeout_seconds");
   if (own.tests !== undefined) {
     own.tests = require("./select").testPaths(own.tests);
-    need(own.tests.length > 0 && own.tests.length <= SPEC.test_args.maxItems, `tests must hold 1 to ${SPEC.test_args.maxItems} paths`);
+    need(own.tests.length > 0, "tests must hold 1 or more paths");
   }
   for (const key of ["lanes", "timeout_seconds"]) {
     const { min, max } = SPEC[key];
     need(own[key] === undefined || (Number.isInteger(own[key]) && own[key] >= min && own[key] <= max), `${key} must be a whole number from ${min} to ${max}, not ${oneLine(own[key])}`);
   }
-  return dispatch(c, s, [], own);
+  return s.split && !own.tests ? repeatPart(c, s, own) : dispatch(c, s, [], own, "add");
 }
 
-module.exports = { offer, calibrate, again };
+function repeatPart(c, s, own) {
+  const sp = s.split;
+  if (split.hasRest(sp) && !split.isValid(c, sp)) return giveUp(c);
+  split.holdUnsettled(c);
+  return sendPart(c, s, sp.sent, { lanes: own.lanes || sp.lanes, timeout_seconds: own.timeout_seconds || sp.timeout_seconds });
+}
+
+// giveUp(c): the record of a split is not the one it wrote, so nobody can tell which of its tests still have to run.
+const giveUp = (c) => c.answer("run", [
+  step("Dispatch no further part of this split: the record of its tests was replaced, reset or closed by another run."),
+  c.then("start", "", "Select the tests again:")]);
+
+module.exports = { offer, calibrate, again, sendPart, giveUp };

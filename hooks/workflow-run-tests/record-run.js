@@ -1,18 +1,21 @@
 "use strict";
-// hooks/workflow-run-tests/record-run.js — the only run_tests writer of the hook.
+// hooks/workflow-run-tests/record-run.js — the only run_tests writer of the hook, and of the run-tests driver's
+// record of the tests not run yet (recordUnrun).
 // Both routes (Bash stdout, dispatch outcome file) record through recordRun, so a
 // run is judged by one predicate wherever its result came from (#2544).
 // Trust model: docs/architecture/claude-code/settings/hooks.md.
 
+const crypto = require("node:crypto");
 const { markStep, readState } = require("../workflow-state");
 const { isGreen, resolveRunOutcome } = require("./outcome");
 const { demotionReason, demotionMessage, dispatchUnsettledMessage } = require("./demotion");
 const { stampTestFailureRisk } = require("./test-failure-risk");
 const { holdsCompleteRunTests, heldMessage } = require("./provenance-gate");
 const { boundHits } = require("./hit-summary");
-const { applyRunParts, residualAnnotations, runTestsEntry } = require("./apply-parts");
+const { applyRunParts, partsOf, residualAnnotations, runTestsEntry } = require("./apply-parts");
+const { mergeParts, withUnrun } = require("./part-merge");
 const { currentAccepts, basisOf } = require("./accept-record");
-const { appendEvents } = require("../workflow-state/state-io");
+const { appendEvents, withStateLock } = require("../workflow-state/state-io");
 
 // Evidence that belongs to ONE observed run: baseline (#2431), an UNRUNNABLE accept
 // (#2501 D5-7), a baseline note (#2688) and the block accept (#3093). Any new run clears it. What outlives
@@ -209,6 +212,32 @@ function recordObservation(r) {
   return recordPass(base);
 }
 
+const isEmpty = (v) => v === 0 || (v !== null && typeof v === "object" && Object.keys(v).length === 0);
+
+// recordUnrun({sessionId, root, tests, mode}) -> the id of the record: the selected tests of a split dispatch
+// that no run has dealt with yet (#3331), written by the run-tests driver before it dispatches. mode: "replace" | "add".
+// No run is recorded, so a pending step keeps the verdict and the source of its last run. Throws when nothing was written.
+function recordUnrun({ sessionId, root, tests, mode }) {
+  return withStateLock(sessionId, () => {
+    const entry = runTestsEntry(sessionId) || {};
+    const { present, list } = currentAccepts(entry);
+    const hasParts = Array.isArray(entry.run_parts) && entry.run_parts.length > 0;
+    const before = hasParts || mergeParts(partsOf(entry), []).open ? partsOf(entry) : [];
+    const id = crypto.randomUUID();
+    const parts = withUnrun(before, { id, root, tests, mode });
+    // A value the last run could not read stays null unless a part has something to say.
+    const left = Object.entries(residualAnnotations(mergeParts(parts, list)))
+      .map(([key, value]) => [key, isEmpty(value) && (entry[key] ?? null) === null ? null : value]);
+    markStep(sessionId, "run_tests", "pending", {
+      ...(entry.status === "complete" ? { ...RUN_TOMBSTONES, run_outcome: null } : {}),
+      ...Object.fromEntries(left),
+      run_parts: parts,
+      ...(present || list.length > 0 ? { failure_accepts: list } : {}),
+    }, REOPEN_OPTS);
+    return id;
+  });
+}
+
 // -> the { head, detail } diagnostic to surface, or null. The gate holds only the state write;
 // the risk stamp still follows a failed exit (#2430: a red suite outside the red-expected
 // steps is a handoff risk; never throws).
@@ -224,4 +253,4 @@ function recordRun(r) {
   return message;
 }
 
-module.exports = { RUN_TOMBSTONES, recordRun, recordUnsettled };
+module.exports = { RUN_TOMBSTONES, recordRun, recordUnsettled, recordUnrun };

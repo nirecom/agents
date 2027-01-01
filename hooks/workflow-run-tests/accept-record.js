@@ -9,7 +9,7 @@ const {
   UNRUNNABLE_ACCEPT_BASIS, BASELINE_AUTO_BASIS, BASELINE_BLOCK_ACCEPT_BASIS, BASELINE_PROOF_BASIS, PROVEN_CLASSES,
 } = require("../lib/run-tests-completion-note");
 const { isDiffBound } = require(path.join(__dirname, "..", "..", "bin", "workflow", "lib", "run-tests-baseline-evidence", "disposition"));
-const { isRebuild, openState } = require("./part-merge");
+const { isRebuild, runsOf, openState } = require("./part-merge");
 
 const KIND_BASIS = {
   block: BASELINE_BLOCK_ACCEPT_BASIS, auto: BASELINE_AUTO_BASIS, unrunnable: UNRUNNABLE_ACCEPT_BASIS, proof: BASELINE_PROOF_BASIS,
@@ -63,7 +63,8 @@ function unrunnableAccepts(state, { reason, runtimes, atPart }) {
   return listed.concat(state.blind.map((b) => one({ path: null, missing: runtimes || "unknown", count: b.count, at_part: b.seq })));
 }
 
-const lastSeq = (parts) => parts.reduce((n, e) => Math.max(n, Number.isInteger(e.seq) ? e.seq : 0), 0);
+// An accept reaches runs only: the seq of an unrun element is never its at_part (#3331).
+const lastSeq = (parts) => runsOf(parts).reduce((n, e) => Math.max(n, Number.isInteger(e.seq) ? e.seq : 0), 0);
 
 // --- BEGIN temporary: per-run accept annotations → failure_accepts migration added 2026-12-31 ---
 // deletion-condition: no live session holds a run_tests completed before #3115
@@ -107,7 +108,7 @@ function legacyAccepts(entry, parts) {
 function currentAccepts(entry) {
   const got = readAccepts(entry);
   if (got.present || !entry) return got;
-  const parts = Array.isArray(entry.run_parts) ? entry.run_parts.filter(isObject) : [];
+  const parts = Array.isArray(entry.run_parts) ? runsOf(entry.run_parts.filter(isObject)) : [];
   return { ...got, list: legacyAccepts(entry, parts) };
 }
 

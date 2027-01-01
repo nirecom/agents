@@ -33,18 +33,18 @@ function failover(s, session) {
   return r.fail ? { gone: r.fail } : r;
 }
 
-// makeHeader(s, request) -> a reason, or "" with header, ack and msg in s.
+// makeHeader(s, request) -> a reason, or "" with header, ack and msg in s. Only a request has an ack.
 function makeHeader(s, request) {
   const r = cli(MSG, ["header", { "--agents-file": s.agents, "--request": request }]);
   const header = (/^\[peer-msg v1\].*$/m.exec(r.out) || [])[0];
   const msg = (/\bmsg-id=(\S+)/.exec(header || "") || [])[1];
   const ack = parseKv(r.out).ACK_COMMAND;
-  if (r.code !== 0 || !header || !msg || !ack) return whyOf(`${MSG} header`, r);
+  if (r.code !== 0 || !header || !msg || (request && !ack)) return whyOf(`${MSG} header`, r);
   Object.assign(s, { header: header.trim(), msg, ack, notice: undefined });
   return "";
 }
 
-const messageLines = (s, withAck = true) => [line("DESTINATION", s.dest), line("HEADER", s.header), s.notice && line("NOTICE", s.notice), withAck && line("ACK_COMMAND", s.ack)];
+const messageLines = (s, withAck = true) => [line("DESTINATION", s.dest), line("HEADER", s.header), s.notice && line("NOTICE", s.notice), withAck && s.ack && line("ACK_COMMAND", s.ack)];
 
 const LIST_STEP = step("Run ListAgents and write its output to a file under the session scratchpad with the Write tool.");
 const pause = (why) => run(sentinel("WORKFLOW_NEXT_STEP_PAUSE", why));

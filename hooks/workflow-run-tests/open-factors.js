@@ -27,6 +27,7 @@ function whatOf(f) {
     case "unknown": return f.enumerated === true
       ? "an earlier run could not prove which tests it ran (unknown selection)"
       : "an earlier run could not name all of its failures (unknown selection)";
+    case "unrun": return `${f.path} has not been run yet`;
     default: return "earlier runs with open results left the window (truncated)";
   }
 }
@@ -40,6 +41,8 @@ function exitOf(f) {
     // The accept is offered for the rerun only: this record may sit beside a run_outcome the accept refuses.
     case "unrunnable-unlisted": return "rerun those tests; if the rerun ends UNRUNNABLE for a runtime only, install it and rerun, " +
       `or accept that rerun: ${acceptSentinelHint("run-tests-unrunnable", "run_tests")}`;
+    case "unrun": return "run that test; if every run of it ends in a timeout, fix it or raise `timeout_seconds`; " +
+      `if its file was removed, ${ANY_TEST_EXIT}; or select the tests again from the start of /run-tests`;
     default: return lacksTestFile(f.missing)
       ? `fix the test path and rerun (a missing test file cannot be accepted); if the test was removed, ${ANY_TEST_EXIT}`
       : `install the runtime and rerun, or accept it: ${acceptSentinelHint("run-tests-unrunnable", "run_tests")}`;

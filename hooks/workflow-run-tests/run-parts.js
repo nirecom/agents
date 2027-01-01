@@ -2,7 +2,7 @@
 // hooks/workflow-run-tests/run-parts.js — partial reruns merged into one run_tests verdict (#2688 T7).
 // run_tests.run_parts lists the runs since the last full run, whatever input_version each had: the
 // value is recorded, never judged (#3115). A selection the run's own evidence cannot prove is
-// "unknown" (#3063). What the parts leave open: part-merge.js.
+// "unknown" (#3063). What the parts leave open, and the one element that is no run: part-merge.js.
 
 const { parse,resolveEffectiveSegment } = require("../lib/command-ir");
 const { computeInputVersion } = require("../lib/diff-fingerprint");
@@ -12,7 +12,7 @@ const { isSkippedList, isUnrunnableList } = require("../lib/test-result-lists");
 const { readState } = require("../workflow-state");
 const { normalizeTestPath } = require("./failing-list");
 const { hitTestId } = require("./hit-summary");
-const { isRebuild, openState, mergeParts, foldParts } = require("./part-merge");
+const { isRebuild, nextSeq, closeUnrun, openState, mergeParts, foldParts } = require("./part-merge");
 
 const RUN_ALL_SUFFIX = "tests/run-all.sh";
 const SHELL_EXPANSION_RE = /[$`*?[\]{}~]/;
@@ -168,7 +168,7 @@ function absentPaths(prev, element, root, accepted) {
   const m = openState(prev, []);
   const seen = element.failing.concat((element.unrunnable_tests || []).map((u) => u.path));
   const unlisted = m.blind.flatMap((b) => (Array.isArray(b.selection) ? b.selection : []));
-  return [...new Set([...m.failing.keys(), ...m.unrunnable.keys(), ...unlisted, ...accepted])]
+  return [...new Set([...m.failing.keys(), ...m.unrunnable.keys(), ...m.unrun.keys(), ...unlisted, ...accepted])]
     .filter((p) => !seen.includes(p) && isTestFileGone(root, p));
 }
 
@@ -185,7 +185,7 @@ function recordParts({ sessionId, part, run, accepted = [] }) {
   const skipped = run.trusted ? skippedOf(part, run) : null;
   const unrunnable = run.trusted ? unrunnableOf(part, run) : null;
   const element = {
-    seq: prev.reduce((n, e) => Math.max(n, Number.isInteger(e.seq) ? e.seq : 0), 0) + 1,
+    seq: nextSeq(prev),
     selection,
     failing: Array.isArray(run.failing) ? run.failing : [],
     exits: run.exits && typeof run.exits === "object" ? run.exits : {},
@@ -204,7 +204,7 @@ function recordParts({ sessionId, part, run, accepted = [] }) {
   };
   const before = openState(prev, []);
   element.absent = absentPaths(prev, element, element.root, accepted);
-  const runParts = isRebuild(element) ? [element] : foldParts(prev.concat([element]));
+  const runParts = isRebuild(element) ? [element] : foldParts(closeUnrun(prev, element).concat([element]));
   return { runParts, element, before, after: openState(runParts, []), merged: mergeParts(runParts, []), selection };
 }
 

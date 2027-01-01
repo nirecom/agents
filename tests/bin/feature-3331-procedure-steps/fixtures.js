@@ -2,7 +2,7 @@
 // Fixture texts of tests/bin/feature-3331-procedure-steps*.js (#3331): what the CLIs and the reader hand back. No case markers.
 const fs = require("node:fs");
 const path = require("node:path");
-const { H, S, M1 } = require("./world");
+const { H, S, M1, HEADER_RULES } = require("./world");
 
 const LIST = "fixture ListAgents output\n";
 const PM_TAIL = "PM_ID=PM1\nPM_NAME=pm-one\nPM_SESSION_ID=pm-full-1\nRECORDED=yes\nREASON=assigned\n";
@@ -16,7 +16,7 @@ const noPeer = (reason, exit = 5) => [{ stdout: `REASON=${reason}\nSTOP_REASON=$
 // SEND_FAILS: the first address can fail over; the retry names another one, or stops.
 const failover = (retry) => [{ match: "--failed", ...retry }, { stdout: "DESTINATION=peer-1\nDESTINATION_STAGE=0\nNEXT_ON_SEND_FAILURE=node \"bin/find-peer\" --session pm-full-1 --failed 0\n" }];
 const peer = (decision, verify = 0, remarks = "") => ({
-  [S.peerMsg]: [{ match: "^header", stdout: require("./world").HEADER }, { match: "^verify", exit: verify }, { match: "^remarks", stdout: remarks },
+  [S.peerMsg]: [...HEADER_RULES,{ match: "^verify", exit: verify }, { match: "^remarks", stdout: remarks },
     { match: "^resend-decision", stdout: decision }],
 });
 const PAUSE = "echo <<WORKFLOW_NEXT_STEP_PAUSE: ";

@@ -19,6 +19,9 @@ function q(value) {
   return `'${v.replace(/'/g, "'\\''")}'`;
 }
 
+// A path is quoted even when q would leave it bare: the command guards read `node "<path>" ...` (#3331).
+const quotedPath = (p) => (/["$`!\\]/.test(p) ? q(p) : `"${p}"`);
+
 // The sentinel hooks match `echo "<<NAME: text>>"` with no ">" in the text, so the text is escaped inside double quotes.
 function sentinel(name, text) {
   const body = oneLine(text).replace(/>/g, "").replace(/["$`\\]/g, "\\$&");
@@ -65,4 +68,4 @@ function renderBody(body) {
 }
 const kinds = (body) => new Set(body.flat(Infinity).filter(Boolean).map((i) => i.kind));
 
-module.exports = { ROOT, ownFile, oneLine, inHint, q, sentinel, isBash, words, tool, step, run, cont, line, quoted, relay, renderBody, kinds };
+module.exports = { ROOT, ownFile, oneLine, inHint, q, quotedPath, sentinel, isBash, words, tool, step, run, cont, line, quoted, relay, renderBody, kinds };

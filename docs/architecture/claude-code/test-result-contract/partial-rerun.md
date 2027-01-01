@@ -10,7 +10,7 @@ Result lines, counts and `run_outcome`: [test-result-contract.md](../test-result
 
 | `run_tests` field | Content |
 |---|---|
-| `run_parts` | the runs since the last full run, one element per run |
+| `run_parts` | the runs since the last full run, one element per run, and at most one [unrun element](#tests-not-run-yet) |
 | `run_parts_open` | the open factors: kind, `seq` of the run they came from, path when known; absent when none |
 | `failing_tests`, `failing_test_exits`, `hit_count`, `hit_summary`, `unrunnable_count` | the merged values of what is open, not those of the latest run alone; an UNRUNNABLE accept that completes the step keeps `unrunnable_count` |
 | `unrunnable_tests` | `{path, missing}` of each open UNRUNNABLE test that has a path |
@@ -18,7 +18,7 @@ Result lines, counts and `run_outcome`: [test-result-contract.md](../test-result
 
 `failure_accepts`, `run_parts_open` and `unrunnable_tests` outlive a run, unlike the per-run fields (`RUN_TOMBSTONES` in `hooks/workflow-run-tests/record-run.js`).
 
-An element of `run_parts` also records what the run proves. An element written before #3115 lacks these keys and reads as the third column:
+A run element of `run_parts` also records what the run proves. An element written before #3115 lacks these keys and reads as the third column:
 
 | Key | Meaning | Without it |
 |---|---|---|
@@ -30,6 +30,19 @@ An element of `run_parts` also records what the run proves. An element written b
 | `root` | the directory the test paths are relative to | unknown |
 
 `input_version` is recorded and never judged.
+
+### Tests not run yet
+
+One dispatch takes a limited number of tests and command-line characters, so the `/run-tests` driver runs a larger selection as several partial runs.
+The first green one would complete `run_tests`, so the driver records the whole selection as not run yet before it dispatches anything (`recordUnrun` in `hooks/workflow-run-tests/record-run.js`).
+
+The record is one element `{kind: "unrun", id, seq, root, tests}`. It is no run: it is not replayed, and no accept reaches it.
+
+- `tests` holds only the tests still open; the element is removed with its last test.
+- `id` is new on every write, so the driver notices when another selection or a reset took its record away.
+- A new selection replaces the record. A re-run of named tests adds to it, and only when it is itself split.
+- A selection that one dispatch holds writes no record, unless it replaces an open one.
+- The write changes neither the outcome nor the baseline classification of a pending `run_tests`; a complete one is reopened.
 
 ## Selection
 
@@ -58,8 +71,10 @@ A partial run adds its own factors and closes earlier ones as follows (`hooks/wo
 | UNRUNNABLE without a path | the same, for the selection of the run that reported it without the files that are gone; an accept only while that run is the latest |
 | `unknown` selection, all failures named | a green partial run that starts with no failure left |
 | `unknown` selection, failures not all named; HIT that names no test; `truncated` | a full run or a reset |
+| `unrun` (a test not run yet) | a run that proves its selection and has the test in it, whatever the result; its file is gone; never an accept |
 
-- A skipped test never counts as run.
+- For a factor an earlier result left, a skipped test never counts as run: a skip does not show that the bad result is gone.
+- Only the unrun factor closes on a skip: it asks whether a proven run has dealt with the test, and otherwise a test that this host always skips would hold the step open with no exit.
 - The run that closes the last failure does not close an `unknown` selection; the next green one does.
 - A late run (ingested after a newer dispatch, or dispatched before a settlement) only adds factors. It closes nothing and rebuilds nothing, even when it is a full run.
 - When a late run adds nothing that is not accepted already, only its part is recorded; the status and the accepts stay.
@@ -72,7 +87,7 @@ One exception exists: a run whose only gap is UNRUNNABLE tests, all named and al
 
 ## Window
 
-`run_parts` keeps at most 50 runs (`MAX_PARTS`).
+`run_parts` keeps at most 50 runs (`MAX_PARTS`). The unrun element is not counted, never folded and never marked.
 Over that, the oldest run whose removal leaves the open factors unchanged is folded.
 When there is none, the oldest run is dropped and the newest one is marked `truncated`, because the dropped results can no longer be seen.
 
@@ -135,7 +150,7 @@ A classification that never completed the step is not converted.
 
 | Exit | Meaning |
 |---|---|
-| 0 | the open failed, UNRUNNABLE and HIT tests whose file exists, one path per line; empty when nothing is open |
+| 0 | the open failed, UNRUNNABLE and HIT tests and those not run yet, whose file exists, one path per line; empty when nothing is open |
 | 3 | the state cannot be read |
 | 9 | a factor is left that only a full run or a reset closes, or the file of a HIT is gone |
 | 11 | no open test is left to re-run: run any existing test, at least one, in `test_args` |
