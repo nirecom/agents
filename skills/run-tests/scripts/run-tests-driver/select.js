@@ -3,7 +3,7 @@
 
 const path = require("node:path");
 const F = require("../../../../bin/lib/skill-driver/frame");
-const { workers } = require("../../../../hooks/lib/worker-dispatch-registry");
+const { toWindowsPath } = require("../../../../hooks/lib/branch-diff");
 const { DOCS_ONLY_ALLOWLIST } = require("../../../../hooks/workflow-gate/staged-evidence");
 const { scopeOf, shaOf } = require("./scope");
 const { offer } = require("./dispatch");
@@ -14,7 +14,6 @@ const RESOLVER = "bin/resolve-merge-base.sh";
 const SELECT_TIMEOUT_MS = 590000;
 const UNTRUSTED_BASE = 4;
 const MAX_ADDITIONS = 20;
-const MAX_TESTS = workers["test-runner"].payloadSpec.test_args.maxItems;
 const PENDING = 'echo "<<WORKFLOW_MARK_STEP_run_tests_pending>>"';
 const TO_SELECT = '--input <scratchpad file: {"tests": [the Tier 2 additions, relative to the worktree]}>';
 
@@ -28,7 +27,7 @@ function start(c) {
   const r = c.cli(SELECT, ["--auto"], { timeout: SELECT_TIMEOUT_MS });
   if (r.code === UNTRUSTED_BASE) return askBase(c);
   if (r.code !== 0) stop(whyOf(SELECT, r));
-  const tier1 = linesOf(r.out).map((p) => (path.isAbsolute(p) ? fwd(path.relative(cwd, p)) : fwd(p)));
+  const tier1 = linesOf(r.out).map(toWindowsPath).map((p) => (path.isAbsolute(p) ? fwd(path.relative(cwd, p)) : fwd(p)));
   const { changed, body } = scopeOf(c, cwd);
   c.save({ phase: "select", cwd: fwd(cwd), tier1, changed });
   return c.answer("judge", [tier1.map((p) => line("TIER1", p)),
@@ -72,7 +71,6 @@ function select(c) {
   const added = [...new Set(testPaths(c.json('{"tests": [path, ...]}').tests))].filter((p) => !s.tier1.includes(p));
   need(added.length <= MAX_ADDITIONS, `${added.length} additions; ${MAX_ADDITIONS} are the most, so keep the closest matches`);
   const tests = [...new Set([...s.tier1, ...added])];
-  need(tests.length <= MAX_TESTS, `${tests.length} tests are selected and one run takes ${MAX_TESTS}; ask the user whether to run every test (--at empty --result all)`);
   if (tests.length > 0) return offer(c, { ...s, tests });
   if (s.changed.length > 0 && s.changed.every((f) => DOCS_ONLY_ALLOWLIST.test(f))) {
     return skip(c, "docs-only change: no test matches and every changed file is on the docs allowlist", "[run-tests] docs-only change; skipping tests");

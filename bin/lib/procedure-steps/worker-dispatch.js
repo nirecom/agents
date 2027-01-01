@@ -1,13 +1,12 @@
 "use strict";
 // One dispatch of a plain-script worker (#3331): start -> publish -> payload -> result (foreground),
 // or -> notice -> outcome (test-runner) / status (commit-push) in the background.
-const { step, run, line, quoted, tool, q, sentinel, parseKv, need, isObject, isText } = require("./lib/core");
+const { step, run, line, quoted, tool, quotedPath, sentinel, parseKv, need, isObject, isText } = require("./lib/core");
 
 const FOREGROUND_MAX_SECONDS = 570;
 const TAIL_LINES = 30;
 const inBackground = (i) => i.worker === "commit-push" || (i.worker === "test-runner" && i.timeout_seconds > FOREGROUND_MAX_SECONDS);
 const draftOf = (c, s) => `${s.plans}/${c.sid}-worker-${s.worker}${s.seq ? `-${s.seq}` : ""}.draft.json`;
-const quotedPath = (p) => (/["$`!\\]/.test(p) ? q(p) : `"${p}"`);
 const CONTRACT = [
   step("Read the rendered contract from stdout; it may say `status: failed`."),
   step("Never retry a `status: failed` by loosening the payload: surface the summary and stop."),

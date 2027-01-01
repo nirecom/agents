@@ -9,6 +9,28 @@ const MAX_PARTS = 50;
 const isRebuild = (e) => e.selection === "full" && e.late !== true;
 const listOf = (v) => (Array.isArray(v) ? v : []);
 
+// run_parts also holds at most one unrun element: {kind, id, seq, root, tests}, the tests no proven run has
+// dealt with yet (#3331). It is no run, so it sits outside the window and no accept reaches it.
+const isUnrun = (e) => e.kind === "unrun";
+const runsOf = (parts) => parts.filter((e) => !isUnrun(e));
+const unrunTests = (parts) => parts.filter(isUnrun).flatMap((e) => listOf(e.tests));
+const nextSeq = (parts) => parts.reduce((n, e) => Math.max(n, Number.isInteger(e.seq) ? e.seq : 0), 0) + 1;
+
+// withUnrun(parts, {id, root, tests, mode}) -> the parts with these tests as the unrun ones; mode "add" keeps
+// the ones still open beside them.
+function withUnrun(parts, { id, root, tests, mode }) {
+  const all = (mode === "add" ? unrunTests(parts) : []).concat(tests);
+  return runsOf(parts).concat({ kind: "unrun", id, seq: nextSeq(parts), root, tests: [...new Set(all)] });
+}
+
+// A run that proves its selection closes those of its tests whatever their result, a skip included.
+function closeUnrun(parts, e) {
+  if (e.late === true) return parts;
+  const dealt = listOf(e.selection).concat(listOf(e.absent));
+  return parts.map((p) => (isUnrun(p) ? { ...p, tests: listOf(p.tests).filter((t) => !dealt.includes(t)) } : p))
+    .filter((p) => !isUnrun(p) || p.tests.length > 0);
+}
+
 // The tests of `paths` this part shows as run: passed or failed, never skipped or unrunnable. A run whose
 // selection is unknown shows nothing.
 function allRan(e, paths) {
@@ -17,7 +39,7 @@ function allRan(e, paths) {
   return Array.isArray(paths) && paths.every((p) => ran.includes(p));
 }
 
-const emptyState = () => ({ failing: new Map(), hits: [], unlistedHits: [], unrunnable: new Map(), blind: [], unknown: [], truncated: [] });
+const emptyState = () => ({ failing: new Map(), hits: [], unlistedHits: [], unrunnable: new Map(), blind: [], unknown: [], truncated: [], unrun: new Map() });
 
 function closeByPart(m, e) {
   const passed = listOf(e.passed);
@@ -92,7 +114,8 @@ function openState(parts, accepts) {
       if (f && a.at_part < seq && f.seq <= a.at_part) m.failing.delete(a.path);
     }
   };
-  for (const e of parts.slice(Math.max(parts.map(isRebuild).lastIndexOf(true), 0))) {
+  const runs = runsOf(parts);
+  for (const e of runs.slice(Math.max(runs.map(isRebuild).lastIndexOf(true), 0))) {
     settleBefore(e.seq);
     if (isRebuild(e)) m = emptyState();
     else if (e.late !== true) closeByPart(m, e);
@@ -100,6 +123,7 @@ function openState(parts, accepts) {
   }
   settleBefore(Infinity);
   applyUnrunnableAccepts(m, inForce);
+  for (const e of parts.filter(isUnrun)) for (const p of listOf(e.tests)) m.unrun.set(p, { seq: e.seq });
   return m;
 }
 
@@ -114,6 +138,7 @@ function openFactors(m) {
     ...m.blind.map((b) => ({ kind: "unrunnable-unlisted", seq: b.seq, count: b.count, selection: b.selection })),
     ...m.unknown.map((u) => ({ kind: "unknown", seq: u.seq, enumerated: u.enumerated })),
     ...m.truncated.map((t) => ({ kind: "truncated", seq: t.seq })),
+    ...byPath(m.unrun, "unrun", () => ({})),
   ];
 }
 
@@ -138,7 +163,7 @@ function mergeParts(parts, accepts) {
 // Over the cap the oldest part whose removal changes nothing is folded. Accepts are ignored, so a failure
 // only an accept closes keeps its part. With no such part the oldest one goes and the last one is marked.
 function foldParts(parts) {
-  let out = parts;
+  let out = runsOf(parts);
   while (out.length > MAX_PARTS) {
     const key = (list) => JSON.stringify(openState(list, []), (_, v) => (v instanceof Map ? [...v].sort() : v));
     const whole = key(out);
@@ -150,7 +175,7 @@ function foldParts(parts) {
     out = out.slice(1);
     out[out.length - 1] = { ...out[out.length - 1], truncated: true };
   }
-  return out;
+  return parts.filter(isUnrun).concat(out);
 }
 
-module.exports = { MAX_PARTS, isRebuild, openState, mergeParts, foldParts };
+module.exports = { MAX_PARTS, isRebuild, runsOf, nextSeq, withUnrun, closeUnrun, openState, mergeParts, foldParts };

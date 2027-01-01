@@ -1,6 +1,6 @@
 "use strict";
 // bin/workflow/lib/run-tests-baseline-evidence/rerun-list.js — the paths a partial rerun must cover (#2803):
-// the failing, UNRUNNABLE and worktree-change HIT tests run_parts leaves open and whose file exists. A factor
+// the failing, UNRUNNABLE, worktree-change HIT and not yet run (#3331) tests run_parts leaves open and whose file exists. A factor
 // no partial run can close needs a full rerun (exit 9); with no such path left, any existing test does
 // (exit 11, #3115): an empty list with exit 0 would run the whole suite. Read-only.
 

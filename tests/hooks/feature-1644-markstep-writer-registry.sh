@@ -18,6 +18,7 @@ check() { if [ "$3" = "$2" ]; then pass "$1"; else fail "$1 -- expected [$2] got
 
 # --- registry ---------------------------------------------------------------
 # "<path> <expected direct markStep() call count AFTER the #1644 migration>"
+# record-run.js is 4 since #3331: recordUnrun records the not-yet-run tests it observes (pending only).
 CLASS_O_REGISTRY="
 bin/workflow/reconcile-state 1
 hooks/post-push-workflow-reset.js 1
@@ -26,7 +27,7 @@ hooks/workflow-mark/branching-handler.js 1
 hooks/workflow-mark/clarify-intent-complete-handler.js 1
 hooks/workflow-mark/review-tests-handler.js 1
 hooks/workflow-mark/user-verified-handler.js 1
-hooks/workflow-run-tests/record-run.js 3
+hooks/workflow-run-tests/record-run.js 4
 hooks/workflow-state/state-io/review-tests.js 1
 "
 # Class D sites must hold ZERO direct calls once they delegate. verdict.js keeps

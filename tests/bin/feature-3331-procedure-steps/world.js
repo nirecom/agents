@@ -34,10 +34,13 @@ const READS = {
 const isWrite = (c) => WRITERS.includes(c.rel) || (READS[c.rel] !== undefined && !READS[c.rel](c.argv));
 
 const M1 = "11111111-1111-4111-8111-111111111111";
-const HEADER = `[peer-msg v1] from-session=self-1 msg-id=${M1} reply-to=self reply-kind=name\nACK_COMMAND=${ackCommand(M1)}\n`;
+const HEADER_LINE = `[peer-msg v1] from-session=self-1 msg-id=${M1} reply-to=self reply-kind=name\n`;
+const HEADER = `${HEADER_LINE}ACK_COMMAND=${ackCommand(M1)}\n`;
+// As bin/peer-msg.d/header.js: only a header with --request comes with an ACK_COMMAND.
+const HEADER_RULES = [{ match: "^header .*--request", stdout: HEADER }, { match: "^header", stdout: HEADER_LINE }];
 const DEFAULTS = {
   [S.pmDestination]: "DESTINATION=none\n", [S.pmState]: "ROLE=pml1\n", [S.findPeer]: "DESTINATION=peer-1\n",
-  [S.peerMsg]: [{ match: "^header", stdout: HEADER }, { match: "^(verify|remarks)" }, { match: "^resend-decision", stdout: "DECISION=ask\nREASON=no-ack\n" }],
+  [S.peerMsg]: [...HEADER_RULES,{ match: "^(verify|remarks)" }, { match: "^resend-decision", stdout: "DECISION=ask\nREASON=no-ack\n" }],
   [S.prState]: "PR_STATE=NONE\n", [S.nextStep]: 1, [S.prLink]: "pr: https://github.com/example/widget/pull/7 (#7 abc1234)\n",
   [S.paths]: "DISPATCH=C:/x/dispatch\nTARGET_MAIN_ROOT=C:/x/main\nPLANS_DIR=C:/x/plans\n", [S.unstaged]: "", [S.sibling]: "",
   [S.finder]: "", [S.preflight]: 1, [S.github]: "", [S.triage]: 1, [S.active]: "", [S.upstream]: 1,
@@ -208,4 +211,4 @@ const stop = (more) => ({ action: "stop", ...more });
 const blocked = (more) => ({ action: "blocked", ...more });
 const halt = (more) => ({ action: "halt", ...more }); // stop or blocked: no source says which
 
-module.exports = { H, S, M1, HEADER, makeProcedures, go, ask, done, stop, blocked, halt };
+module.exports = { H, S, M1, HEADER, HEADER_LINE, HEADER_RULES,makeProcedures, go, ask, done, stop, blocked, halt };

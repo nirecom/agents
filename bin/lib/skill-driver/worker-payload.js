@@ -7,7 +7,7 @@ const path = require("node:path");
 const F = require("./frame");
 const { controlPath } = require("../../../hooks/workflow-state/state-io/control-dir");
 
-const { q, parseKv, stop, whyOf } = F;
+const { q, quotedPath, parseKv, stop, whyOf } = F;
 const PATHS = "bin/worker-dispatch-paths";
 const PUBLISH = "bin/worker-dispatch-payload";
 
@@ -32,7 +32,7 @@ function draftPayload(c, worker, build, { sid, dir, seq }) {
   }
   return {
     publish: ["--session", sid, "--worker", worker, "--seq", seq, "--draft", draft],
-    dispatch: (file) => `node ${q(DISPATCH)} ${worker} ${q(TARGET_MAIN_ROOT)} ${q(file)}`,
+    dispatch: (file) => `node ${quotedPath(DISPATCH)} ${worker} ${q(TARGET_MAIN_ROOT)} ${q(file)}`,
   };
 }
 

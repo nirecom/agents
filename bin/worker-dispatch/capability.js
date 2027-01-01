@@ -9,6 +9,7 @@
 const path = require("path");
 
 const { realAbs, isUnder, samePath, sameString, stripTrailingSep } = require("./anchor");
+const { limitError } = require("./array-limits");
 const controlFile = require("./control-file");
 
 const RE_BRANCH = /^[A-Za-z0-9._/+-]+$/;
@@ -23,7 +24,6 @@ const RE_SESSION_ID = /^[A-Za-z0-9_-]+$/;
 const RE_ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const DEFAULT_TEXT_MAX = 200000;
-const DEFAULT_ITEMS_MAX = 256;
 const BACKUP_DIR_NAME = ".worktree-backup";
 // The finalize chain's scripts live at a fixed path inside the agents checkout.
 // Authored with `/` and split before joining, so the constant is one spelling on
@@ -74,21 +74,17 @@ function checkText(value, field) {
 
 function checkArray(value, field, checkElement) {
   if (!Array.isArray(value)) return { error: "must be an array" };
-  const maxItems = typeof field.maxItems === "number" ? field.maxItems : DEFAULT_ITEMS_MAX;
-  if (value.length > maxItems) return { error: `exceeds the ${maxItems} item limit` };
+  // The items first, before any element is looked at; the cost only of elements known to be valid.
+  const tooMany = limitError(value, { maxItems: field.maxItems });
+  if (tooMany) return { error: tooMany };
   const out = [];
   for (const item of value) {
     const r = checkElement(item, field);
     if (r.error) return { error: `every element ${r.error}` };
     out.push(r.value);
   }
-  const budget = field.maxCommandLineChars;
-  if (typeof budget === "number") {
-    // Upper bound per element incl. its separator: libuv's quote_cmd_arg at worst doubles and wraps it.
-    const total = out.reduce((sum, s) => sum + (/[ \t"]/.test(s) ? 2 * s.length + 3 : s.length + 1), 0);
-    if (total > budget) return { error: `exceeds the ${budget} character command-line budget` };
-  }
-  return { value: out };
+  const tooLong = limitError(out, field);
+  return tooLong ? { error: tooLong } : { value: out };
 }
 
 function checkInt(value, field) {
