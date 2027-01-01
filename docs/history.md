@@ -217,4 +217,8 @@ Changes: #2944: A PM session can now follow its workflow sessions. `bin/pm-watch
 
 ### FEATURE: PR #3401 — feature/3383-nightly-jobs-cron-jobs-repo (2027-01-01, 44e22db87481c9c4cdaa88bc2e246f693e9d8ce8, #3401)
 Background: feat(#3383): run cron jobs only on the repo primary host
-Changes: #3383: Run the nightly jobs, renamed to cron jobs, on one PC per repo. The `repo primary host` is recorded in a git ref on origin, `CRON_JOBS_SCHEDULE` sets the times, `RUN_QCD_KPI` and `RUN_AUDIT_TEST_DEBT` switch each job, D-OIS is measured at every scheduled time and shown to every PM and in `/issue-create`, and `uninstall.ps1` / `uninstall.sh` remove the timer. <!-- compose-doc-append-sentinel: branch=feature/3383-nightly-jobs-cron-jobs-repo pr=#3401 -->
+Changes: #3383: Run the nightly jobs, renamed to cron jobs, on one PC per repo. The `repo primary host` is recorded in a git ref on origin, `CRON_JOBS_SCHEDULE` sets the times, `RUN_QCD_KPI` and `RUN_AUDIT_TEST_DEBT` switch each job, D-OIS is measured at every scheduled time and shown to every PM and in `/issue-create`, and `uninstall.ps1` / `uninstall.sh` remove the timer. <!-- compose-doc-append-sentinel: branch=feature/3383-nightly-jobs-cron-jobs-repo pr=#3401 -->
+
+### FEATURE: PR #3405 — docs/2216-docs-review-tests-mark-step (2027-01-01, 218f5c918947a9ee8dcfca5f53d404ca5585926b, #3405)
+Background: docs(#2216): align step-owner table with accepted completion paths
+Changes: #2216: Corrected the "Steps and owners" table in `docs/architecture/claude-code/workflow.md` where it listed completion paths the implementation refuses or never uses (`review_tests`, `docs`, `run_tests`, `review_docs`, and the paragraph after the table). Why: a reader following the old rows would emit a `MARK_STEP` marker that is rejected. <!-- compose-doc-append-sentinel: branch=docs/2216-docs-review-tests-mark-step pr=#3405 -->
