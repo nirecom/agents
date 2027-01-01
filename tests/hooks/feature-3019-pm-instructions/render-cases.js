@@ -1,11 +1,13 @@
 "use strict";
 // Section-reading and size-cap cases of tests/hooks/feature-3019-pm-instructions-render.js (#3019). No case markers.
 const assert = require("node:assert");
+const cp = require("node:child_process");
 const fs = require("node:fs");
+const path = require("node:path");
 const { test } = require("node:test");
 const W8 = require("./world");
 
-const { P, MD_ENV, MAX_BYTES, fixtureMd, makeWorld, brief, firstLine } = W8;
+const { ROOT, P,MD_ENV, MAX_BYTES, fixtureMd, makeWorld, brief, firstLine } = W8;
 const TRUNC_RE = /^\[pm-instructions\b[^\n]*truncated at 8192 bytes\]$/m;
 
 // missingHeading: a contract heading absent from the md -> null plus exactly one stderr line, never a throw.
@@ -55,7 +57,17 @@ function cap(S) {
   w.pm(pmSid, P.pm({ id: "pm-capaaaaaaa", name: "PM-cap", issues: [4701] }));
   // lang-check: ignore -- the 3-byte character is the point: 8192 is not a multiple of 3.
   const big = `${"あ".repeat(4000)}\nTAIL-SENTINEL-3019`;
-  const r0 = () => w.probe({ sid: pmSid, deadline: "hook" }, { [MD_ENV]: S.md("cap-big", fixtureMd({ body: { h2: "PM session", h3: "Session start", text: big } })) });
+  // No ledger in this state dir, so the D-OIS line does not depend on the time of the call.
+  const pins = { AGENTS_STATE_DIR: path.join(w.dir, "agents-state"), CONV_LANG: "english" };
+  const r0 = () => w.probe({ sid: pmSid, deadline: "hook" }, { ...pins, [MD_ENV]: S.md("cap-big", fixtureMd({ body: { h2: "PM session", h3: "Session start", text: big } })) });
+  // dOis() -> the line that dOisLine gives in this world.
+  const dOis = () => {
+    const file = path.join(ROOT, "hooks", "lib", "qcd-kpi", "d-ois-line.js");
+    const r = cp.spawnSync(process.execPath, ["-e", "process.stdout.write(require(process.argv[1]).dOisLine({ now: new Date() }))", file], { cwd: S.repo, env: w.env(pins), encoding: "utf8", timeout: 30000 });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^D-OIS: [^\n]+$/);
+    return r.stdout;
+  };
   test("render-cap: an oversized section is cut and carries the truncation marker", () => {
     const r = r0();
     assert.strictEqual(typeof r.value, "string", brief(r));
@@ -66,7 +78,10 @@ function cap(S) {
   test("render-cap: the cut lands on a character boundary and the kept text fits MAX_BYTES", () => {
     const r = r0();
     const lines = String(r.value).split("\n");
-    const kept = lines.slice(1).filter((l) => !TRUNC_RE.test(l)).join("\n");
+    const shown = dOis();
+    assert.strictEqual(lines.filter((l) => l === shown).length, 1, `D-OIS lines: ${JSON.stringify(lines.slice(-3)).slice(-400)}`);
+    assert.ok(lines.indexOf(shown) > lines.findIndex((l) => TRUNC_RE.test(l)), "the D-OIS line comes after the cut body");
+    const kept = lines.slice(1).filter((l) => !TRUNC_RE.test(l) && l !== shown).join("\n");
     assert.ok(!kept.includes("�"), "a character was split (U+FFFD present)");
     assert.ok(Buffer.byteLength(kept, "utf8") <= MAX_BYTES, `kept ${Buffer.byteLength(kept, "utf8")} bytes`);
     assert.ok(kept.includes("あ".repeat(100)), "the section body itself was dropped");

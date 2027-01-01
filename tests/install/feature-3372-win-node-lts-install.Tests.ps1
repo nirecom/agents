@@ -233,7 +233,7 @@ Describe 'install.ps1 installs Node before its first step' -Tag 'target:install.
         $r.ExitCode | Should -Not -Be 0 -Because $r.Output
         $r.Calls | Should -Be @('fnm install --lts') -Because $r.Output
         $r.Output | Should -Match ([regex]::Escape($script:Manual))
-        $r.Output | Should -Match 'Nightly jobs schedule: not run'
+        $r.Output | Should -Match 'Cron jobs schedule: not run'
     }
 
     It 'npm already installed: no install, and the steps run' {

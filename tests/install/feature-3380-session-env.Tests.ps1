@@ -1,8 +1,8 @@
 # Tests: install/win/session-env.ps1, install/win/lib/stable-node.ps1, install/win/dotfileslink.ps1
 # Tags: TL2, scope:issue-specific, pwsh-required, installer, session-env, launcher, execution-policy, node-resolution
 # lang-check: ignore -- the Japanese argument is launcher input that must be passed through unchanged.
-# #3380: the Windows mirror of feature-3380-session-env.sh. The nightly task's own use of the shared node resolver
-# stays covered by feature-3228-nightly-jobs-schedule.Tests.ps1.
+# #3380: the Windows mirror of feature-3380-session-env.sh. The cron jobs task's own use of the shared node resolver
+# stays covered by feature-3228-cron-jobs-schedule.Tests.ps1.
 # TL3 gap: the real HKCU:\Environment write (REG_EXPAND_SZ, the change broadcast), as every run writes a JSON store;
 # a command typed at a real terminal, so the winpty hop and an inherited terminal stdin never run; a real blocking
 # execution policy, as it is a user setting and an override variable stands in for it.
@@ -51,7 +51,7 @@ BeforeAll {
         if ($Arguments -is [string]) { $psi.Arguments = $Arguments } else { foreach ($a in $Arguments) { $psi.ArgumentList.Add($a) } }
         $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.WorkingDirectory = $script:Root
         $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-        foreach ($n in 'AGENTS_MAIN_ROOT', 'NIGHTLY_JOBS_NODE') { $psi.Environment.Remove($n) | Out-Null }
+        foreach ($n in 'AGENTS_MAIN_ROOT', 'CRON_JOBS_NODE') { $psi.Environment.Remove($n) | Out-Null }
         foreach ($n in $Env.Keys) {
             if ($null -eq $Env[$n]) { $psi.Environment.Remove($n) | Out-Null } else { $psi.Environment[$n] = [string]$Env[$n] }
         }

@@ -1,30 +1,27 @@
 "use strict";
-// QCD-KPI block of the PM injection (#3228 S8): reads only the QCD-KPI ledger and the spike result (./spike.js) and
-// lists the broken WARN/HARD lines in priority order, one `spike:` line, one `unmeasured:` line, or the no-ledger line
-// (ran / installed but never ran / not installed, from hooks/lib/nightly-jobs-files). Null when there is nothing to
-// say. One line per KPI; at most MAX_BYTES, dropping by fit() and naming each dropped KPI on the `omitted:` line
-// (#3331); an over-long `unmeasured:` or `omitted:` line keeps its leading items plus a `+N more` count. Level pml2
-// adds the KPI list line after the header, counted in the byte limit, and its header carries the session census
-// (hooks/lib/session-census.js). Row display rules: ./display.js.
-// Throws on an unreadable ledger; the caller (pm-instructions/inject.js) fails open.
+// QCD-KPI block of the PM injection (#3228 S8): the header, the D-OIS line (./d-ois-line.js, #3383: always there), the
+// broken WARN/HARD lines in priority order, one `spike:` line, one `unmeasured:` line, or the no-ledger line (ran /
+// installed but never ran / not installed). At most MAX_BYTES, dropping by fit() and naming each dropped KPI on the
+// `omitted:` line (#3331); an over-long `unmeasured:` or `omitted:` line keeps its leading items plus a `+N more`
+// count. Level pml2 adds the KPI list line and the session census. Row display rules: ./display.js.
+// A PC not expected to measure (../cron-jobs/expected.js) gets no no-ledger line, no stale value and no old failure:
+// there they are no fault to act on. An unreadable ledger leaves the header, the D-OIS line and the KPI list line.
 
 const { loadDefaultEnv } = require("../load-env");
 const { resolveConvLang } = require("../conv-lang");
+const { dOisLine, referenceLabel } = require("./d-ois-line");
 const { isStale } = require("./cadence");
 const { ledgerExists, readRows, latestById } = require("./ledger");
 const { kpiListLine } = require("./kpi-list");
 const { RANK, shownLine, kindText, formatNumber, jevMark, text, measuredAt, omittedItem } = require("./display");
 const { readSpike, spikeLine } = require("./spike");
-const { logExists, markerExists } = require("../nightly-jobs-files");
+const { logExists, markerExists } = require("../cron-jobs/files");
 const { takeCensus } = require("../session-census");
 
 const MAX_BYTES = 2048;
-const NO_LEDGER = "no QCD-KPI ledger (nightly jobs not installed)";
-const NO_LEDGER_RAN = "no QCD-KPI ledger (nightly jobs ran but wrote none; see nightly-jobs.jsonl)";
-const NO_LEDGER_NEVER_RAN = "no QCD-KPI ledger (nightly jobs installed but never ran; check the scheduled task)";
-// The only display table of the reference label; an unknown language falls back to `reference`.
-// lang-check: ignore -- the Japanese reference label is user-facing output pinned by tests (functional data).
-const REFERENCE_LABEL = { japanese: "参考値" };
+const NO_LEDGER = "no QCD-KPI ledger (cron jobs not installed)";
+const NO_LEDGER_RAN = "no QCD-KPI ledger (cron jobs ran but wrote none; see cron-jobs.jsonl)";
+const NO_LEDGER_NEVER_RAN = "no QCD-KPI ledger (cron jobs installed but never ran; check the scheduled task)";
 
 // header(level, holder) -> `[qcd-kpi]`, or at level pml2 the census header; holder (one per assembly) keeps the
 // census so the forms of one PM block take it once.
@@ -41,8 +38,14 @@ function header(level, holder) {
   return `[qcd-kpi qcd_max_fixer_sessions=${c.qcdMaxFixerSessions} max=${c.max} workflow=${c.workflow} pm=${c.pm}${reserved}${unstated}]`;
 }
 
-function referenceLabel() {
-  return REFERENCE_LABEL[resolveConvLang()] || "reference";
+// expectedHere(now, holder, pmState) -> whether this PC should be measuring; when that cannot be told, the faults stay
+// shown.
+function expectedHere(now, holder, pmState) {
+  if (holder && holder.expected !== undefined) return holder.expected;
+  let expected = true;
+  try { ({ expected } = require("../cron-jobs/expected").measurementExpected({ now, pmState })); } catch { /* unknown */ }
+  if (holder) holder.expected = expected;
+  return expected;
 }
 
 const priorityOf = (r) => (Number.isFinite(r.priority) ? r.priority : Number.MAX_SAFE_INTEGER);
@@ -57,17 +60,19 @@ function breachLine(r, label) {
   return `${r.kpi_id} ${kindText(s)}${ref} value=${num(r.value)}${r.unit ? ` ${r.unit}` : ""} baseline=${num(r.baseline)} line=${terms} owner=${text(r.owner_pm)} measured=${measuredAt(r)}${jevMark(r)}`;
 }
 
-// classify(latest, now) -> {breaches: rows by priority, unmeasured: ["<id>(<reason>)"]}. An empty row (no item in
-// its window) says nothing unless stale.
-function classify(latest, now) {
+// classify(latest, now, expected) -> {breaches: rows by priority, unmeasured: ["<id>(<reason>)"]}. An empty row (no
+// item in its window) says nothing unless stale; a stale row of any kind says nothing unless expected.
+function classify(latest, now, expected) {
   const breaches = [];
   const unmeasured = [];
   for (const r of Object.values(latest)) {
+    const stale = isStale(r.cadence, r.measured_at || null, now);
+    if (stale && !expected) continue;
     if (r.status === "unmeasured") {
       unmeasured.push(`${r.kpi_id}(${r.reason || "unknown"})`);
       continue;
     }
-    if (isStale(r.cadence, r.measured_at || null, now)) {
+    if (stale) {
       unmeasured.push(`${r.kpi_id}(stale)`);
       continue;
     }
@@ -154,26 +159,34 @@ function noLedgerLine() {
   return markerExists() ? NO_LEDGER_NEVER_RAN : NO_LEDGER;
 }
 
-// renderQcdKpiBlock(now, {maxBytes, keepHard, level, censusHolder}) -> string | null. maxBytes defaults to
-// MAX_BYTES; keepHard keeps every non-reference HARD line even past maxBytes (the PM block's minimal form, #3056).
-// Level pml2 puts the KPI list line after the header, never dropped but counted in maxBytes, and then never returns
-// null; an unreadable list leaves the old output. censusHolder: see header().
+// ledgerLines(head, at, room, o) -> the header and the lines that depend on the ledger, within room bytes by fit().
+function ledgerLines(head, at, room, o) {
+  const expected = expectedHere(at, o.censusHolder, o.pmState);
+  if (!ledgerExists()) return expected ? [head, noLedgerLine()] : [head];
+  const { breaches, unmeasured } = classify(latestById(readRows().rows), at, expected);
+  const spike = readSpike(at);
+  if (spike.stale && expected) unmeasured.push("spike(stale)");
+  const label = referenceLabel(resolveConvLang());
+  return fit(head, breaches.map((r) => ({ line: breachLine(r, label), rank: shownLine(r).rank, item: omittedItem(r) })), spike, unmeasured, room, !!o.keepHard);
+}
+
+// renderQcdKpiBlock(now, {maxBytes, keepHard, level, censusHolder, pmState}) -> string. maxBytes defaults to MAX_BYTES; keepHard
+// keeps every non-reference HARD line even past maxBytes (the PM block's minimal form, #3056). The D-OIS line and, at
+// level pml2, the KPI list line follow the header, never dropped but counted in maxBytes. censusHolder: see header();
+// it also keeps the expectedHere() answer. pmState false reads no PM record at the default level (parts.js).
 function renderQcdKpiBlock(now, opts) {
   const o = opts || {};
   loadDefaultEnv();
+  const at = now || new Date();
   const max = Number.isFinite(o.maxBytes) ? Math.max(0, o.maxBytes) : MAX_BYTES;
   const head = header(o.level, o.censusHolder);
   const list = o.level === "pml2" ? kpiListLine() : null;
-  const listed = (lines) => (list ? [lines[0], list, ...lines.slice(1)] : lines).join("\n");
-  if (!ledgerExists()) return listed([head, noLedgerLine()]);
-  const at = now || new Date();
-  const { breaches, unmeasured } = classify(latestById(readRows().rows), at);
-  const spike = readSpike(at);
-  if (spike.stale) unmeasured.push("spike(stale)");
-  if (!breaches.length && !unmeasured.length && !spikeLine(spike.parts.map((p) => p.text), spike.dataShort)) return list ? listed([head]) : null;
-  const label = referenceLabel();
-  const room = list ? Math.max(0, max - bytes([list]) - 1) : max;
-  return listed(fit(head, breaches.map((r) => ({ line: breachLine(r, label), rank: shownLine(r).rank, item: omittedItem(r) })), spike, unmeasured, room, !!o.keepHard));
+  const fixed = [dOisLine({ now: at }), ...(list ? [list] : [])];
+  let lines = [head];
+  try {
+    lines = ledgerLines(head, at, Math.max(0, max - bytes(fixed) - 1), o);
+  } catch { /* an unreadable ledger: the D-OIS line says so */ }
+  return [lines[0], ...fixed, ...lines.slice(1)].join("\n");
 }
 
 module.exports = { MAX_BYTES, NO_LEDGER, NO_LEDGER_RAN, NO_LEDGER_NEVER_RAN, renderQcdKpiBlock };

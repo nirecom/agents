@@ -51,16 +51,16 @@ _nvm_query() {
     ( set +euo pipefail; nvm "$@" 2>/dev/null ) || true
 }
 
-NIGHTLY_STATUS="not run (install.sh stopped before this step)"
+CRON_JOBS_STATUS="not run (install.sh stopped before this step)"
 SUMMARY_PRINTED=false
-# A required step failing under set -e skips the final report; the nightly status must still be shown.
-_report_nightly_on_early_exit() {
+# A required step failing under set -e skips the final report; the cron jobs status must still be shown.
+_report_cron_jobs_on_early_exit() {
     if [ "$SUMMARY_PRINTED" != "true" ]; then
         echo ""
-        echo "Nightly jobs schedule: $NIGHTLY_STATUS"
+        echo "Cron jobs schedule: $CRON_JOBS_STATUS"
     fi
 }
-trap '_report_nightly_on_early_exit' EXIT
+trap '_report_cron_jobs_on_early_exit' EXIT
 
 printf "${C_CYAN}=== agents installer ===${C_RESET}\n"
 
@@ -201,19 +201,19 @@ run_step_on_default "Configuring CodeGraph" "$SCRIPT_CHECKOUT_ROOT/install/linux
 
 run_step "Configuring RTK" "$SCRIPT_CHECKOUT_ROOT/install/linux/rtk.sh"
 
-# AUDIT_TEST_DEBT_SCHEDULE (default on) registers the nightly jobs job (test debt audit, QCD-KPI measurement); off removes it.
-# The single nightly job registers the default Node, not a temporarily active one.
+# bin/cron-jobs reconcile registers or removes the timer by the CRON_JOBS* settings; each job has its own on/off key.
+# The timer registers the default Node, not a temporarily active one.
 if [ -n "$_default_bin" ]; then PATH="$_default_bin:$PATH"; fi
-run_step "Nightly jobs schedule (test debt audit, QCD-KPI)" "$SCRIPT_CHECKOUT_ROOT/install/linux/audit-test-debt.sh"
+run_step "Cron jobs schedule (test debt audit, QCD-KPI)" "$SCRIPT_CHECKOUT_ROOT/install/linux/cron-jobs.sh"
 if [ "$LAST_STEP_RC" -eq 0 ]; then
-    NIGHTLY_STATUS="ran"
+    CRON_JOBS_STATUS="ran"
 else
-    NIGHTLY_STATUS="failed (see the list below)"
+    CRON_JOBS_STATUS="failed (see the list below)"
 fi
 
 SUMMARY_PRINTED=true
 echo ""
-echo "Nightly jobs schedule: $NIGHTLY_STATUS"
+echo "Cron jobs schedule: $CRON_JOBS_STATUS"
 echo ""
 if [ "${#FAILED_STEPS[@]}" -gt 0 ]; then
     printf "${C_YELLOW}=== Failed (%s step(s)) ===${C_RESET}\n" "${#FAILED_STEPS[@]}"

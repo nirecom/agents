@@ -18,6 +18,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const F = require("../bin/feature-3228-qcd-kpi/fixture");
+const { ON, expectHere } = require("./feature-3228-qcd-kpi/expected-seed");
 
 const restore = isolate();
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "qcd-spike-"));
@@ -26,7 +27,8 @@ const CFG = path.join(TMP, "cfg");
 const HOME = path.join(TMP, "home");
 const NO_SESSIONS_CONFIG = path.join(TMP, "no-sessions", ".claude");
 for (const d of [CFG, HOME, path.join(TMP, "transcripts")]) fs.mkdirSync(d, { recursive: true });
-const PROBE = path.join(__dirname, "feature-3328-qcd-kpi-spike-inject", "probe.js");
+expectHere(HOME);
+const PROBE =path.join(__dirname, "feature-3328-qcd-kpi-spike-inject", "probe.js");
 const NOW = "2026-12-05T03:00:00.000Z";
 const fresh = "2026-12-05T02:00:00.000Z";
 let n = 0;
@@ -38,7 +40,7 @@ function run(rows, spike, opts = {}) {
   fs.mkdirSync(logs, { recursive: true });
   F.writeLines(F.ledgerPathIn(logs), rows);
   if (spike !== null) fs.writeFileSync(path.join(logs, "qcd-kpi-spike.json"), typeof spike === "string" ? spike : JSON.stringify(spike));
-  const env = Object.assign({}, process.env, { AGENTS_STATE_DIR: dir, AGENTS_MAIN_ROOT: CFG, CONV_LANG: "english", CLAUDE_CONFIG_DIR: NO_SESSIONS_CONFIG,
+  const env = Object.assign({}, process.env, ON, { AGENTS_STATE_DIR: dir, AGENTS_MAIN_ROOT: CFG, CONV_LANG: "english", CLAUDE_CONFIG_DIR: NO_SESSIONS_CONFIG,
     HOME, USERPROFILE: HOME, CLAUDE_TRANSCRIPT_BASE_DIR: path.join(TMP, "transcripts") });
   delete env.CLAUDE_CODE_SESSION_ID;
   const r = cp.spawnSync(process.execPath, [PROBE, NOW, JSON.stringify(opts)], { cwd: TMP, env, encoding: "utf8", timeout: 30000 });

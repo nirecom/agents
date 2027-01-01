@@ -24,7 +24,7 @@ PWSH_HEADING="Installing pwsh (PowerShell) and Pester"
 # shellcheck disable=SC2034
 CODEGRAPH_HEADING="Configuring CodeGraph"
 # shellcheck disable=SC2034
-NIGHTLY_HEADING="Nightly jobs schedule (test debt audit, QCD-KPI)"
+CRON_HEADING="Cron jobs schedule (test debt audit, QCD-KPI)"
 # shellcheck disable=SC2034
 RERUN_HINT="Fix the cause and re-run install.sh; every step is idempotent."
 
@@ -94,8 +94,8 @@ failed_list_has() {
 }
 # failed_list <sb> — the Failed list entries in output order, joined with '|'.
 failed_list() { sed -n '/=== Failed (/,$p' "$1/out" | sed -n 's/^  - //p' | tr '\n' '|'; }
-# nightly_lines <sb> — how many "Nightly jobs schedule:" status lines the run printed.
-nightly_lines() { grep -c '^Nightly jobs schedule:' "$1/out"; }
+# cron_lines <sb> — how many cron jobs schedule status lines the run printed.
+cron_lines() { grep -c '^Cron jobs schedule:' "$1/out"; }
 # line_after <sb> <first> <second> — yes when <second> appears on a line after the first <first> line.
 line_after() {
   awk -v a="$2" -v b="$3" 'seen && index($0, b) { found = 1 } index($0, a) { seen = 1 }

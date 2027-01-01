@@ -4,7 +4,7 @@
 // #3328 S8/S9: the daily series (fixture gh / git stubs), the daily store and QCD-KPI backfill, and the
 // `qcd-kpi backfill` usage errors. The cases live in ./feature-3328-qcd-kpi-daily/ (Pattern A); this entry only
 // wraps each exported case function in caseBegin/caseEnd. Every root is pinned to a temp dir by the world.
-// TL3 gap: live gh / git history and the nightly job registration — both need the real repo and network.
+// TL3 gap: live gh / git history and the cron jobs registration — both need the real repo and network.
 
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const { after, test } = require("node:test");

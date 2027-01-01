@@ -12,7 +12,7 @@ $ErrorActionPreference = "Stop"
 $SCRIPT_CHECKOUT_ROOT = $PSScriptRoot
 
 $script:FailedSteps = @()
-$script:NightlyStatus = "not run (install.ps1 stopped before this step)"
+$script:CronJobsStatus = "not run (install.ps1 stopped before this step)"
 $_needRestart = $false
 
 # Sub-scripts signal failure two ways, and neither reaches the caller on its own:
@@ -163,15 +163,15 @@ try {
 
     Invoke-InstallStep "Configuring RTK" "$SCRIPT_CHECKOUT_ROOT\install\win\rtk.ps1"
 
-    # AUDIT_TEST_DEBT_SCHEDULE (default on) registers the nightly jobs task (test debt audit, QCD-KPI measurement); off removes it.
+    # Registers the timer on the repo primary host and removes it elsewhere, or when both RUN_QCD_KPI and RUN_AUDIT_TEST_DEBT are off.
     $_failedBefore = $script:FailedSteps.Count
-    Invoke-InstallStep "Nightly jobs schedule (test debt audit, QCD-KPI)" "$SCRIPT_CHECKOUT_ROOT\install\win\audit-test-debt.ps1"
-    $script:NightlyStatus = if ($script:FailedSteps.Count -gt $_failedBefore) { "failed (see the list below)" } else { "ran" }
+    Invoke-InstallStep "Cron jobs schedule (test debt audit, QCD-KPI)" "$SCRIPT_CHECKOUT_ROOT\install\win\cron-jobs.ps1"
+    $script:CronJobsStatus =if ($script:FailedSteps.Count -gt $_failedBefore) { "failed (see the list below)" } else { "ran" }
 } finally {
     Remove-Item Env:WAIT_CC_RESULT -ErrorAction SilentlyContinue
-    # Runs on the early `exit 1` (fnm missing, Node step failed) and on throw too, so every run reports the nightly status.
+    # Runs on the early `exit 1` (fnm missing, Node step failed) and on throw too, so every run reports the cron jobs status.
     Write-Host ""
-    Write-Host "Nightly jobs schedule: $script:NightlyStatus"
+    Write-Host "Cron jobs schedule: $script:CronJobsStatus"
 }
 
 Write-Host ""

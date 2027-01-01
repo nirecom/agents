@@ -2,7 +2,7 @@
 # Tests: install/linux/session-env.sh, install/linux/lib/stable-node.sh, install/linux/dotfileslink.sh
 # Tags: TL2, scope:issue-specific, installer, session-env, launcher, login-shell, node-resolution, pwsh-not-required
 # #3380: the persistent AGENTS_MAIN_ROOT and PATH, the stable node folder behind them, and the terminal launchers.
-# The nightly job's own use of the shared node resolver stays covered by feature-3228-nightly-jobs-schedule.sh.
+# The cron jobs' own use of the shared node resolver stays covered by feature-3228-cron-jobs-schedule.sh.
 
 # TL3 gap (what this test does NOT catch):
 # - A real desktop login (systemd user manager, display manager) handing the values to VS Code: the login shells
@@ -60,7 +60,7 @@ run_as() {
   OUT="" RC=127
   if [ ! -f "$FX/$SESSION_ENV_REL" ]; then fail "$SESSION_ENV_REL does not exist"; return 1; fi
   case "$home" in "${ROOT:?}"/?*) mkdir -p "$home" ;; *) fail "HOME [$home] is outside the test root"; return 1 ;; esac
-  OUT="$(env -u NIGHTLY_JOBS_NODE -u NVM_DIR -u AGENTS_MAIN_ROOT -u XDG_CONFIG_HOME \
+  OUT="$(env -u CRON_JOBS_NODE -u NVM_DIR -u AGENTS_MAIN_ROOT -u XDG_CONFIG_HOME \
     SHELL=/bin/bash FNM_DIR="$FNM" FNM_MULTISHELL_PATH="$MULTI" PATH="$MULTI/bin:$STUBS:$PATH" \
     ${extra[@]+"${extra[@]}"} HOME="$home" bash "$RWT" 60 bash "${RUN_FROM:-$FX}/$SESSION_ENV_REL" "$@" 2>&1)"
   RC=$?

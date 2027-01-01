@@ -46,19 +46,27 @@ function buildInjection(sessionId, opts) {
   return r.role ? render(r.role, r.timing, r.sections) : null;
 }
 
-// qcdKpi(level, opts) -> the QCD-KPI block (#3228 S8) for that PM level, or null when it fails or has nothing to say.
-function qcdKpi(level, opts) {
-  try {
-    return require("../qcd-kpi/inject").renderQcdKpiBlock(new Date(), Object.assign({ level }, opts));
-  } catch {
-    return null;
-  }
-}
+const orNull = (make) => {
+  try { return make(); } catch { return null; }
+};
+
+// qcdKpi(level, opts) -> the QCD-KPI block (#3228 S8) for that PM level, or null when it fails.
+const qcdKpi = (level, opts) => orNull(() => require("../qcd-kpi/inject").renderQcdKpiBlock(new Date(), Object.assign({ level }, opts)));
+
+const dOis = () => orNull(() => require("../qcd-kpi/d-ois-line").dOisLine({ now: new Date() }));
+
+// lateNotice() -> the line on a request to change the repo primary host that is still unsent (#3383), or null.
+const lateNotice = () => orNull(() => require("../cron-jobs/enqueue").pendingNotice({
+  now: new Date(), root: require("../cron-jobs/files").mainCheckout(), lang: require("../conv-lang").resolveConvLang(),
+}));
+
+const joined = (...blocks) => blocks.filter(Boolean).join("\n") || null;
 
 // pmFace(r) -> {role: "pm", minimalBytes, renderWithin(budget)}: the PM block is the duties then the QCD-KPI
-// block. The minimal form (QCD-KPI HARD and `omitted:` lines, the PML2 KPI list line and the PML2 delta) goes first,
-// then the QCD-KPI rest, then the PM session body (render.js). One censusHolder makes the three forms one assembly,
-// so the session census runs at most once (#3228). The wait summary is a fact line; its detail lines are waitLead.
+// block. The minimal form (the D-OIS line, QCD-KPI HARD and `omitted:` lines, the PML2 KPI list line, the late notice
+// and the PML2 delta) goes first, then the QCD-KPI rest, then the PM session body (render.js). One censusHolder makes
+// the three forms one assembly, so the session census runs at most once (#3228). The wait summary is a fact line; its
+// detail lines are waitLead.
 // withWaitsOf(resolved, censusHolder) -> {r, waits}: resolved with the PM's wait summary and detail lines on its role.
 function withWaitsOf(resolved, censusHolder) {
   const waits = waitsOf(resolved, censusHolder);
@@ -69,13 +77,15 @@ function pmFace(resolved) {
   const level = resolved.role.level;
   const censusHolder = {};
   const { r, waits } = withWaitsOf(resolved, censusHolder);
-  const full = qcdKpi(level, { censusHolder });
-  const min = qcdKpi(level, { maxBytes: 0, keepHard: true, censusHolder });
+  const notice = lateNotice();
+  const noticeBytes = notice ? Buffer.byteLength(notice, "utf8") + 1 : 0;
+  const full = joined(qcdKpi(level, { censusHolder }), notice);
+  const min = joined(qcdKpi(level, { maxBytes: 0, keepHard: true, censusHolder }), notice);
   const minimal = minimalBytes(r.role, r.timing, r.sections, min);
   // The bytes around the QCD-KPI block, measured with a 1-byte block: without one the blank line before it is trimmed.
   const around = minimalBytes(r.role, r.timing, r.sections, "x") - 1;
   // qcdWithin(room) -> the QCD-KPI block rebuilt for room bytes, so a line dropped here too is on its `omitted:` line.
-  const qcdWithin = (room) => qcdKpi(level, { maxBytes: room, keepHard: true, censusHolder }) || min;
+  const qcdWithin = (room) => joined(qcdKpi(level, { maxBytes: room - noticeBytes, keepHard: true, censusHolder }), notice) || min;
   const renderWithin = (budget) => {
     const room = budget - around;
     const qcd = !full || Buffer.byteLength(full, "utf8") <= room ? full : qcdWithin(room);
@@ -112,16 +122,16 @@ function wasCut(text) {
 }
 
 // getPmInstructionsInjection — the one-string face (the periodic reinject, the library probes): duties
-// (+ the QCD-KPI block for the PM role unless the duties block was cut to MAX_BYTES), null on failure.
+// and, for the PM role, the QCD-KPI block (only its D-OIS line when the duties block was cut to MAX_BYTES) and the
+// late notice; null on failure.
 function getPmInstructionsInjection(sessionId, opts) {
   try {
     const resolved = resolve(sessionId, opts);
     const censusHolder = {};
     const r = resolved.role && resolved.role.role === "pm" ? withWaitsOf(resolved, censusHolder).r : resolved;
     const text = r.role ? render(r.role, r.timing, r.sections) : null;
-    if (!text || r.role.role !== "pm" || wasCut(text)) return text;
-    const block = qcdKpi(r.role.level, { censusHolder });
-    return block ? `${text}\n${block}` : text;
+    if (!text || r.role.role !== "pm") return text;
+    return joined(text, wasCut(text) ? dOis() : qcdKpi(r.role.level, { censusHolder }), lateNotice());
   } catch (e) {
     if (e instanceof SectionError) {
       try { process.stderr.write(`pm-instructions: ${e.reason}\n`); } catch (_) { /* fail-open */ }

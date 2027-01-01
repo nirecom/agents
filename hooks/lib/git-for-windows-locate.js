@@ -1,6 +1,6 @@
 "use strict";
 // hooks/lib/git-for-windows-locate.js — the Git for Windows install roots, found from the Windows side, for
-// cygpath-locate.js (#2221) and the nightly bash resolver (#2488). A scheduler's PATH may put System32 (WSL bash) first,
+// cygpath-locate.js (#2221) and the cron jobs bash resolver (#2488). A scheduler's PATH may put System32 (WSL bash) first,
 // so a root is never inferred from a bare `bash` on PATH. Every probe takes env and existsSync injected.
 
 const fs = require("fs");

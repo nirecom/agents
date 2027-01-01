@@ -6,7 +6,7 @@
 # TL3 gap (what this test does NOT catch):
 # - cleanup of the temp root on INT / TERM (only a normal EXIT is exercised);
 # - copy time and disk use on a real-size checkout (fixtures hold a few files).
-# Closest-to-action mitigation: none in bin/check-verification-gate.sh; nightly audit runs it.
+# Closest-to-action mitigation: none in bin/check-verification-gate.sh; the scheduled audit runs it.
 set -u
 
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

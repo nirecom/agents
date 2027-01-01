@@ -7,7 +7,7 @@
 // $AGENTS_MAIN_ROOT/.env (readDefaultEnvFile). Exit 0 / 1 (set invalid, ledger untouched) / 2 (usage) /
 // 3 (a ledger append failed; QCD_FX_APPEND_FAIL in the fixture registry injects it).
 // TL3 gap: the real sources against live gh / git — covered by tests/bin/feature-3228-qcd-kpi-sources.js
-// with a gh stub; the nightly scheduler calling this CLI is covered by the installer tests.
+// with a gh stub; the cron jobs timer calling this CLI is covered by the installer tests.
 
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const { after, beforeEach, test } = require("node:test");
@@ -42,7 +42,7 @@ const plusDays = (iso, d) => new Date(Date.parse(iso) + d * 86400000).toISOStrin
 function cli(args, env) {
   const ambient = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("QCD_")));
   const e = Object.assign(ambient, {
-    AGENTS_STATE_DIR: STATE, AGENTS_MAIN_ROOT: CFG, CLAUDE_TRANSCRIPT_BASE_DIR: TRANSCRIPTS,
+    AGENTS_STATE_DIR: STATE, AGENTS_MAIN_ROOT: CFG, CLAUDE_TRANSCRIPT_BASE_DIR: TRANSCRIPTS, HOME: TMP, USERPROFILE: TMP,
     QCD_FX_VALUES: VALUES, QCD_FX_CTX_OUT: CTX_OUT, QCD_KPI_SOURCE_TIMEOUT_MS: "1500",
   }, env || {});
   delete e.CLAUDE_CODE_SESSION_ID;

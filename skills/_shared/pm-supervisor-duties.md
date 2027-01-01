@@ -23,6 +23,8 @@
 - Answer a review request (RR-5 there) against the duty heading it names: record the verdict, then reply with the ack above plus `--timing <before-plan-confirm|before-user-verification>` of the heading applied; for a PR, record with `bin/review-rounds append --session <wf sid> --format pm-review --round <n> --fingerprint <sha> --pr <n> --verdict OK|NOT_OK`.
   - Plan verdict: `bin/supervisor-write-audit-verdict --session-id <wf sid> --audit-run-id <id> --verdict <CONTINUE|WARN|BLOCK>`.
 - File or add a defect per `skills/_shared/leftover-work.md`: an existing issue first, leftover work never on a meta issue.
+  - Before filing, consider fixing it on the spot; filing stays allowed.
+  - While D-OIS is over HARD in a repo without a PML2, hold back your own filing as its PML1; no fix assignment is asked of you.
   - Issue writes (filing, reopen, comment) fall in order to the session that hit it (or its carry-over holder), its PML1, then PML2 (only when neither exists or the user gives PML2 the task).
   - Never also write what you asked a session to write.
   - Never ask the user whether to file: their agreement inside `/issue-create` decides.

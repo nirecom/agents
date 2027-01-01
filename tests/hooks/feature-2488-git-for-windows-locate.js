@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 "use strict";
 // Tests: hooks/lib/git-for-windows-locate.js, hooks/lib/cygpath-locate.js
-// Tags: TL1, scope:issue-specific, hooks, git-for-windows, git-bash, cygpath, nightly-jobs, test-debt, pwsh-not-required
+// Tags: TL1, scope:issue-specific, hooks, git-for-windows, git-bash, cygpath, cron-jobs, test-debt, pwsh-not-required
 // #2488 (scheduler start): hooks/lib/git-for-windows-locate.js names the Git for Windows roots in order —
 // CLAUDE_CODE_GIT_BASH_PATH, then <root>\cmd\git.exe on PATH, then %ProgramFiles%\Git — and resolveGitBash picks
 // the first <root>\bin\bash.exe that exists (null off win32). cygpath-locate.js moves onto those roots and must
 // keep its four-step order (override, cygpath.exe on PATH, cmd\git.exe, ProgramFiles). Every probe injects env,
 // platform and existsSync, so no real Git install decides the verdict.
 // TL3 gap: a real Git for Windows install (per-user %LOCALAPPDATA%\Programs\Git, scoop, a portable copy) is not
-// probed; the nightly task's real resolution is checked by hand in the detail plan's Steps 9 and 10.
+// probed; the cron jobs timer's real resolution is checked by hand in the detail plan's Steps 9 and 10.
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const { test, after } = require("node:test");
 const assert = require("node:assert/strict");

@@ -1,7 +1,8 @@
 "use strict";
-// The state-free parts 1..n of the PM duties (#3056 p3 S1): the QCD-KPI lines outside the minimal form and the PM
-// session body, packed on line bounds. The body hook (part 0 + queue), the slot hooks and the drain all use it, so
-// one md, ledger and now give the same parts in every process. Reads no PM state.
+// The parts 1..n of the PM duties (#3056 p3 S1): the QCD-KPI lines outside the minimal form and the PM session body,
+// packed on line bounds. The body hook (part 0 + queue), the slot hooks and the drain all use it, and it reads no PM
+// record of this PC, which the hooks of one event may change. The same md, KPI ledger, spike result, cron-jobs files
+// (../cron-jobs/files.js), RUN_QCD_KPI, conversation language and now give the same parts in every process.
 //   partsOf({timing, now}) -> {set, parts: [{k, n, text, digest}]}; throws SectionError on a broken md.
 
 const crypto = require("crypto");
@@ -26,8 +27,9 @@ function qcdRest(now) {
   let min = null;
   try {
     const q = require("../qcd-kpi/inject");
-    full = q.renderQcdKpiBlock(now);
-    min = q.renderQcdKpiBlock(now, { maxBytes: 0, keepHard: true });
+    const shared = { pmState: false, censusHolder: {} };
+    full = q.renderQcdKpiBlock(now, shared);
+    min = q.renderQcdKpiBlock(now, { ...shared, maxBytes: 0, keepHard: true });
   } catch (_) {
     return [];
   }

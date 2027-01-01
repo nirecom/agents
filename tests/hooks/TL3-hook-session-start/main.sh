@@ -26,6 +26,8 @@ git -C "$SS_REPO" config user.name "Test"
 
 HOOK_JS="$(node_path "$SCRIPT_CHECKOUT_ROOT/hooks/session-start.js")"
 FOLLOWUP_JS="$(node_path "$SCRIPT_CHECKOUT_ROOT/hooks/session-start-followup.js")"
+# HOME is the real one here: a PM request waiting on this PC must not start the real cron-jobs.
+NO_CRON_JOBS_JS="$(node_path "$SCRIPT_CHECKOUT_ROOT/tests/lib/cron-jobs-no-spawn.js")"
 # shellcheck source=tests/lib/tl3-claude.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/lib/tl3-claude.sh"
 
@@ -43,7 +45,7 @@ cat > "$SS_REPO/.claude/settings.json" <<SETTINGS_EOF
           },
           {
             "type": "command",
-            "command": "node \"$FOLLOWUP_JS\"",
+            "command": "node --require \"$NO_CRON_JOBS_JS\" \"$FOLLOWUP_JS\"",
             "timeout": 10
           }
         ]

@@ -5,7 +5,7 @@
 // an initial commit, binary and empty files, a merge commit, a new test missing a frontmatter
 // line, a commit of named paths and the
 // .env-over-ambient COMMENT_BLOCK_ENFORCE precedence. Kept apart from
-// tests/hooks/feature-2507-precommit-node.js (whose commit template it reuses) so each file stays
+// tests/hooks/feature-2507-precommit-node.js (whose directory holds the commit template) so each file stays
 // inside the per-file time budget. That file's header holds the TL3 gap.
 const { caseBegin, caseEnd, isolate, gitInit } = require("../lib/harness");
 const { makeTemplate } = require("./feature-2507-precommit-node/commit-template");

@@ -1,6 +1,6 @@
 # QCD-KPI
 
-The agents workflow is judged by ten QCD-KPI agreed in #3218 for quality, delivery and cost; set v2 adds an observation-only cost row (#2020), set v3 renames them all (#3328), set v4 adds C-RCT, another observation-only cost row (#3333), and set v5 adds C-WPS, a cost row that warns when the prompt files grow (#3331).
+The agents workflow is judged by ten QCD-KPI agreed in #3218 for quality, delivery and cost; set v2 adds an observation-only cost row (#2020), set v3 renames them all (#3328), set v4 adds C-RCT, another observation-only cost row (#3333), set v5 adds C-WPS, a cost row that warns when the prompt files grow (#3331), and set v6 measures D-OIS at every scheduled time (#3383).
 Without standing measurement nobody notices when one gets worse, and nobody knows who acts or when.
 This document owns how a QCD-KPI is defined, measured, judged, recorded and delivered to the PM sessions (#3228).
 The duties PML2 follows when a HARD line breaks live in `skills/_shared/pm-supervisor-duties.md` (`## PM session`); this document does not repeat them.
@@ -11,11 +11,11 @@ The duties PML2 follows when a HARD line breaks live in `skills/_shared/pm-super
 
 | Stage | Who | Reads | Writes |
 |---|---|---|---|
-| Measure | `bin/qcd-kpi measure`, run nightly by `bin/nightly-jobs` | QCD-KPI set, sources, `.env` | QCD-KPI ledger |
+| Measure | `bin/qcd-kpi measure`, run by `bin/cron-jobs` | QCD-KPI set, sources, `.env` | QCD-KPI ledger |
 | Deliver | PM injection at SessionStart, PostCompact and the periodic re-injection | QCD-KPI ledger only | `additionalContext` of a PM session |
 | Act | PML2 and the owning PM | the injected QCD-KPI block | `bin/peer-msg` (`bin/pm-notify` carries only workflow-session notification points) |
 
-Every QCD-KPI of the shipped sets is measured by the nightly job, never by a hook: a hook misses sessions that never reach session close, and with `AUTO_MERGE_PR=off` a human merges on the web, so no local hook sees the merge.
+Every QCD-KPI of the shipped sets is measured by the cron jobs, never by a hook: a hook misses sessions that never reach session close, and with `AUTO_MERGE_PR=off` a human merges on the web, so no local hook sees the merge.
 Hooks only read the QCD-KPI ledger, which keeps PostCompact inside its 5000 ms deadline.
 A PM never runs `bin/qcd-kpi`.
 
@@ -31,7 +31,7 @@ Adding a QCD-KPI takes a new set version and, when needed, a new source in the r
 | `title`, `unit`, `subject`, `window`, `formula` | What is measured; `unit`, `subject`, `window`, `formula` are the meaning fields |
 | `method` | `deterministic` or `jev` |
 | `jev_part` | Optional `{method: "jev", desc}`: the part of a deterministic row that Jev would judge |
-| `cadence` | `daily` or `weekly` |
+| `cadence` | `every-slot`, `daily` or `weekly` |
 | `source`, `timeout_ms` | Name of a source in `bin/lib/qcd-kpi/sources/registry.js`; optional time limit of that source for this row, a positive integer that is no part of the meaning |
 | `owner_pm` | PM id of the owning PM (a PM name can change; #3205) |
 | `priority` | Order of the QCD-KPI in the injection and in the PML2 fix assignment (1 first) |
@@ -43,7 +43,7 @@ Adding a QCD-KPI takes a new set version and, when needed, a new source in the r
 Set v1 holds the ten QCD-KPI of #3218 v3.1; set v2 keeps those ten rows unchanged and adds the median test-to-code line ratio of the merged PRs (#2020), with empty threshold lines, so it is recorded and never breaks or reaches the injection.
 Set v3 changes names only: ids, titles, and the line name `soft` to `warn`. The loader reads `soft` of an older set as `warn`, and the id format is required from version 3.
 `hooks/lib/qcd-kpi/rename.js` is the one table of old and new ids.
-Set v4 keeps the v3 rows unchanged and adds C-RCT with empty threshold lines (see C-RCT below); the set file holds its definition. Set v5 keeps the v4 rows unchanged and adds C-WPS ([qcd-kpi/c-wps.md](qcd-kpi/c-wps.md)).
+Set v4 keeps the v3 rows unchanged and adds C-RCT with empty threshold lines (see C-RCT below); the set file holds its definition. Set v5 keeps the v4 rows unchanged and adds C-WPS ([qcd-kpi/c-wps.md](qcd-kpi/c-wps.md)). Set v6 changes only the cadence of D-OIS, to `every-slot`.
 
 The ledger file is not rewritten: old rows are renamed as they are read, so a series continues across the rename, and `show --id` accepts an old id.
 The newest set file is the only place the measured values (title, baseline, WARN/HARD terms, cadence, owner, priority) are written, and `bin/qcd-kpi show` prints the latest row of each.
@@ -109,7 +109,7 @@ The owning PM records a fix issue or the reason for accepting the value in an is
 ### `.env` overrides
 
 `QCD_<ID>_<WARN|HARD>_<ABS|RATIO|TARGET>=<number>` replaces the number of that term, with each `-` of the id written `_`: the tolerance of a ratio term, the value of an abs or target term (`QCD_D_OIS_HARD_RATIO=0.03`).
-Overrides are read from the config `.env` at the agents checkout root only; `.env.local` and the process environment are not read, because the nightly run has no project context.
+Overrides are read from the config `.env` at the agents checkout root only; `.env.local` and the process environment are not read, because the cron jobs have no project context.
 An empty or non-numeric value leaves the set's number in place.
 An unknown `QCD_` term name is warned on stderr, with the new name when it uses an old id; set validation refuses two ids that would share a name.
 `MAX_SESSIONS_PER_HOST` (default 7; read from the global `.env` only, never the process environment nor a project-local `.env`, because the limit is one per host) is the most Claude Code sessions the host runs at once; the judge does not read it. The PML2 injection derives the QCD fixer-session max from it through the session census (see Injection), and `wf-spawn` and `pm-spawn` start a session only while the same census has room for it: 1 for a workflow session, 0.25 for a PM. The injection replaces an invalid value with the default; a launch refuses it.
@@ -128,7 +128,7 @@ A source that throws, hangs, times out, is unknown or returns no number becomes 
 | Source | Ids | Reads |
 |---|---|---|
 | `gh-issues.js` | D-OIS, Q-CFR, Q-ROP, D-TTR, D-CLT | GitHub issues and merged PRs through `gh`; Q-CFR and D-TTR match issue and PR references on repo and number (`gh repo view` gives the measured repo) |
-| `test-debt.js` | Q-XFD | `tests/test-debt-ledger.tsv` on `origin/main`, as left by the audit-test-debt job that completed by the previous night; with no completed audit run, or the newest one older than 30 h, Q-XFD is unmeasured |
+| `test-debt.js` | Q-XFD | `tests/test-debt-ledger.tsv` on `origin/main`, as left by the newest completed audit-test-debt job; with no completed audit run, or the newest one older than 30 h, Q-XFD is unmeasured |
 | `merge-review.js` | Q-ORC | merged PRs → closing issues → sessions holding them (matched on repo and number; a bare `#N` is the measured repo) → `<format>-concern-ledger.txt` rows with `STATE=open`; unmatched PRs are counted in `reason` (`unmatched=<n>`) |
 | `user-waits.js` | C-UWT | `bin/step-durations` user waits minus the AskUserQuestion dialogs Jev answered (`askuser-routes.jsonl`), per session, floored at 0 |
 | `token-share.js` | C-RTT | usage of the main and subagent transcripts, each `message.id` once |
@@ -168,6 +168,7 @@ One row is one measurement of one QCD-KPI:
 | `jev_part` | `"unmeasured"`, only on rows whose set row has a `jev_part` |
 | `measured_at`, `baseline` | When, and the QCD-KPI baseline used |
 | `warn`, `hard` | `{breached, terms, reference}` each; `warn` adds `since` and `promoted` |
+| `schedule_slot`, `attempt` | The scheduled time the row belongs to and which try it was; a manual run writes them too |
 | `owner_pm`, `priority`, `cadence` | Copied from the set so the injection never reads the set |
 
 The reader (`hooks/lib/qcd-kpi/ledger.js`) reads `.3`, `.2`, `.1`, then the live file, skips blank lines and counts corrupt ones.
@@ -177,14 +178,16 @@ Aggregation keys on `kpi_id` alone, across set versions.
 ## Cadence
 
 `hooks/lib/qcd-kpi/cadence.js` holds both rules as pure functions, shared by the CLI and the injection.
-A nightly run is not exactly 24 h apart, so "due" leaves slack and "stale" waits for two missed periods.
+Which scheduled time a measurement belongs to is decided in `hooks/lib/cron-jobs/schedule.js` ([cron-jobs.md](cron-jobs.md#times)).
+"Stale" waits for missed periods, so one skipped run raises nothing.
 
-| Cadence | Measured again after | Stale after |
+| Cadence | Measured again | Stale after |
 |---|---|---|
-| `daily` | 20 h | 48 h |
-| `weekly` | 156 h (6 days 12 h) | 14 days |
+| `every-slot` | at every scheduled time | 48 h |
+| `daily` | on another local date | 48 h |
+| `weekly` | after 156 h (6 days 12 h; weekly runs are not exactly 7 days apart) | 14 days |
 
-A stale QCD-KPI shows as unmeasured in the injection: the nightly job failed, stopped running, or stopped measuring it. With no QCD-KPI ledger at all, the no-ledger line below tells which of the three states the host is in.
+On a PC that is meant to measure, a stale QCD-KPI shows as unmeasured in the injection: the cron jobs failed, stopped running, or stopped measuring it. With no QCD-KPI ledger at all, the no-ledger line below tells which of the three states the host is in.
 
 ## Injection
 
@@ -193,6 +196,7 @@ The events that carry it are rows of the injection points table in [lang-directi
 
 ```
 [qcd-kpi qcd_max_fixer_sessions=<n> max=<m> workflow=<w> pm=<p> reserved=<r> unstated=<u>]
+D-OIS: <value> <unit>, over HARD, measured <local time>
 KPIs (v<n>): D-OIS Q-XFD ... — read with `bin/qcd-kpi show`
 D-OIS HARD value=<value> <unit> baseline=<baseline> line=ratio owner=<pm id> measured=<measured_at>
 Q-ORC WARN value=<value> <unit> baseline=<baseline> line=abs owner=<pm id> measured=<measured_at>
@@ -202,17 +206,19 @@ omitted: C-WPS WARN owner=<pm id> at=<measured_at>, ...
 ```
 
 - Header: `[qcd-kpi]` for every level but PML2. PML2 gets the session census of the host (`hooks/lib/session-census.js`, the only implementation of the formula): `qcd_max_fixer_sessions = max(0, floor(max − workflow − 0.25 × pm − reserved − unstated))`, where `workflow` and `pm` are the live sessions (pid alive in the Claude Code sessions dir, read through `hooks/lib/claude-sessions.js`) counted as in `.env` overrides above, `pm` is the unweighted count, `reserved` is the subtracted fixer and launch reservations, and `unstated` the live sessions with no state file; ` reserved=<r>` and ` unstated=<u>` appear only when above 0. When the census cannot count (no sessions dir, an invalid reservations file, or its 500 ms budget passes) the header is `[qcd-kpi qcd_max_fixer_sessions=unknown max=<m>]`. The census runs at most once per assembled PM block (one holder shared by its full, minimal and budget forms) and afresh on every re-injection; PML2 reads `qcd_max_fixer_sessions` as the most HARD fixes it may assign.
-- PML2 only: the `KPIs (v<n>)` list line of the newest shipped set follows the header; its length is subtracted from the block's byte cap before the KPI lines are filled; it is left out when the set cannot be read.
+- D-OIS line (`hooks/lib/qcd-kpi/d-ois-line.js`): the last measured number of open issues, how it stands to its lines and when it was measured. Every PM level gets it whatever the `.env` keys say, because every PM can file an issue. It counts toward the byte cap and is never dropped. A value older than 48 hours is shown but not compared with its lines. The filing dialogs and `/issue-create` show the same line.
+- PML2 only: the `KPIs (v<n>)` list line of the newest shipped set follows the D-OIS line; its length is subtracted from the block's byte cap before the KPI lines are filled; it is left out when the set cannot be read.
 - One `spike:` line from the spike file, worse side first; a missing, corrupt or more than 2 days old file shows as `spike(stale)` on the `unmeasured:` line.
-- One broken line per QCD-KPI in priority order: a non-reference HARD (a promoted WARN included) wins over WARN, and WARN wins over a reference HARD. Over the cap, better-side spikes drop first, then reference HARD lines, then WARN, then worse-side spikes; a non-reference HARD drops last. A line with `reference: true` adds the reference label after the kind: the Japanese word for "reference value" when `CONV_LANG` resolves to Japanese, `reference` otherwise. `inject.js` holds the only label table.
+- One broken line per QCD-KPI in priority order: a non-reference HARD (a promoted WARN included) wins over WARN, and WARN wins over a reference HARD. Over the cap, better-side spikes drop first, then reference HARD lines, then WARN, then worse-side spikes; a non-reference HARD drops last. A line with `reference: true` adds the reference label after the kind: the Japanese word for "reference value" when `CONV_LANG` resolves to Japanese, `reference` otherwise. `d-ois-line.js` holds the only label table.
 - `measured=` and `at=` carry the ledger's full `measured_at`, so either goes as is to `bin/measure-prompt-size growth --measured-at`. `value` and `baseline` are rounded for display (one decimal, or two significant digits below 1); the line choice, the rounding and the Jev mark live in `hooks/lib/qcd-kpi/display.js`, shared with `bin/qcd-kpi show`.
 - One `unmeasured:` line lists the latest-unmeasured, stale and valueless Jev-part ids with their reasons; a fresh `empty` row is not listed.
-- No QCD-KPI ledger at all gives one no-ledger line, picked in this order (`hooks/lib/nightly-jobs-files.js` owns the file names):
-  - `nightly-jobs.jsonl` (or a rotated `.1`–`.3`) exists: `no QCD-KPI ledger (nightly jobs ran but wrote none; see nightly-jobs.jsonl)`.
-  - else the nightly install marker `nightly-install.json` exists: `no QCD-KPI ledger (nightly jobs installed but never ran; check the scheduled task)`.
-  - else: `no QCD-KPI ledger (nightly jobs not installed)`.
+- No QCD-KPI ledger at all gives one no-ledger line on a PC that is meant to measure, picked in this order (`hooks/lib/cron-jobs/files.js` owns the file names):
+  - `cron-jobs.jsonl` (or a rotated `.1`–`.3`) exists: `no QCD-KPI ledger (cron jobs ran but wrote none; see cron-jobs.jsonl)`.
+  - else the cron jobs install marker `cron-jobs-install.json` exists: `no QCD-KPI ledger (cron jobs installed but never ran; check the scheduled task)`.
+  - else: `no QCD-KPI ledger (cron jobs not installed)`.
   - The job log is checked first, so a host installed before the marker existed, whose runner did run, is not shown as not installed.
-- Nothing broken, nothing unmeasured and no spike gives no block (for PML2, the header and the list line).
+- On a PC that is not meant to measure (`hooks/lib/cron-jobs/expected.js`), the no-ledger line, stale values and old failures are left out: there they are no fault to act on.
+- Nothing broken, nothing unmeasured and no spike leaves the header and the D-OIS line (for PML2, the list line too). A QCD-KPI ledger that cannot be read leaves the same lines.
 - The block has its own 2048-byte cap: the lowest-priority broken lines drop first, and the last line, `omitted:`, still names each dropped QCD-KPI with its kind, owner and time (a reference HARD shows as `HARD`), so PML2 can act on a line it cannot see in full. The bytes of that line are set aside before the detail lines are filled; when the names alone do not fit, it ends with `+N more`. The minimal form of the PM block never cuts the names, and a PM block with less room rebuilds this block for that room, so lines dropped there are named too. Dropped spike parts have no id: `(N more broken lines dropped)` counts only them. An over-long `unmeasured:` line keeps at most a quarter of the cap as whole leading ids plus `+N more`, so the count always survives.
 - It is left out when the block fails (fail-open) or when the duties block was already cut at its own cap.
 
@@ -242,48 +248,20 @@ Reserve, under the lock, refuses unless the caller (`CLAUDE_CODE_SESSION_ID`) is
 An issue whose record a live counted session has claimed is refused with `REASON=running`: a QCD fixer session already runs for it, so a 2nd one is not started; a dead claimer's record is consumed, so the reserve is a fresh one.
 `release-fixer --issue` drops the issue's records; any session may run it, and it is idempotent.
 
-## Nightly runner
+## Cron jobs runner
 
-`bin/nightly-jobs [--bash <path>] [--jobs <path>]` runs the nightly job list (`bin/lib/nightly-jobs/jobs.json`) in order: `qcd-kpi measure`, `qcd-kpi backfill`, then `audit-test-debt`, so the measurement never waits for the audit.
-Each job runs as `node <bin> <args…>` from the checkout root; a failed job does not stop the next.
-The job gets the runner's env with `dirname(process.execPath)` first on its PATH key (matched case-insensitively, created when absent), so a job that runs `node` by name finds the runner's own node under a scheduler's bare PATH.
-Each job appends `{ts, name, exit_code, duration_ms, stdout_tail, stderr_tail}` to `<resolveLogDir()>/nightly-jobs.jsonl`, the one place where a refused set or a crashed measurement is recorded.
-The runner writes each job's stdout and stderr to its own streams after the job ends; only the logged tails have secrets redacted.
-The runner exits 1 when any job failed or a log row could not be appended, so the scheduler shows the failure.
-A new nightly job is one more entry in the list; no new scheduler entry is needed.
+The cron jobs measure first, then fill the daily series, and audit the test debt last, so a measurement never waits for the audit.
+They run on one PC per repo, the `repo primary host`, and only while `RUN_QCD_KPI` is on there.
+[cron-jobs.md](cron-jobs.md) owns which PC that is, the times, the retries, the job log and the registration of the timer.
 
-The installers `install/win/nightly-jobs-schedule.ps1` and `install/linux/nightly-jobs-schedule.sh` register the runner daily at 03:00; `install.sh` / `install.ps1` call them by default, and `AUDIT_TEST_DEBT_SCHEDULE=off` removes the task.
-Run them by hand with `install/linux/nightly-jobs-schedule.sh [--uninstall]` (macOS: launchd; Linux: systemd user timer, else crontab) or `.\install\win\nightly-jobs-schedule.ps1 [-Uninstall]` (Windows scheduled task `agents-nightly-jobs`).
-The task runs the main checkout by absolute path, even when installed from a linked worktree: after moving the checkout or changing the Node install, run the installer again. A change of fnm's default alias needs no rerun.
-Without the task, PM sessions show every QCD-KPI as unmeasured. Try the audit once first with `bin/audit-test-debt --dry-run`.
-
-Node resolution: a scheduled task starts without the registering shell's version-manager setup, so the installer resolves node at install time, in this order:
-1. `NIGHTLY_JOBS_NODE`, when set, is used as given — the explicit way out when the automatic resolution is wrong. A relative value (a bare `node` included) is refused before any check, since the task does not run from the installer's directory.
-2. Otherwise the `node` on PATH (`Get-Command node` / `command -v node`).
-3. fnm exception: that node is fnm's per-shell copy, gone after a reboot, when it lies under `FNM_MULTISHELL_PATH` (or, with that unset and `FNM_DIR` set, its path has a `fnm_multishells` segment). It is swapped for the default alias, `$FNM_DIR\aliases\default\node.exe` on Windows and `$FNM_DIR/aliases/default/bin/node` on POSIX; without `FNM_DIR` or that file, resolution fails.
-4. The result must exist and exit 0 on `node -e "process.exit(0)"`.
-
-Resolution runs before any task is touched; a failure changes nothing and names both `NIGHTLY_JOBS_NODE` and `AUDIT_TEST_DEBT_SCHEDULE=off`.
-Windows registers the resolved absolute path as the task's program. POSIX bakes one PATH into every scheduler: the resolved node's dir first, then the registering shell's PATH without the entries under `FNM_MULTISHELL_PATH`.
-
-Bash resolution (#2488), symmetric with node: a scheduler's PATH may put a bash the tests cannot use first (System32's WSL `bash.exe` on Windows), so the installer runs `bin/nightly-jobs --resolve-bash` with the resolved node right after node resolution, in this order:
-1. `NIGHTLY_JOBS_BASH`, when set: an absolute path that exists, used as given.
-2. Otherwise, on Windows, Git for Windows' `bin\bash.exe` (`hooks/lib/git-for-windows-locate.js`: `CLAUDE_CODE_GIT_BASH_PATH`, then the Git root of a `cmd\git.exe` on PATH, then `%ProgramFiles%\Git`); on POSIX, `bash` on PATH.
-3. The result must exit 0 on `bash -c "uname -s"`, and on Windows print `MINGW` / `MSYS` / `CYGWIN`, so a WSL bash is refused even when named explicitly.
-
-A failure changes nothing and names `NIGHTLY_JOBS_BASH` and `AUDIT_TEST_DEBT_SCHEDULE=off`; `--uninstall` / `-Uninstall` never resolves bash.
-The installer bakes the path into the job as `bin/nightly-jobs --bash <path>` (task `-Argument`, launchd `ProgramArguments`, systemd `ExecStart`, the crontab line), and the runner hands it to each job as `AGENTS_BASH_PATH` (without `--bash` the variable is removed from the job's env, so a value inherited from a task installed before this change never selects the bash); `bin/audit-test-debt` and the local test compute node start that bash, falling back to `bash` on PATH when it is unset (an interactive run).
-After moving or reinstalling Git for Windows or the chosen bash, run the installer again.
-
-Nightly install marker: after a successful register the installer runs its own checkout's `bin/nightly-jobs --mark-installed <scheduler>` (`task-scheduler`, `cron`, `systemd` or `launchd`) with the resolved node, which writes `<resolveLogDir()>/nightly-install.json` `{ts, scheduler, node}`. Writing it in node keeps the log-dir rule in `resolveLogDir()` alone and proves the resolved node runs the repo's code. A marker that cannot be written fails the installer, with the task already registered; a rerun fixes it.
-Uninstall runs `--clear-install-marker` best-effort: an unresolvable node only warns, so a broken node never blocks the task's removal. The QCD-KPI block reads only whether the marker exists.
-They replace the #2488 `audit-test-debt` task: an existing old task, plist, systemd unit or crontab line is removed before the new one is registered; if that removal fails, nothing is registered and the script exits non-zero, so the old job keeps running alone until a rerun completes the move.
-The POSIX installer clears both jobs from every scheduler available on the host (launchd on Darwin, a usable systemd `--user`, crontab), not only the one it registers with, so a scheduler switch never leaves two runners.
-Uninstall removes both.
+The job log is the one place where a refused set or a crashed measurement is recorded.
 
 ## CLI
 
-`bin/qcd-kpi measure [--now <ISO>] [--set <file>] [--source-registry <file>]` measures every due QCD-KPI and appends one row each; `--set` and `--source-registry` are test seams.
+`bin/qcd-kpi measure [--now <ISO>] [--set <file>] [--source-registry <file>] [--target <KPI id>=<slot>,<attempt>]...` measures and appends one row per QCD-KPI; `--set` and `--source-registry` are test seams.
+With `--target`, which the cron jobs pass, it measures only the named ones; without it, every QCD-KPI that is due.
+The same attempt of the same slot is measured once.
+`bin/qcd-kpi d-ois-line` prints the D-OIS line of the injection from the QCD-KPI ledger, without measuring; it exits 0 even when the value cannot be read, because `/issue-create` must not stop on it.
 `bin/qcd-kpi backfill [--days <n> | --since <YYYY-MM-DD> | --all]` fills the daily series and exits 1 when a range failed; `bin/qcd-kpi trend [--out <file>]` renders it; `bin/qcd-kpi report` prints the PML2 block without the byte cap ([qcd-kpi/daily-series.md](qcd-kpi/daily-series.md)).
 `bin/qcd-kpi show [--id <id>]` prints each id's latest row, its definition changes and the corrupt-line count, for a human.
 Its mark names the class the injection shows (`hooks/lib/qcd-kpi/display.js`): `HARD`, `HARD (WARN since <date>)`, `WARN`, `HARD (reference)` or `WARN (reference)`, a WARN row adding ` +HARD (reference)` when its reference HARD is broken too, `ok` when nothing is broken, `EMPTY (<reason>)` / `UNMEASURED (<reason>)` otherwise; a valued Jev-unmeasured row ends with ` jev=unmeasured`.
@@ -291,9 +269,9 @@ Its mark names the class the injection shows (`hooks/lib/qcd-kpi/display.js`): `
 | Exit | Meaning |
 |---|---|
 | 0 | measured (unmeasured rows included), or shown |
-| 1 | invalid QCD-KPI set or unloadable source registry; the QCD-KPI ledger is not touched |
+| 1 | invalid QCD-KPI set, unloadable source registry, or a `--target` the set does not have; the QCD-KPI ledger is not touched. Also a failed backfill range |
 | 2 | usage |
-| 3 | a QCD-KPI ledger append failed (the other rows are still written and stderr names the failed ids), or a reservations write failed |
+| 3 | a row is missing: the lock of the measurement was not free, or a QCD-KPI ledger or job log append failed (the other rows are still written and stderr names the failed ids). Also a failed reservations write |
 | 4 | `reserve-fixer` refused: `REASON=not-pm`, `unknown`, `no-capacity`, `running` (these three list the valid records and a `release-fixer --issue` example) or `busy` (the lock stayed held past 15 s) |
 
 `bin/qcd-kpi reserve-fixer --issue <owner/repo#N> [--now <ISO>]` prints `RESERVED=<id> QCD_MAX_FIXER_SESSIONS=<n>` (the value after the grant) or `RESERVED=<id> ALREADY=1`; `--now` is a test seam for the reservation clock.

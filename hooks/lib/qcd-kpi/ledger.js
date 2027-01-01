@@ -3,6 +3,8 @@
 // jsonl-rotating-log (.1 newest .. .3 oldest). Written by bin/qcd-kpi measure, read by the same CLI and
 // by the hook-side QCD-KPI block. Rows are keyed by kpi_id alone, whatever the set version. Every read goes through
 // ./rename.js normalizeRow (#3328), so an old id or `soft` line comes back under its new id and as `warn`.
+// Since #3383 a row carries `schedule_slot` (the planned time it answers, UTC ISO) and `attempt` (1 or 2); how a row
+// without them is read: hooks/lib/cron-jobs/schedule.js.
 
 const fs = require("fs");
 const path = require("path");

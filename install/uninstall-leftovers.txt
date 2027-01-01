@@ -1,0 +1,33 @@
+# What install.sh / install.ps1 leave behind that uninstall.sh / uninstall.ps1 do not remove; both print this list.
+# One line per installer step: <step name> | <what stays> | <how to remove it by hand>
+# The step name is the installer's own heading, word for word. A new installer step needs a line here.
+# "(macOS / Linux)" and "(Windows)" mark what only that OS has.
+
+# Both
+Creating symlinks | the links in ~/.claude/ to this checkout, ~/.claude/settings.json, core.hooksPath in ~/.gitconfig, and the links in ~/.local/bin/ (macOS / Linux) | delete the links and settings.json, then: git config --global --unset core.hooksPath
+Updating npm | the global npm | keep it; it goes with Node.js
+Recording the session environment | AGENTS_MAIN_ROOT and the node folder on PATH: ~/.config/environment.d/99-zz-agents.conf, the "agents session environment" block in the login files and ~/.agents/node/bin (macOS / Linux), the user environment variables AGENTS_MAIN_ROOT and Path (Windows) | delete those files, the block and the link (macOS / Linux), or the variable and the Path entry in the user environment variables (Windows)
+Installing Claude Code | Claude Code | rm -rf ~/.local/bin/claude ~/.local/share/claude (macOS / Linux), or npm uninstall -g @anthropic-ai/claude-code (Windows)
+Installing Codex | the Codex CLI | npm uninstall -g @openai/codex
+Initializing Claude Code session sync | the git repository in ~/.claude/projects | delete .git, .gitignore and .gitattributes in ~/.claude/projects, and keep the rest: it is your session history
+Initializing plan sync | the git repository in the plans directory, when PLAN_SYNC_REMOTE_URL was set | delete .git in the plans directory, and keep the rest: it is your plans
+Adding profile sourcing | the "agents profile sourcing" block in ~/.zshrc, ~/.bashrc or ~/.profile (macOS / Linux), or in $PROFILE (Windows) | delete the block from its BEGIN line to its END line
+Configuring VS Code settings (GitHub Copilot / Claude Code) | the GitHub Copilot and Claude Code entries in the VS Code user settings.json | remove the entries in VS Code: Preferences: Open User Settings (JSON)
+Setting up global gitignore (WORKTREE_NOTES.md) | the agents block in the global gitignore (~/.config/git/ignore, or the file core.excludesFile names) | delete the block in that file
+Installing gh (GitHub CLI) | gh | brew uninstall gh, sudo apt remove gh, or winget uninstall GitHub.cli
+Installing glab (GitLab CLI) [GITLAB=on to enable] | glab, when GITLAB=on | brew uninstall glab, sudo apt remove glab, or winget uninstall GLab.GLab
+Installing jq | jq | brew uninstall jq, sudo apt remove jq, or winget uninstall jqlang.jq
+Installing shellcheck | shellcheck | brew uninstall shellcheck, sudo apt remove shellcheck, or winget uninstall koalaman.shellcheck
+Installing pwsh (PowerShell) and Pester | PowerShell and the Pester module | in pwsh: Uninstall-Module Pester; then brew uninstall powershell, sudo apt remove powershell, or winget uninstall Microsoft.PowerShell
+Configuring CodeGraph | the codegraph CLI and its MCP registration in Claude Code | set CODEGRAPH=off in .env and run the installer once more to drop the registration, then: npm uninstall -g @colbymchenry/codegraph
+Configuring RTK | rtk | brew uninstall rtk, or winget uninstall rtk-ai.rtk
+Cron jobs schedule (test debt audit, QCD-KPI) | this PC's settings and records in ~/.agents/cron-jobs/, and the job logs: ~/Library/Logs/cron-jobs.log (macOS), ~/.cache/cron-jobs.log (Linux) | delete the directory and the logs; uninstalled.json in it keeps the timer from coming back, so delete the directory last
+
+# macOS / Linux only
+Checking Node.js (nvm) | nvm and the Node.js versions in ~/.nvm (macOS / Linux) | rm -rf ~/.nvm, and delete the nvm lines from your shell's rc file
+Installing bash | bash from the package manager (macOS / Linux) | brew uninstall bash on macOS; on Linux keep it, since the system needs it
+
+# Windows only
+Enabling git long-path support | core.longpaths in ~/.gitconfig (Windows) | git config --global --unset core.longpaths
+Checking Node.js (fnm) | fnm and the Node.js versions it holds (Windows) | winget uninstall Schniz.fnm, then delete the fnm folder in %APPDATA%
+Installing Node.js LTS (when npm is missing) | the Node.js LTS installed through fnm (Windows) | fnm list to see the version, then fnm uninstall <version>, before fnm itself is removed

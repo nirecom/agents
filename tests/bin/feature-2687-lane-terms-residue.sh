@@ -3,7 +3,7 @@
 # Tags: retired-tokens, residue, migration-blocks, static-check, bin, scope:issue-specific, layer:TL2, test-lang-exception:e2e
 # #2687 C4: the jobs-to-lanes migration of the retired-token registry, run as --all over fixture
 # repos that carry the real registry, and over this checkout as the backstop of the pre-commit gate.
-# This file writes old test-resource words as fixtures; the registry allow-lists it for that.
+# This file writes the old short flag as a fixture; the registry allow-lists it for that.
 # TL3 gap (what this test does NOT catch):
 # - the installed pre-commit hook calling the checker with --staged; a real commit proves that wiring.
 set -euo pipefail
@@ -71,25 +71,31 @@ while IFS='|' read -r name line; do
   expect_says "resource word: $name names the migration" "$MIG"
   expect_says "resource word: $name names the file and line" "hooks/new-tool.sh:2"
 done <<'ROWS'
-a pid variable|JOB_PID=$!
-a key=value record|echo "jobs=3"
 a short flag|bash tests/run-all.sh -j 2
 ROWS
-case_end
-
-case_begin "resource-word-in-a-file-path-fails" "bin/lib/check-migration-blocks.js"
+# The old identifiers (variables, record keys) come from the registry: an allow line never covers
+# word tokens, so a literal here would be a real-tree hit.
+words=()
+while read -r _ _ mig word; do
+  if [ "$mig" = "$MIG" ]; then words+=("$word"); fi
+done < <(grep -E "^# word $MIG " "$SCRIPT_CHECKOUT_ROOT/$REGISTRY_REL" | tr -d '\r')
+if [ "${#words[@]}" -gt 0 ]; then pass "old identifiers: the registry lists some"; else fail "old identifiers: the registry lists some" "no '# word $MIG' line"; fi
 new_repo
-put bin/run-jobs.sh '#!/usr/bin/env bash' 'echo clean'
+put hooks/old-names.sh "${words[@]/%/=3}"
 run_checker
-expect_rc "path word: bin/run-jobs.sh fails" 1
-expect_says "path word: the report says it is the file path" "in the file path"
+expect_rc "old identifiers: the run fails" 1
+for i in "${!words[@]}"; do
+  expect_says "old identifier ${words[$i]} is reported at its line" "hooks/old-names.sh:$((i + 1)): error: retired token '${words[$i]}' of migration $MIG"
+done
 case_end
 
 case_begin "other-sense-phrases-pass" "bin/lib/check-migration-blocks.js"
+# The word `job` itself is not in the registry, neither in a line nor in a file path.
 new_repo
-put hooks/other-sense.sh '#!/usr/bin/env bash' '# stop it with shell job control' '# the nightly job runs at three'
+put hooks/other-sense.sh '#!/usr/bin/env bash' 'JOB_PID=$!' '# stop it with shell job control' '# the cron job runs at three'
+put bin/run-jobs.sh '#!/usr/bin/env bash' 'echo clean'
 run_checker
-expect_rc "other sense: job control and nightly job pass" 0
+expect_rc "other sense: a job pid, job control, a cron job and a job file path pass" 0
 case_end
 
 case_begin "allow-listed-file-passes" "bin/lib/check-migration-blocks.js"

@@ -2,9 +2,9 @@
 "use strict";
 // Tests: bin/lib/audit-test-debt/generation.js
 // Tags: TL1, TL2, scope:issue-specific, test-debt, audit, generation, delta, calendar-days
-// #3291 D4 / D3 / D6 / D9 — which run a nightly test debt audit is: a new full generation, the rest of a running one,
+// #3291 D4 / D3 / D6 / D9 — which run a scheduled test debt audit is: a new full generation, the rest of a running one,
 // or a delta run. Pure decisions are TL1; originUsable runs real git on a temp repo (TL2).
-// TL3 gap: a real nightly across a DST switch and a real merged-and-deleted audit branch on a forge are not run here.
+// TL3 gap: a real scheduled audit across a DST switch and a real merged-and-deleted audit branch on a forge are not run here.
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const { test, after } = require("node:test");
 const assert = require("node:assert/strict");

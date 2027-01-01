@@ -1,34 +1,36 @@
 "use strict";
-// QCD-KPI cadence rules (#3228 S3), pure: isDue thins measurements (bin/qcd-kpi measure), isStale marks a
-// KPI whose last measurement is far past its cadence (the hook-side QCD-KPI block shows it as unmeasured).
-// A nightly run is not exactly 24 h apart, so "due" leaves slack below the period; "stale" waits for two
-// missed periods so one skipped night does not raise it.
+// QCD-KPI cadence rules (#3228 S3), pure: isDue tells whether a period has passed since the last measurement
+// (hooks/lib/cron-jobs/schedule.js decides the slots with it), isStale marks a KPI whose last measurement is far
+// past its cadence (the hook-side QCD-KPI block shows it as unmeasured).
+// Weekly runs are not exactly 7 days apart, so "due" leaves slack below the period; "stale" waits for missed
+// periods so one skipped run does not raise it.
 
 const H = 3600 * 1000;
-const DUE_MS = { daily: 20 * H, weekly: 156 * H };
-const STALE_MS = { daily: 48 * H, weekly: 14 * 24 * H };
+const WEEKLY_DUE_MS = 156 * H;
+const STALE_MS = { "every-slot": 48 * H, daily: 48 * H, weekly: 14 * 24 * H };
 
-function ageMs(lastMeasuredAt, now) {
+const toMs = (v) => (v instanceof Date ? v.getTime() : Date.parse(String(v)));
+
+function lastMs(lastMeasuredAt) {
   if (lastMeasuredAt === null || lastMeasuredAt === undefined) return null;
-  const t = Date.parse(lastMeasuredAt instanceof Date ? lastMeasuredAt.toISOString() : String(lastMeasuredAt));
-  if (!Number.isFinite(t)) return null;
-  return (now instanceof Date ? now.getTime() : Date.parse(String(now))) - t;
+  const t = toMs(lastMeasuredAt);
+  return Number.isFinite(t) ? t : null;
 }
 
-function limit(table, cadence) {
-  return Object.prototype.hasOwnProperty.call(table, cadence) ? table[cadence] : table.daily;
-}
-
-// isDue(cadence, lastMeasuredAt|null, now) -> true when no earlier measurement or the period has passed.
+// isDue(cadence, lastMeasuredAt|null, now) -> true when no earlier measurement or the period has passed: 6.5 days
+// for a weekly KPI, another local date for a daily one.
 function isDue(cadence, lastMeasuredAt, now) {
-  const age = ageMs(lastMeasuredAt, now);
-  return age === null || age >= limit(DUE_MS, cadence);
+  const last = lastMs(lastMeasuredAt);
+  if (last === null) return true;
+  if (cadence === "weekly") return toMs(now) - last >= WEEKLY_DUE_MS;
+  return new Date(last).toDateString() !== new Date(toMs(now)).toDateString();
 }
 
-// isStale(cadence, lastMeasuredAt|null, now) -> true when never measured or two periods have passed.
+// isStale(cadence, lastMeasuredAt|null, now) -> true when never measured or the stale limit has passed.
 function isStale(cadence, lastMeasuredAt, now) {
-  const age = ageMs(lastMeasuredAt, now);
-  return age === null || age > limit(STALE_MS, cadence);
+  const last = lastMs(lastMeasuredAt);
+  const limit = Object.prototype.hasOwnProperty.call(STALE_MS, cadence) ? STALE_MS[cadence] : STALE_MS.daily;
+  return last === null || toMs(now) - last > limit;
 }
 
-module.exports = { DUE_MS, STALE_MS, isDue, isStale };
+module.exports = { STALE_MS, isDue, isStale };

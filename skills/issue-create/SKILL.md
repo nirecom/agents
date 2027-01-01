@@ -38,6 +38,7 @@ Follow what each call prints until it says that the skill is finished.
 
 ### Phase 1 — Gather
 
+Before writing the request, run `node "$AGENTS_MAIN_ROOT/bin/qcd-kpi" d-ois-line` and weigh its output in deciding whether to file.
 Collect the title and the body from the user or the caller, then classify the severity (`## Label policy`).
 A `/issue-create` the user types is approved by its own typed-command record; never ask whether to file it.
 
