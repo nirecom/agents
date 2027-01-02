@@ -33,9 +33,19 @@ module.exports = function cases(D) {
         H.assertAction(r, action);
         D.assertRelayed(r, [...want.lines, ...RELAY]);
         assert.deepStrictEqual(r.cmds, want.cmds);
-        if (rc === 1) assert.strictEqual(r.kv.MODEL, MODEL, "a re-delegation keeps the model");
+        if (rc !== 1) return;
+        assert.strictEqual(r.kv.MODEL, MODEL, "a re-delegation keeps the model");
+        D.assertPlanPath(r);
       });
     }
+    test("MD-c: exit 1 names the plan file also when the main conversation wrote the plan", () => {
+      const sid = D.started();
+      D.writePlan(sid);
+      D.assertReview(at(sid, "written"));
+      const r = exit(sid, 1);
+      H.assertAction(r, "delegate");
+      D.assertPlanPath(r);
+    });
     test("MD-c: a failed cap finalization turns exits 2 and 6 into blocked with its stderr", () => {
       const sid = D.reviewed();
       control(sid, "finalize-check", "failed\nfixture finalize error\n");
@@ -108,6 +118,7 @@ module.exports = function cases(D) {
         const r = exit(sid, rc);
         H.assertAsk(r, source);
         D.noCompletion(r);
+        D.assertPlanPath(r);
         if (rc !== 6) return;
         const summary = block(sid, rc).lines.filter((l) => l.startsWith("SUMMARY:"));
         assert.ok(summary.length > 0);
@@ -134,6 +145,11 @@ module.exports = function cases(D) {
         D.assertRelayed(r, [row]);
       }
       H.assertAction(exit(sid, 0, { lines: [row] }), "run");
+    });
+    test("MD-i: an automatic A decision on an approved round names the plan file to revise", () => {
+      const r = exit(D.reviewed(), 0, { lines: ["C1\tHIGH\tfixture quote"] });
+      H.assertAction(r, "run");
+      D.assertPlanPath(r);
     });
     test("MD-i: accepted HIGHs go on to the assembly; without exit 6 there is nothing to accept", () => {
       const sid = D.reviewed();

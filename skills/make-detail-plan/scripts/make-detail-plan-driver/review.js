@@ -4,7 +4,7 @@
 const fs = require("node:fs");
 const F = require("../../../../bin/lib/skill-driver/frame");
 const { reviewAction } = require("../../../../bin/lib/skill-driver/planning");
-const { planPath, load, reprompt, TO_DRAFT } = require("./common");
+const { planPath, load, reprompt, target, TO_DRAFT } = require("./common");
 
 const { step, run, tool, line, quoted, raw, linesOf, need, stop } = F;
 const ASSEMBLE = "skills/_shared/assemble-mandatory.sh";
@@ -50,7 +50,7 @@ const ASKS = {
 
 const ask = (c, s, key, shown = []) => {
   const [id, dialog, steps] = ASKS[key];
-  return c.ask(id, dialog, [shown, line("MODEL", s.model), steps(c)]);
+  return c.ask(id, dialog, [shown, line("MODEL", s.model), target(c, s), steps(c)]);
 };
 
 // The rows of review-loop-upstream list; a DIALOG_SOURCE among them needs the user before anything else.
@@ -64,7 +64,7 @@ function upstreamAsk(c, source) {
 }
 
 const EXTRA = {
-  1: (c, s) => [line("MODEL", s.model),
+  1: (c, s) => [line("MODEL", s.model), target(c, s),
     step("Launch detail-planner again with `model:` = MODEL, the prompt of its first launch and the findings; it keeps the approved intent and outline over a concern."),
     c.then("draft", TO_DRAFT)],
   3: (c) => [step(`In place of the RUN line above, run: ${tool("bin/procedure-steps", "codex-review-fallback", "--at", "start", "--session", c.sid, "--result", "detail-plan")}`),
@@ -79,7 +79,7 @@ function exit(c) {
   const auto = rows.length === 0 ? [] : [rows.map(raw),
     step("The rows above are automatic A decisions, never approvals; when the plan does not follow them yet, have detail-planner revise it, then")];
   const rc = Number(c.result);
-  if (rc === 0) return assemble(c, s, rows.length === 0 ? [] : [auto, c.then("exit", "--result 0", "run, in place of the lines below")]);
+  if (rc === 0) return assemble(c, s, rows.length === 0 ? [] : [target(c, s), auto, c.then("exit", "--result 0", "run, in place of the lines below")]);
 
   const out = reviewAction(c, { format: "detail-plan", stage: "make-detail-plan" }, rc);
   const finalized = !/^FINALIZE_STDERR:/m.test(out);

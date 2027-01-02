@@ -27,6 +27,7 @@ function reviewRun(c, s) {
 const loop = plannerLoop({
   name: "make-detail-plan",
   agent: "detail-planner",
+  planKey: "DETAIL_MD",
   plan: (c) => planPath(c.sid, "DETAIL_MD"),
   upstream: (c) => upstreams(c.sid).map(([, p]) => p),
   upstreamNames: "the intent or the outline",
@@ -35,4 +36,4 @@ const loop = plannerLoop({
   passed: reviewRun,
 });
 
-module.exports = { planPath, upstreams, load, loop, reprompt: loop.reprompt, TO_DRAFT };
+module.exports = { planPath, upstreams, load, loop, reprompt: loop.reprompt, target: loop.target, TO_DRAFT };

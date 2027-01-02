@@ -34,6 +34,7 @@ Run `bash "$AGENTS_MAIN_ROOT/skills/make-detail-plan/scripts/skip-conditions.sh"
 - **One user-facing confirmation per run**: the plan approval in MDP-7. Between review rounds, write drafts silently and pause only for a dialog the driver prints.
 - The dialogs that may interrupt a round:
   - AskUserQuestion with `metadata.source=make-detail-plan.research-cap` or `metadata.source=make-detail-plan.malformed-cap`.
+  - AskUserQuestion with `metadata.source=make-detail-plan.draft-unfit`.
   - AskUserQuestion with `metadata.source=upstream-copy.accept-unfixed`, per `skills/_shared/no-upstream-copy.md`.
   - The upstream dialogs of `skills/_shared/codex-review-loop/upstream-inconsistency-pause.md`.
 - During the loop, chat holds only:

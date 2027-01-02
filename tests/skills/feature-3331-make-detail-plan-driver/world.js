@@ -15,6 +15,8 @@ const LIGHT = { sd_single_approach: true, sd_no_open_decision: false };
 const GATE_TOOLS = ["bin/check-glossary-drift", "bin/workflow/next-step"];
 // The alias every session of started() was launched with.
 const MODEL = modelForLevel("low");
+// planBody(...lines): a detail plan of the light and of the full form, followed by `lines`.
+const planBody = (...lines) => ["# Detail", "", "## Open decisions", "", "Fixture decision.", "", "## Steps", "", "Fixture step.", "", ...lines];
 
 function make() {
   const W = H.makeWorld();
@@ -39,7 +41,7 @@ function make() {
   const APPROVAL = require(path.join(H.ROOT, "hooks", "workflow-state", "completion-approval"));
 
   const plan = (sid, leaf) => path.join(W.plansDir, `${sid}-${leaf}.md`);
-  // at(sid, point, {result, lines, input}, o): one driver call; lines become an --input file.
+  // at(sid, point, {result, lines, input}, o): one driver call; lines become an --input file. The result keeps its sid.
   function at(sid, point, a = {}, o) {
     const args = ["--at", point, "--session", sid];
     let input = a.input;
@@ -49,10 +51,17 @@ function make() {
       fs.writeFileSync(input, `${a.lines.join("\n")}\n`);
     }
     if (input) args.push("--input", input);
-    return run(args, o);
+    return Object.assign(run(args, o), { sid });
   }
-  const draft = (sid, ...lines) => at(sid, "draft", { lines: lines.length ? lines : ["# Detail", "", "Fixture draft."] });
-  const research = (sid, question) => draft(sid, "NEEDS_RESEARCH", "skill: deep-research", `question: ${question}`, "reason: fixture reason");
+  // writePlan: the planner (or the main conversation) writes DETAIL_MD. reply: only the planner's reply, the file
+  // is left alone. draft: both, as the planner does it.
+  const writePlan = (sid, ...lines) => fs.writeFileSync(plan(sid, "detail"), `${(lines.length ? lines : planBody()).join("\n")}\n`);
+  const reply = (sid, ...lines) => at(sid, "draft", { lines });
+  function draft(sid, ...lines) {
+    writePlan(sid, ...lines);
+    return reply(sid, "Fixture: the plan is written.");
+  }
+  const research = (sid, question) => reply(sid,"NEEDS_RESEARCH", "skill: deep-research", `question: ${question}`, "reason: fixture reason");
   const exit = (sid, rc, a, o) => at(sid, "exit", { result: String(rc), ...a }, o);
   const gate = (sid, ...lines) => at(sid, "gate", { lines });
   const mentions = (r, p) => H.fwd(r.out).includes(H.fwd(p));
@@ -113,10 +122,16 @@ function make() {
   };
   // lastAccept() -> the accepted lines of the newest upstream-copy check, or null.
   const lastAccept = () => JSON.parse(fs.readFileSync(copyLog, "utf8").trim().split("\n").pop());
-  // assertReprompt(r): back to the planner with the model of the first launch.
+  // assertPlanPath(r): the line that tells a planner launched now which file to write.
+  const assertPlanPath = (r) => {
+    assert.ok(r.kv.DETAIL_MD, `no DETAIL_MD line\n${r.show}`);
+    assert.strictEqual(H.norm(r.kv.DETAIL_MD), H.norm(plan(r.sid, "detail")), r.show);
+  };
+  // assertReprompt(r): back to the planner with the model of the first launch and the file it writes.
   const assertReprompt = (r) => {
     H.assertAction(r, "reprompt");
     assert.strictEqual(r.kv.MODEL, MODEL, r.show);
+    assertPlanPath(r);
     assert.deepStrictEqual(r.cmds, [], r.show);
   };
   const assertRelayed = (r, lines) => lines.forEach((l) => assert.ok(r.lines.includes(l), `not relayed: ${l}\n${r.show}`));
@@ -129,12 +144,12 @@ function make() {
     assert.ok(step >= 0 && branch > step, r.show);
     for (const a of ["--advance", "--step", "detail", "--complete", "--next"]) assert.ok(cmds[step].args.includes(a), r.show);
   };
-  return { W, run, assembly, coverage, wrapper, WS, plan, at, draft, research, exit, gate, mentions, started, reviewed, gated, redo, approve,
-    named, tools, noCompletion, assertReview, assertWrapperEnv, lastAccept, assertReprompt, assertRelayed, assertCompletion };
+  return { W, run, assembly, coverage, wrapper, WS, plan, at, writePlan, reply, draft, research, exit, gate, mentions, started, reviewed, gated, redo, approve,
+    named, tools, noCompletion, assertReview, assertWrapperEnv, lastAccept, assertPlanPath, assertReprompt, assertRelayed, assertCompletion };
 }
 
 // gateLines(action, reason): the stdout of next-step --gate, with one key this driver does not know.
 const gateLines = (action, reason) => [`GATE_ACTION=${action}`, "GATE_CONFIRM_DETAIL=ON", "GATE_AUDIT_RUN_ID=run-1",
   'GATE_AUDIT_SUMMARY="fixture summary"', "GATE_FUTURE=x", 'GATE_HINT="fixture hint: accept with this command"', `REASON="${reason}"`];
 
-module.exports = { make, gateLines, NEXT, LIGHT, MODEL, GATE_TOOLS };
+module.exports = { make, gateLines, planBody, NEXT, LIGHT, MODEL, GATE_TOOLS };

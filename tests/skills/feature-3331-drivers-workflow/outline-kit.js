@@ -65,10 +65,11 @@ function makeOutline() {
     assert.deepStrictEqual(K.named(r).map((c) => [c.kind, c.tool]), [["RUN", WRAPPER]], r.show);
     assertReaches(W, K.run.root, r.runs[0], K.stubs.wrapper, { sid, args });
   }
-  // assertReprompt(sid, r): back to the planner with the model of the first launch and nothing to run.
+  // assertReprompt(sid, r): back to the planner with the model of the first launch, the file it writes and nothing to run.
   function assertReprompt(sid, r) {
     H.assertAction(r, "reprompt");
     assert.strictEqual(r.kv.MODEL, K.modelOf(sid, "outline"), r.show);
+    assert.strictEqual(H.fwd(r.kv.OUTLINE_MD), H.fwd(plan(sid, "outline")), r.show);
     assert.deepStrictEqual(r.cmds, [], r.show);
   }
   return Object.assign(K, { approve, ready, started, draft, reply, reviewed, approved, assertReview, assertWrapper,assertReprompt });

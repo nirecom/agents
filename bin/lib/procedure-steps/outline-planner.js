@@ -26,6 +26,7 @@ const FULL = [
   "State the Adopted approach's trade-off and each rejection reason against the other approaches.",
   "Fill in the cross-component risks found at the start.",
   "Write the Risk-Signal File per skills/_shared/planner-review-loop-protocol.md (PLANNER_TYPE=outline).",
+  "Reply with one line that says the outline is written; never return its text.",
 ];
 const REVISE = [
   "Apply skills/_shared/priority-hierarchy/core.md and skills/_shared/priority-hierarchy.md before accepting a concern; intent is the only approved upstream plan step.",
@@ -34,6 +35,7 @@ const REVISE = [
   "Never `reject:` a concern tagged `[upstream-inconsistency …]`: revise per the user's A / D, or write `accepted(upstream-inconsistency): <reason>` when the revision prompt says the user chose C.",
   "Write an objection to an intent decision under `## Upstream objections` (format: skills/_shared/priority-hierarchy/tag.md); never rewrite the decision in the outline.",
   "When re-run after a return to the intent, revise the existing outline as a diff; never redraft it.",
+  "Write the full revised outline with the Write tool at the path in your prompt; leave the file as it is when no concern changes the outline.",
   "Follow agents/outline-planner/revision-round.md and end your reply with exactly its `ROUND_RESPONSE` trailer.",
 ];
 
