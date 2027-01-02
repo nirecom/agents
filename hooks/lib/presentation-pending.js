@@ -83,7 +83,7 @@ function prPending({ sid, cwd, deadline, state, profile }, step, member) {
   const { action } = require("../workflow-gate/user-verified-audit").judgeUserVerifiedAudit(sid, V.dirOf(cwd));
   if (action === "hold") return NONE;
   if (action === "error" || action === "unreadable") return { kind: "unknown", ...base, why: "the release audit could not be judged" };
-  return { kind: "pending", ready: action !== "arm", ...base };
+  return { kind: "pending", ready: action !== "arm" && action !== "pm-wait", ...base };
 }
 
 // pendingPresentation(sid, {cwd, deadline}?) -> {kind: "none" | "pending" | "unknown", ready, member, step,

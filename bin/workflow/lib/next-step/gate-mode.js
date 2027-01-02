@@ -203,7 +203,12 @@ function runGate(rawSession, opts) {
   if (!sid) return print("none", "", HINTS.none, "session-unresolved");
   const step = resolveCurrentEffectiveStep(sid);
   const key = step ? confirmGateForStep(step) : null;
-  if (!key) return print("none", "", HINTS.none, "no-confirm-gate-for-step:" + step);
+  if (!key) {
+    const left = leftoverOf(sid, false);
+    if (left) return print(left.action, "", left.hint, left.reason, { runId: left.runId });
+    const { RERUN_NOW } = require("../../../../hooks/lib/pm-audit-wait");
+    return print("none", "", HINTS.none + " " + RERUN_NOW, "no-confirm-gate-for-step:" + step);
+  }
 
   const probe = probeConfirmGateWithCause(key, NEXT_STEP_GATE_PROBE_TIMEOUT_MS);
   const value = probe.value;
@@ -227,7 +232,11 @@ function runGate(rawSession, opts) {
   const held = heldAt(sid, step);
   if (held) return print("audit-block", gateLine, held.hint, reasons.concat(held.reason).join(", "));
   const withAudit = (act, h, rs) => {
-    if (!audited) return print(act, gateLine, h, rs.join(", "));
+    if (!audited) {
+      const left = leftoverOf(sid, true);
+      if (left) return print(left.action, gateLine, left.hint, left.reason, { runId: left.runId });
+      return print(act, gateLine, h, rs.join(", "));
+    }
     const a = recordBlockReentry(sid, step, auditBranch(sid, step, row, act, r.audit));
     // The reentry this BLOCK just recorded may itself reach the limit.
     const nowHeld = heldAt(sid, step);
@@ -258,6 +267,11 @@ function runGate(rawSession, opts) {
   // present-and-stop shows the scope change first; its --scope-change-approved rerun meets the audit.
   if (action === "present-and-stop") return print(action, gateLine, hint, reasons.join(", "));
   return withAudit(action, hint, reasons);
+}
+
+// #3309: a plan audit run still open where this gate judges no audit itself; null when there is none.
+function leftoverOf(sid, gated) {
+  return require("./leftover-run").judgeLeftover(sid, { cwd: process.cwd() }, { gated });
 }
 
 function heldAt(sid, step) {

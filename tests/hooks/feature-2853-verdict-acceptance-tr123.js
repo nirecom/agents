@@ -1,6 +1,6 @@
 "use strict";
 // Tests: hooks/lib/null-freshness/acceptance.js, hooks/lib/supervisor-block-override.js, hooks/workflow-mark/supervisor-block-override-handler.js, hooks/lib/supervisor-state-writer/audit-run.js
-// Tags: TL2, scope:issue-specific, supervisor, audit, acceptance, run-cap, stage-acceptance
+// Tags: TL2, scope:issue-specific, supervisor, audit, acceptance, run-cap, stage-acceptance, inherited-trigger
 // #2853 Step 6: WORKFLOW_SUPERVISOR_VERDICT_ACCEPTED also accepts a TR1-3 verdict, and an unsettled
 // TR1-3 run as UNSETTLED (the run is discarded and audit_phase returns to done). TR5 keeps refusing UNSETTLED.
 // TL3 gap (what this test does NOT catch): the real permissions.ask dialog is not driven; (b) runs the
@@ -323,4 +323,28 @@ caseEnd();
 
 caseBegin("stage-form-on-a-pure-tr3-run-pins-its-snapshot", "hooks/lib/supervisor-block-override.js");
 test("S3 the stage form on a pure TR3 run records its freshness_key and artifact_keys", TC.stageFormOnPureTr3RunPinsSnapshot);
+caseEnd();
+
+// #3309: an unsettled detail run that inherited a later trigger is accepted for its plan stage only.
+const IT = require("./feature-2853-verdict-acceptance-tr123/inherited-trigger-cases")
+  .make({ F, SBO, AR, mod, TMP, ACC, handlerMsg, REASON, show });
+
+caseBegin("unsettled-detail-run-with-an-inherited-trigger-is-accepted", "hooks/lib/supervisor-block-override.js");
+for (const tr of ["TR4", "TR5", "TR6"]) {
+  test(`#3309 accepting an unsettled TR3+${tr} detail run retires it and pins no content`, () => IT.accepted(tr));
+  test(`#3309 after accepting a TR3+${tr} detail run the TR5 gate still arms an audit of the code`, () => IT.tr5StaysClosed(tr));
+}
+for (const step of ["clarify_intent", "outline"]) {
+  test(`#3309 accepting an unsettled ${step} run with an inherited TR4 retires it and pins no content`, () => IT.accepted("TR4", step));
+  test(`#3309 after accepting a ${step} run with an inherited TR4 the TR5 gate still arms an audit of the code`, () => IT.tr5StaysClosed("TR4", step));
+}
+caseEnd();
+
+caseBegin("inherited-trigger-acceptance-through-the-real-hook", "hooks/workflow-mark/supervisor-block-override-handler.js");
+test("#3309 the acceptance sentinel retires a TR3+TR4 detail run and tells what is left to the TR5 audit", IT.throughTheRealHook);
+caseEnd();
+
+caseBegin("inherited-trigger-acceptance-stays-with-the-plan-stage", "hooks/lib/supervisor-block-override.js");
+test("#3309 an unsettled run whose cause is not its plan stage stays refused", IT.otherOriginsStayRefused);
+test("#3309 an unsettled detail run without an inherited trigger keeps its snapshot", IT.pureStageRunKeepsItsSnapshot);
 caseEnd();

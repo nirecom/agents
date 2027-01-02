@@ -50,7 +50,7 @@ function handle(ctx) {
     const trs = Array.isArray(r.tr_ids) && r.tr_ids.length > 0 ? r.tr_ids.join(", ") : "no trigger";
     const what = stage ? `the audit outcome of the ${stage} stage` : `the audit verdict of ${target}`;
     pushMessage(`workflow-mark: ${LABEL} recorded — ${what} (${trs}) accepted ` +
-      "while the plan artifacts (and, for TR5, the code) stay unchanged.");
+      "while the plan artifacts (and, for TR5, the code) stay unchanged." + (r.note ? ` ${r.note}` : ""));
     return true;
   }
   if (SUPERVISOR_VERDICT_ACCEPTED_LOOKSLIKE_RE.test(cmd)) {

@@ -31,6 +31,8 @@ const REGISTRY = [
     sampleArgs: [{ run_id: "run-0001", sub_checks: ["code-plan"] }] },
   { module: "../workflow-gate/user-verified-audit.js", export: "unreadableArtifactsReason",
     sampleArgs: ["plan artifacts unreadable"] },
+  { module: "../workflow-gate/user-verified-audit.js", export: "pmWaitReason",
+    sampleArgs: [{ runId: "run-0001", step: "outline" }] },
   { module: "../workflow-gate/user-verified-audit.js", export: "gateFailedReason", sampleArgs: [] },
 ];
 

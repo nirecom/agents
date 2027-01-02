@@ -140,7 +140,8 @@ function subagentVerdict(command, inputSid) {
   } catch (e) { r = { route: "ask", reason: codeOf(e.message) }; }
   if (r.route === "subagent") return null;
   return `[${HOOK_NAME}] the pre-confirm run ${runId} is routed to ${r.route === "pm" ? "the assigned PM" : "a destination the user has not chosen yet"}, ` +
-    "so the supervisor-audit subagent does not write its verdict.";
+    "so the supervisor-audit subagent does not write its verdict. " +
+    "In the main conversation, run next-step --gate and follow its GATE_ACTION.";
 }
 
 // judge(raw, input, subagent) -> null (approve) | reason for one command of the call.

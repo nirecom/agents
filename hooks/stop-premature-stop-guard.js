@@ -158,7 +158,10 @@ function main() {
     const nextHint = unquoted("NEXT_HINT");
 
     const close = reasonValue === CLOSING_GATE ? require("./stop-premature-stop-guard/close-lane").closeLane(sessionId, input) : {};
-    if (close.pass) process.exit(0);
+    if (close.pass) {
+      if (close.notice) process.stdout.write(JSON.stringify({ systemMessage: close.notice }) + "\n");
+      process.exit(0);
+    }
     const marks = notYetAsked(input, [markOf("unfinished", reasonValue || nextSkill || "step")]);
     if (marks.length === 0) process.exit(0);
 

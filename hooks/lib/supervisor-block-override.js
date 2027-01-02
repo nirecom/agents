@@ -4,8 +4,8 @@
 // handler, so every acceptance passes the user's permission dialog. Three shapes:
 //   - a BLOCK / WARN verdict of a terminal run: the last terminal run for a TR5 / non-stage run, or the
 //     last run of its stage (lastStageRun) for a TR1-3 run without TR5, which also takes CONTINUE;
-//   - an unsettled TR1-3 run (UNSETTLED): the run never got a verdict, so it is retired and the
-//     audit phase settles to done (#2853). TR4 / TR5 runs are never accepted unsettled;
+//   - an unsettled plan stage run (UNSETTLED): it never got a verdict, so it is retired and the phase settles
+//     to done (#2853). A run that inherited TR4-6 counts only when its cause is pre-confirm: (#3309);
 //   - recordStageCapAcceptance: a WARN / CONTINUE last run of a TR1-3 stage past its audit run cap.
 // The record pins the run's verdict and snapshot (freshness_key, artifact_keys, trigger key);
 // hooks/lib/null-freshness.js (TR5) and hooks/lib/pre-confirm-audit.js (TR1-3) decide when it releases.
@@ -17,6 +17,7 @@ const { UNSETTLED_AUDIT_PHASES } = require("./supervisor-state-schema");
 const {
   ACCEPTABLE_VERDICTS, STAGE_ACCEPTABLE_VERDICTS, MIN_REASON_LEN, safeVerdict, safeRunId, describeAcceptanceCommand,
 } = require("./null-freshness/acceptance");
+const { planStepOfCause, RERUN_NOW } = require("./pm-audit-wait");
 
 const SESSION_ID_RE = /^[A-Za-z0-9_-]+$/;
 const DEFAULT_REPORTER = "supervisor-block-override";
@@ -64,15 +65,28 @@ function snapshotOf(run) {
   };
 }
 
-// The armed, still-unsettled run named runId when every trigger it carries is a plan stage; else null.
+// The plan stage trigger whose pre-confirm gate started the run, when the run still carries it; else null.
+function preConfirmTr(run) {
+  const step = planStepOfCause(run.cause);
+  const trigger = step ? require("./pre-confirm-audit").triggerForPlanStep(step) : null;
+  return trigger && trIdsOf(run).includes(trigger.tr_id) ? trigger.tr_id : null;
+}
+
+// An inherited run pins only its plan stage's key, so its acceptance releases no gate of the other triggers.
+function inheritedSnapshot(run) {
+  const keys = run.trigger_input_keys;
+  const key = keys && typeof keys === "object" ? keys[preConfirmTr(run)] : null;
+  return { freshness_key: null, artifact_keys: null, trigger_key: typeof key === "string" ? key : null };
+}
+
+// The armed, still-unsettled run named runId when it is a plan stage run or a plan stage started it; else null.
 function unsettledStageRun(audit, runId) {
   if (!audit || !UNSETTLED_AUDIT_PHASES.includes(audit.audit_phase)) return null;
   if (typeof runId !== "string" || runId !== audit.audit_run_id) return null;
   const entries = (Array.isArray(audit.ledger) ? audit.ledger : []).filter((e) => e && e.id === runId);
   const run = entries.length > 0 ? entries[entries.length - 1] : null;
   if (!run || run.outcome === "terminal") return null;
-  const trs = trIdsOf(run);
-  return trs.length > 0 && trs.every((t) => STAGE_TRS.includes(t)) ? run : null;
+  return isStageRun(run) || preConfirmTr(run) ? run : null;
 }
 
 // A stage acceptance pins no content on a run that also carries TR5, so it never releases the TR5 gate.
@@ -190,15 +204,20 @@ function recordReviewedVerdictAcceptance(sessionId, opts = {}) {
 
   const unsettled = unsettledStageRun(audit, runId);
   if (unsettled) {
-    const { written } = record(effectiveSid, unsettled, UNSETTLED_VERDICT, reason, actor, opts.reporter);
+    const inherited = isStageRun(unsettled) ? [] : trIdsOf(unsettled).filter((t) => !STAGE_TRS.includes(t));
+    const snap = inherited.length > 0 ? inheritedSnapshot(unsettled) : undefined;
+    const { written } = record(effectiveSid, unsettled, UNSETTLED_VERDICT, reason, actor, opts.reporter, snap);
     if (!written) return refuse("write-failed", "failed to write the acceptance record.");
     const rel = releaseUnsettledRun(effectiveSid, runId);
     if (!rel || rel.released !== true) {
       return refuse("release-failed", `acceptance recorded but run ${safeRunId(runId)} was not released (${(rel && rel.reason) || "unknown"}).`);
     }
+    const note = (inherited.length > 0
+      ? `Only the plan stage audit wait has ended. The range of the inherited triggers (${inherited.join(", ")}) is not judged; the next TR5 audit covers it. `
+      : "") + RERUN_NOW;
     return {
-      ok: true, code: "recorded", verdict: UNSETTLED_VERDICT, tr_ids: trIdsOf(unsettled),
-      message: `${UNSETTLED_VERDICT} acceptance recorded for ${runId} (the run is retired; actor ${actor}).`,
+      ok: true, code: "recorded", verdict: UNSETTLED_VERDICT, tr_ids: trIdsOf(unsettled), note,
+      message: `${UNSETTLED_VERDICT} acceptance recorded for ${runId} (the run is retired; actor ${actor}). ${note}`,
     };
   }
 
