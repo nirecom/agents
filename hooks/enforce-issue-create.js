@@ -30,7 +30,7 @@ const input = parsed.tool_input || {};
 const cmd = typeof input.command === "string" ? input.command
   : Array.isArray(input.commands) ? input.commands.filter((c) => typeof c === "string").join("\n") : "";
 
-const verdict = require("./enforce-issue-create/classify").classifyCommand(cmd);
+const verdict = require("./enforce-issue-create/classify").classifyCommand(cmd, parsed.session_id);
 if (!verdict) process.exit(0);
 
 process.stderr.write(require("./enforce-issue-create/message").blockMessage(verdict.reason));

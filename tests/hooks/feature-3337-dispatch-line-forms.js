@@ -205,7 +205,7 @@ function writeCapableAgents(dir) {
 }
 
 // Agents with a write tool whose rules injection was never measured; they may stay undeclared.
-const UNMEASURED = [];
+const UNMEASURED = ["issue-create-reviewer"];
 const UNDECLARED_HELP = "measure whether the rules reach each one, then add it to RULES_INJECTED_AGENT_TYPES or to UNMEASURED in this test";
 // declarationProblems — declared types that are nothing real, and types that must be declared and are not.
 const declarationProblems = (types, agents, unmeasured) => ({

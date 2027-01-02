@@ -48,10 +48,10 @@ A very long session can exceed the limit even after assembly. The engine then re
 
 The **codex input guard** is the pre-launch size check every codex launch path runs on the exact file it hands to codex, against `CODEX_INPUT_CHAR_LIMIT`; an over-limit input fails the launch explicitly instead of being truncated.
 
-The size limit is not specific to the supervisor: any codex launch that receives an over-limit input fails inside codex with an error that does not name the cause. So the check lives in one shared library, `bin/lib/cli-exec-guard.sh`, which owns the limit constant, and every codex launch path calls it on the final file it hands to codex — `codex_core_run` (code review and supervisor findings), `bin/review-plan-codex`, `bin/request-off-clearance` and `bin/github-issues/review-survey-verdict-codex.sh`.
+The size limit is not specific to the supervisor: any codex launch that receives an over-limit input fails inside codex with an error that does not name the cause. So the check lives in one shared library, `bin/lib/cli-exec-guard.sh`, which owns the limit constant, and every codex launch path calls it on the final file it hands to codex — `codex_core_run` (code review and supervisor findings), `bin/review-plan-codex` and `bin/request-off-clearance`.
 
 - The guard counts code points, not bytes, and fails closed: an input it cannot measure is treated like an oversized one.
-- Each launcher falls back the way it already does for a failed codex run (reviewer fallback, human approval, an `invalid` verdict); the guard adds no new outcome.
+- Each launcher falls back the way it already does for a failed codex run (reviewer fallback, human approval); the guard adds no new outcome.
 - A launch path added later must call the guard too — a single unguarded path reintroduces the unexplained failure.
 
 The same library explains a codex or gemini exit 127. That exit means the child never started, and the usual causes — the CLI missing from `PATH`, or an exported environment too large for the child to start — look identical without a diagnosis line. The second cause is what a script variable named `PROMPT` produced on Windows, where that name is already exported: the whole prompt entered every child's environment. The naming rule that prevents it, and its lint, are in `rules/coding.md` "Shell Variable Names".

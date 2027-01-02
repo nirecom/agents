@@ -132,7 +132,8 @@ function recordsOf({ dialogId, issued, answers, annotations }) {
   // With several questions, a note stays beside the question it was written on.
   const headed = (own, at) => (own.length > 0 && questions.length > 1 ? [`Question: ${questions[at].question}`, ...own] : own);
   if (wrote) return [dialogUtterance(dialogId, issued, [...perQuestion.flatMap(headed), ...unmatched].join("\n"))];
-  return chosen.filter((a) => a && a.approve === true).map((a) => record("askuser-answer", dialogId, a.keys === null ? null : [a.keys]));
+  const unreviewed = issued.unreviewed_sha256 ? { unreviewed_sha256: issued.unreviewed_sha256 } : {};
+  return chosen.filter((a) => a && a.approve === true).map((a) => record("askuser-answer", dialogId, a.keys === null ? null : [a.keys], unreviewed));
 }
 
 module.exports = { typedCommand, utterance, dialogUtterance, closedDialogUtterance, recordsOf, isObj, listOf };

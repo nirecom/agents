@@ -2,7 +2,8 @@
 "use strict";
 
 // filing-approval-dialog — prints one filing-approval dialog as an AskUserQuestion payload (#3329).
-//   confirm-gate --final <final.json> --claim <survey-artifact> --reasons <G-list> [--finding-key K]... [--text-unjudged]
+//   confirm-gate --final <final.json> --claim <survey-artifact> --reasons <G-list> [--unreviewed] [--finding-key K]... [--text-unjudged]
+//     --unreviewed: no review was completed; the answer approves filing exactly the content of --final.
 //   blocking-file --title T
 //   final-list-item --claim <artifact> [--into N] [--finding-key K]... [--text-unjudged]
 //     --into: the approved finding is recorded as a comment on #N, and the dialog says so.
@@ -11,17 +12,19 @@
 // there is no session or title, or the issued record cannot be written.
 // Contract: docs/architecture/claude-code/filing-approval.md.
 
+const crypto = require("crypto");
 const { titleKey, normalizeText, APPROVAL_DIALOG_IDS } = require("../hooks/lib/finding-approval");
 const { resolveSessionId } = require("../hooks/workflow-state/session-id");
 const { isObj, readJson, claimTitle, readFinal, reviewedClaimPath } = require("./lib/filing-claim");
-const { isJapanese, issueDialog } = require("./lib/filing-dialog");
+const { isJapanese, fit, issueDialog } = require("./lib/filing-dialog");
 
 const [CONFIRM_GATE_ID, FINAL_LIST_ID, BLOCKING_FILE_ID] = APPROVAL_DIALOG_IDS;
 const SID_RE = /^[A-Za-z0-9_-]+$/;
 const REASON_RE = /^G[0-4]$/;
 const RECORDING_REASONS = ["G0", "G3"];
+const REVIEW_TEXT_MAX_CHARS = 500;
 const COMMANDS = {
-  "confirm-gate": { required: ["--final", "--claim", "--reasons"], aboutText: true, build: confirmGate },
+  "confirm-gate": { required: ["--final", "--claim", "--reasons"], switches: ["--unreviewed"], aboutText: true, build: confirmGate },
   "blocking-file": { required: ["--title"], aboutText: false, build: blockingFile },
   "final-list-item": { required: ["--claim"], optional: ["--into"], aboutText: true, build: finalListItem },
 };
@@ -43,6 +46,11 @@ const EN = {
   G3: "the review result is unreadable",
   G4: "the review was not completed",
   disputed: (s, r) => `the survey says ${s} and the reviewer says ${r}`,
+  objection: (why) => `the reviewer objects to filing under this parent: ${why}`,
+  unreviewed: (what, why) => `No review of this filing was completed (${why}). File it without a review? To be filed: ${what}.`,
+  rows: (title, n, parent) => `${n} issues under #${parent} ("${title}")`,
+  one: (title, change) => `"${title}"${change && ` (${change})`}`,
+  fileUnreviewed: ["File without a review", "File exactly this content; nobody has reviewed it."],
   none: "no verdict",
 };
 // lang-check: ignore -- the JA strings are user-facing dialog text shown when CONV_LANG is Japanese.
@@ -63,6 +71,11 @@ const JA = {
   G3: "review の結果を読めない",
   G4: "review が完了していない",
   disputed: (s, r) => `survey は ${s}、review は ${r} としている`,
+  objection: (why) => `reviewer がこの親の下への起票に異議を出している (${why})`,
+  unreviewed: (what, why) => `この起票の review は完了していません (${why})。review なしで起票しますか? 起票する内容: ${what}。`,
+  rows: (title, n, parent) => `#${parent} の下に ${n} 件の issue (「${title}」)`,
+  one: (title, change) => `「${title}」${change && ` (${change})`}`,
+  fileUnreviewed: ["review なしで起票する", "この内容のまま起票します。誰も review していません。"],
   none: "結論なし",
 };
 
@@ -76,6 +89,10 @@ function parseArgs(argv) {
       args.unjudged = true;
       continue;
     }
+    if ((spec.switches || []).includes(flag)) {
+      args[flag] = true;
+      continue;
+    }
     const value = argv[++i];
     if (value === undefined || value === "") return null;
     if (flag === "--finding-key" && spec.aboutText) args.keys.push(value);
@@ -87,12 +104,35 @@ function parseArgs(argv) {
 
 const claimTitleOf = (file) => claimTitle(readJson(file).json);
 
+const reviewText = (text) => fit(normalizeText(text), "", REVIEW_TEXT_MAX_CHARS);
+
+// What an unreviewed filing would do: the rows and their parent, or the title and the issues it touches.
+function filingWords(final, title, words) {
+  const rows = isObj(final.filing_content) ? final.filing_content.manifest_rows : null;
+  if (Number.isInteger(rows)) return words.rows(title, rows, final.target);
+  const touched = [final.target, ...(Array.isArray(final.children) ? final.children : [])].filter(Number.isInteger).map((n) => `#${n}`);
+  return words.one(title, touched.length > 0 ? `${final.verdict} ${touched.join(", ")}` : "");
+}
+
+// The dialog of a filing no reviewer completed (#3342). Its approval covers the bytes of --final only.
+function unreviewedGate(args, title, words) {
+  const { raw, json: final } = readJson(args["--final"]);
+  const review = isObj(final) && isObj(final.review) ? final.review : null;
+  if (!review) throw new Error("the final artifact has no review to report on");
+  const why = reviewText(review.detail || review.status);
+  return {
+    dialogId: CONFIRM_GATE_ID, title, question: words.unreviewed(filingWords(final, normalizeText(title), words), why),
+    choices: [words.fileUnreviewed, words.skip], unreviewedSha: crypto.createHash("sha256").update(raw).digest("hex"),
+  };
+}
+
 function reasonWords(reasons, final, words) {
   const verdictOf = (v) => (typeof v === "string" && v !== "" ? v : words.none);
   const out = reasons.map((g) => (g === "G1" ? words.G1(verdictOf(final && final.verdict)) : words[g]));
   if (!final && !reasons.includes("G3")) out.push(words.G3);
   const review = final && isObj(final.review) ? final.review : {};
-  if (review.status === "disputed") out.push(words.disputed(verdictOf(isObj(final.survey) && final.survey.verdict), verdictOf(review.verdict)));
+  if (review.objection === true) out.push(words.objection(reviewText(review.reason)));
+  else if (review.status === "disputed") out.push(words.disputed(verdictOf(isObj(final.survey) && final.survey.verdict), verdictOf(review.verdict)));
   return out;
 }
 
@@ -101,6 +141,7 @@ function confirmGate(args, words) {
   if (reasons.length === 0 || !reasons.every((g) => REASON_RE.test(g))) throw new Error(`--reasons must list G0 to G4: ${args["--reasons"]}`);
   const final = readFinal(args["--final"]);
   const title = claimTitleOf(reviewedClaimPath(final) || args["--claim"]);
+  if (args["--unreviewed"]) return unreviewedGate(args, title, words);
   return {
     dialogId: CONFIRM_GATE_ID, title, question: words.confirm(normalizeText(title), reasonWords(reasons, final, words)),
     recordsApproval: reasons.some((g) => RECORDING_REASONS.includes(g)),
@@ -139,7 +180,7 @@ function main() {
     approvals: [[{ approve: true, keys: d.unkeyed ? null : [key] }, { approve: false, keys: null }]],
     shown: [{ title: normalizeText(d.title), keys: [key] }],
     shownKeys: [key, ...args.keys],
-    recordsApproval: d.recordsApproval,
+    recordsApproval: d.recordsApproval, unreviewedSha: d.unreviewedSha,
   });
   process.stdout.write(`${JSON.stringify(payload)}\n`);
 }
@@ -147,6 +188,8 @@ function main() {
 try {
   main();
 } catch (e) {
-  process.stderr.write(`filing-approval-dialog: ${e.message}\nNo dialog was printed. The user can still approve one filing by typing /issue-create.\n`);
+  const wayOut = process.argv.includes("--unreviewed") ? "Run /issue-create again from its start; its driver asks for this approval again."
+    : "The user can still approve one filing by typing /issue-create.";
+  process.stderr.write(`filing-approval-dialog: ${e.message}\nNo dialog was printed. ${wayOut}\n`);
   process.exitCode = 1;
 }

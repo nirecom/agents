@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Tests: skills/issue-create/scripts/eval-confirm-gate.sh, skills/issue-create/scripts/run-placement.sh, bin/github-issues/review-survey-verdict-codex.sh
-# Tags: TL2, scope:issue-specific, issue-create, confirm-gate, placement, g0, finding-approval, notes-promotion, verdict-disputed, jev, fail-closed, table-driven, issue-3329, pwsh-not-required
+# Tests: skills/issue-create/scripts/eval-confirm-gate.sh, skills/issue-create/scripts/run-placement.sh
+# Tags: TL2, scope:issue-specific, issue-create, confirm-gate, placement, g0, finding-approval, notes-promotion, jev, fail-closed, table-driven, issue-3329, pwsh-not-required
 # #3329: what the two callers of G0 print when the user's text could not be judged, and the way back
 # to a pass through the dialog they ask for. The user is played through the real hooks
-# (feature-3329-gate-callers/user.js); gh and codex are stubs, Jev is off or a loopback stand-in.
+# (feature-3329-gate-callers/user.js); gh is a stub, Jev is off or a loopback stand-in.
 # TL3 gap (category: skill-orchestration): whether /issue-create shows the dialog these lines name.
 set -uo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -22,7 +22,6 @@ mkdir -p "$CLAUDE_TRANSCRIPT_BASE_DIR" "$AGENTS_STATE_DIR"
 
 GATE="$SCRIPT_CHECKOUT_ROOT/skills/issue-create/scripts/eval-confirm-gate.sh"
 PLACE="$SCRIPT_CHECKOUT_ROOT/skills/issue-create/scripts/run-placement.sh"
-REVIEW="$SCRIPT_CHECKOUT_ROOT/bin/github-issues/review-survey-verdict-codex.sh"
 DIALOG="$(np "$SCRIPT_CHECKOUT_ROOT/bin/filing-approval-dialog")"
 
 REPO="$T_ROOT/repo"
@@ -194,33 +193,6 @@ case_end
 case_begin "too-long-text-in-the-placement-becomes-a-dialog" "skills/issue-create/scripts/run-placement.sh"
 new_user; user text "$SID" "$TITLE" "$LONG_YES" "$K1" "$K2"; into
 check "placement: the dialog" "$ROUTES" "ROUTE=stopped|DIALOG=final-list-item"
-case_end
-
-export JEV=off
-unset TYPESAFE_API_KEY JEV_BASE_URL
-mkdir -p "$T_ROOT/codex-bin"
-printf '#!/usr/bin/env bash\ncat > /dev/null\ncat "$CODEX_MOCK_OUT"\n' > "$T_ROOT/codex-bin/codex"
-chmod +x "$T_ROOT/codex-bin/codex"
-CANDIDATE='{"number":%s,"title":"c","state":"open","labels":[],"body":"b","relation_status":"resolved","parent_number":null,"parent_is_meta":false,"has_sub_issues":false}'
-# reviewed <name> <survey verdict fields> <reviewer verdict fields> — FINAL by the real review script.
-reviewed() {
-  FINAL="$(np "$T_ROOT/$1-final.json")"
-  # shellcheck disable=SC2059
-  printf '{"schema_version":3,"proposal":{"title":"%s","severity":"MEDIUM","body":"b","background":"BG","changes":"CH"},%s,"same_fix":false,"reason":"r","relations_mode":"batched","relation_errors":[],"candidates":['"$CANDIDATE,$CANDIDATE"']}\n' "$TITLE" "$2" 10 11 > "$T_ROOT/$1-survey.json"
-  printf '{%s,"same_fix":false,"worth_filing":true,"severity":"MEDIUM","reason":"r"}\n' "$3" > "$T_ROOT/$1-codex.txt"
-  CODEX_MOCK_OUT="$T_ROOT/$1-codex.txt" PATH="$T_ROOT/codex-bin:$PATH" run_with_timeout 60 bash "$REVIEW" --artifact "$(np "$T_ROOT/$1-survey.json")" --out "$FINAL" --no-log > /dev/null 2>&1
-}
-
-case_begin "related-only-difference-no-confirm" "bin/github-issues/review-survey-verdict-codex.sh"
-reviewed related '"verdict":"sibling","target":null,"children":[],"related":[10]' '"verdict":"sibling","target":null,"children":[],"related":[11]'
-new_user; user prompt "$SID" "/issue-create"; ev "$FINAL"
-check "a different related list alone asks nothing" "$EV" "confirm: no|reasons: "
-case_end
-
-case_begin "disputed-still-confirms" "bin/github-issues/review-survey-verdict-codex.sh"
-reviewed disputed '"verdict":"none","target":null,"children":[],"related":[]' '"verdict":"sibling","target":null,"children":[],"related":[11]'
-new_user; user prompt "$SID" "/issue-create"; ev "$FINAL"
-check "a different verdict asks through G2" "$EV" "confirm: yes|reasons: G2"
 case_end
 
 echo ""

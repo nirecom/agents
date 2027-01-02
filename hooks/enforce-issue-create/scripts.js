@@ -2,9 +2,10 @@
 // The filing scripts. issue-create.sh is reached only from inside the dispatcher, so a Bash call
 // to a path ending in bin/github-issues/issue-create.sh is always refused; a same-named script
 // elsewhere is not judged. The dispatcher and the bulk runner pass when they carry a
-// literal --final-artifact that is reviewed, unclaimed, and names the repo the call targets.
+// literal --final-artifact that is reviewed, unclaimed, and names the repo the call targets. Without a
+// completed review, the user's approval of that very file is needed; the claim CLI compares the content.
 // The hook only peeks at the claim; the dispatcher takes it (hooks/lib/issue-create-artifact.js).
-const { validateFinalArtifact, peek } = require("../lib/issue-create-artifact");
+const { judgeFinalArtifact, peek } = require("../lib/issue-create-artifact");
 const { isOsTempPath } = require("../lib/command-ir");
 
 const CHOKE = "bin/github-issues/issue-create.sh";
@@ -39,7 +40,7 @@ function repoTargets(args, env) {
   return out.map((r) => String(r).replace(/^["']|["']$/g, ""));
 }
 
-function judgeEntry(path, args, env) {
+function judgeEntry(path, args, env, sid) {
   const suffix = ENTRIES[baseOf(path)];
   if (!fwd(path).endsWith(suffix) || /(^|\/)\.\.(\/|$)/.test(fwd(path)) || isOsTempPath(fwd(path))) {
     return { reason: `${baseOf(path)} outside the agents checkout (temp dir, \`..\`, or a relative copy)` };
@@ -49,7 +50,7 @@ function judgeEntry(path, args, env) {
   if (art.value === "" || NON_LITERAL_RE.test(art.raw) || art.value.startsWith("~")) {
     return { reason: "--final-artifact must be a literal path (no $VAR, substitution, or ~)" };
   }
-  const v = validateFinalArtifact(art.value);
+  const v = judgeFinalArtifact(art.value, { sid });
   if (!v.ok) return { reason: `final artifact rejected: ${v.reason}` };
   const state = peek(v.sha);
   if (state !== "unclaimed") return { reason: `final artifact already used (claim ${state}); review a new draft` };
@@ -60,11 +61,11 @@ function judgeEntry(path, args, env) {
 }
 
 // path: the script word as written; args: the {value, raw} tokens after it; env: prefix assignments.
-function judgeScript(path, args, env) {
+function judgeScript(path, args, env, sid) {
   const p = fwd(path);
   if (p === CHOKE || p.endsWith(`/${CHOKE}`)) return { reason: `${CHOKE} runs only inside issue-create-dispatch.sh` };
   if (!Object.prototype.hasOwnProperty.call(ENTRIES, baseOf(p))) return null;
-  return judgeEntry(p, args, env);
+  return judgeEntry(p, args, env, sid);
 }
 
 module.exports = { judgeScript };

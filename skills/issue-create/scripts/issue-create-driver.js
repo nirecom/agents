@@ -9,6 +9,9 @@ const F = require("../../../bin/lib/skill-driver/frame");
 const { start } = require("./issue-create-driver/start");
 const { body, route, survey } = require("./issue-create-driver/route");
 const { review, gate } = require("./issue-create-driver/review");
+const { reviewAgent } = require("./issue-create-driver/issue-review");
+const { reviewPm, reviewPick, reviewSent, reviewReply } = require("./issue-create-driver/review-pm");
+const { unreviewed } = require("./issue-create-driver/unreviewed");
 const { decide } = require("./issue-create-driver/decide");
 const { dispatch, record } = require("./issue-create-driver/dispatch");
 
@@ -26,6 +29,12 @@ const def = {
     body: { results: ["fix-now", "template", "bypass"], input: "text?", run: body },
     route: { results: ["answered"], optional: true, input: "text?", run: route },
     survey: { results: ["complete", "no_candidates", "failed"], input: "text?", inputIsPath: true, run: survey },
+    "review-pm": { results: ["listed", "failed"], input: "text?", inputIsPath: true, run: reviewPm },
+    "review-pick": { results: ["answered"], input: "text", run: reviewPick },
+    "review-sent": { results: ["ok", "failed"], run: reviewSent },
+    "review-reply": { results: ["received", "timeout"], input: "text?", inputIsPath: true, run: reviewReply },
+    "review-agent": { results: ["done", "failed"], run: reviewAgent },
+    unreviewed: { results: ["approved", "declined"], run: unreviewed },
     review: { results: ["revised"], input: "text", run: review },
     gate: { results: ["answered"], run: gate },
     decide: { results: ["agree", "disagree", "approved", "reviewer", "declined"], input: "text?", run: decide },

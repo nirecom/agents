@@ -1,16 +1,9 @@
 #!/usr/bin/env node
 // bin/lib/last-json-object.js — extract complete JSON objects from LLM stdout.
-//
-// Structured parse, never regex-scraping: an LLM answer is prose with one or more
-// JSON objects somewhere inside it, and the only reliable way to find them is to
-// balance braces while respecting string literals and escapes.
-//
-// Extracted here (#1761) from bin/request-off-clearance so that every consumer of
-// codex output — the OFF-clearance examiner and the issue-verdict reviewer — reads
-// the same parser (CPR-SSOT). Callers that must reject an ambiguous answer need the
-// CARDINALITY too, so the array is the primary export and `lastJsonObject` is the
-// convenience wrapper over it.
-//
+// An LLM answer is prose with JSON objects inside it; only balancing braces while
+// respecting string literals and escapes finds them reliably, never a regex.
+// One parser for every reader of LLM output (#1761, CPR-SSOT). The array is the primary
+// export because a caller that must reject an ambiguous answer needs the cardinality.
 // CLI:  node bin/lib/last-json-object.js --fields a,b < input
 //       stdout = the named fields of the LAST object, tab-separated, flattened to
 //       one line each. exit 1 when no JSON object was found.

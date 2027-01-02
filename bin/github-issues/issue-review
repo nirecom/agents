@@ -1,0 +1,81 @@
+#!/usr/bin/env node
+"use strict";
+// bin/github-issues/issue-review — one review request of an issue filing (#3342): what to review, and the answer.
+//   request --artifact <survey.json> --session <sid> [--manifest <tsv>] -> REQUEST_ID= MATERIAL_PATH= REPLY_PATH=
+//   settle  --artifact <survey.json> --out <final.json> [--request-id <id> --reply <file>] [--body-file <f>] [--manifest <tsv>]
+//           --reviewer-kind pm|anthropic [--pm-id <id>] [--model <m>] --session-model <f> --session-model-source <s> [--switched <reason>]...
+//           -> REVIEW_STATUS=<upheld|disputed|invalid> REASON=<text>, always exit 0; the files are the caller's to delete
+// exit: 2 bad arguments, 1 nothing to review. No candidate text and no reviewer prose is ever printed.
+// What the reviewer is told and why: docs/architecture/issue-create-review.md.
+
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const { parseFlags, isSession } = require("../workflow/lib/directive-args");
+const { toWindowsPath } = require("../../hooks/lib/branch-diff");
+const { getWorkflowPlansDir } = require("../../hooks/lib/workflow-plans-dir");
+
+const USAGE = "usage: issue-review request|settle --artifact <survey.json> ... (see the header of this file)";
+const REQUEST = { "--artifact": "artifact", "--session": "sid", "--manifest": "manifest" };
+const SETTLE = {
+  "--artifact": "artifact", "--out": "out", "--request-id": "requestId", "--reply": "reply", "--body-file": "bodyFile", "--manifest": "manifest",
+  "--reviewer-kind": "kind", "--pm-id": "pmId", "--model": "model", "--session-model": "sessionModel", "--session-model-source": "sessionModelSource",
+};
+const PATHS = ["artifact", "out", "reply", "bodyFile", "manifest"];
+
+function exitWith(code, text) {
+  process.stderr.write(`issue-review: ${text}\n`);
+  process.exit(code);
+}
+
+// flags(argv, valued, needed) -> the options with native paths; `switched` collects every --switched.
+function flags(argv, valued, needed) {
+  const rest = [];
+  const switched = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (valued === SETTLE && argv[i] === "--switched" && i + 1 < argv.length) switched.push(argv[++i]);
+    else rest.push(argv[i]);
+  }
+  const o = parseFlags(rest, { valued });
+  if (!o || needed.some((k) => !o[k])) exitWith(2, USAGE);
+  for (const k of PATHS) if (o[k]) o[k] = toWindowsPath(o[k]);
+  return { ...o, switched };
+}
+
+function request(argv) {
+  const o = flags(argv, REQUEST, ["artifact", "sid"]);
+  if (!isSession(o.sid)) exitWith(2, "--session is invalid");
+  const id = crypto.randomBytes(8).toString("hex");
+  let base;
+  try {
+    const artifact = JSON.parse(fs.readFileSync(o.artifact, "utf8"));
+    const proposal = artifact && artifact.proposal;
+    if (!proposal || typeof proposal.title !== "string" || proposal.title.trim() === "") throw new Error("the survey artifact holds no proposal");
+    const { materialOf } = require("./lib/issue-review/material");
+    const text = materialOf(artifact, { id, manifest: o.manifest ? fs.readFileSync(o.manifest, "utf8") : undefined });
+    base = `${getWorkflowPlansDir().replace(/\\/g, "/")}/${o.sid}-issue-review-${id}`;
+    fs.writeFileSync(`${base}-material.md`, text, { mode: 0o600, flag: "wx" });
+  } catch (e) {
+    // A JSON.parse message quotes the text it failed on, so only its kind leaves.
+    exitWith(1, e instanceof SyntaxError ? "the survey artifact is not JSON" : e.message);
+  }
+  process.stdout.write(`REQUEST_ID=${id}\nMATERIAL_PATH=${base}-material.md\nREPLY_PATH=${base}-reply.json\n`);
+}
+
+function settle(argv) {
+  const o = flags(argv, SETTLE, ["artifact", "out", "kind", "sessionModel", "sessionModelSource"]);
+  if (!["pm", "anthropic"].includes(o.kind)) exitWith(2, "--reviewer-kind is pm or anthropic");
+  const who = o.kind === "pm" ? { pm_id: o.pmId || null } : { model: o.model || null };
+  const reviewer = { kind: o.kind, ...who, session_model: o.sessionModel, session_model_source: o.sessionModelSource, switched: o.switched };
+  let r;
+  try {
+    r = require("./lib/issue-review/final").settle({ ...o, reviewer });
+  } catch (e) {
+    r = { status: "invalid", reason: e instanceof SyntaxError ? "the survey artifact is not JSON" : `the final artifact could not be written: ${e.message}` };
+  }
+  process.stdout.write(`REVIEW_STATUS=${r.status} REASON=${r.reason.replace(/\s+/g, " ").trim()}\n`);
+}
+
+const [command, ...argv] = process.argv.slice(2);
+if (command === "request") request(argv);
+else if (command === "settle") settle(argv);
+else exitWith(2, USAGE);

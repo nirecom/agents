@@ -76,12 +76,14 @@ function withDOis([first, ...rest]) {
   return [{ ...first, question: `${line}\n${first.question}` }, ...rest];
 }
 
-// issueDialog(sid, {dialogId, questions, approvals, shown, shownKeys, recordsApproval}) -> the payload.
+// issueDialog(sid, {dialogId, questions, approvals, shown, shownKeys, recordsApproval, unreviewedSha}) -> the payload.
+// unreviewedSha: the final artifact the answer approves without a review (#3342).
 // Throws when the record cannot be written: without it the answer would approve nothing.
-function issueDialog(sid, { dialogId, questions: asked, approvals, shown, shownKeys, recordsApproval = true }) {
+function issueDialog(sid, { dialogId, questions: asked, approvals, shown, shownKeys, recordsApproval = true, unreviewedSha }) {
   const questions = withDOis(asked);
   appendIssued(sid, {
     dialog_id: dialogId, questions, approvals, shown, shown_keys: [...new Set(shownKeys)], records_approval: recordsApproval,
+    ...(unreviewedSha && { unreviewed_sha256: unreviewedSha }),
   });
   return { questions, metadata: { source: dialogId } };
 }

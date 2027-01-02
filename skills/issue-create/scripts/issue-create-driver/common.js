@@ -1,6 +1,7 @@
 "use strict";
 // What the parts of issue-create-driver.js share: the stored request and phase, its files, the dialogs.
-// phase: board | setup | body | route | route-dialog | survey | rewrite | gate-dialog | judge | ask | dispatch | record | done
+// phase: board | setup | body | route | route-dialog | survey | review-pm | review-pick | review-sent | review-reply
+//   | review-agent | unreviewed | rewrite | gate-dialog | judge | ask | dispatch | record | done
 
 const fs = require("node:fs");
 const path = require("node:path");
@@ -9,7 +10,6 @@ const { toWindowsPath } = require("../../../../hooks/lib/branch-diff");
 
 const { line, run, step, tool, need, oneLine } = F;
 const SCRIPTS = "skills/issue-create/scripts";
-const REVIEW_NOTE = "This call runs the reviewer, up to 15 minutes: start it with run_in_background and wait for its end.";
 
 function load(c, ...phases) {
   const s = c.load();
@@ -21,7 +21,10 @@ const why = (what, r) => oneLine(`${what} exit ${r.code === null ? "none" : r.co
 const keyArgs = (s) => s.keys.flatMap((k) => ["--finding-key", k]);
 const planFile = (c, name) => `${c.plansDir}/${c.sid}-${name}`;
 // A run without a session leaves CLAUDE_CODE_SESSION_ID as the caller has it.
-const sidEnv = (c) => (c.sid.startsWith("no-session-") ? {} : { CLAUDE_CODE_SESSION_ID: c.sid });
+const isSessionless = (c) => c.sid.startsWith("no-session-");
+const sidEnv = (c) => (isSessionless(c) ? {} : { CLAUDE_CODE_SESSION_ID: c.sid });
+// recorded(c, by, reasons, rationale) -> whether the answer to the confirm question reached its log.
+const recorded = (c, by, reasons, rationale) => c.cli(`${SCRIPTS}/record-confirm-decision.sh`, [c.plansDir, c.sid, by, reasons.join(","), oneLine(rationale)]).code === 0;
 
 // newFiles(c) -> the final artifact and body paths of this finding, never those of an earlier one of the session.
 function newFiles(c) {
@@ -48,9 +51,21 @@ function dropSurvey(c, s) {
   if (p && path.dirname(path.resolve(p)).toLowerCase() === path.resolve(toWindowsPath(c.plansDir)).toLowerCase()) fs.rmSync(p, { force: true });
 }
 
-// end(c, s, reason, body): nothing more happens to this finding.
+// storeRows(c, s) -> s with the bulk rows in the one file that the reviewer, the approval and the filing all read.
+function storeRows(c, s) {
+  if (s.rows === undefined) return s;
+  const manifest = planFile(c, `bulk-dispatch-${s.req.parent}.tsv`);
+  fs.writeFileSync(manifest, s.rows);
+  return { ...s, manifest };
+}
+
+const dropRequest = (s) => { for (const f of s.request ? [s.request.material, s.request.reply] : []) fs.rmSync(f, { force: true }); };
+
+// end(c, s, reason, body): nothing more happens to this finding. After a failed filing the rows stay for the user.
 function end(c, s, reason, body = []) {
   dropSurvey(c, s);
+  dropRequest(s);
+  if (s.manifest && s.phase !== "dispatch") fs.rmSync(s.manifest, { force: true });
   c.save({ ...s, phase: "done" });
   return c.answer("stop", body, { reason, hint: F.HALT_HINT });
 }
@@ -63,4 +78,6 @@ const dialog = (c, id, args, next) => c.answer("ask_user", [
 const itemDialog = (c, s, claim, into, next) => dialog(c, "notes-promotion.final-list",
   ["final-list-item", { "--claim": claim, "--into": into }, ...keyArgs(s), "--text-unjudged"], next);
 
-module.exports = { SCRIPTS, REVIEW_NOTE, load, why, keyArgs, planFile, sidEnv, newFiles, setBody, missing, dropSurvey, end, dialog, itemDialog };
+module.exports = {
+  SCRIPTS, load, why, keyArgs, planFile, isSessionless, sidEnv, recorded, newFiles, setBody, missing, storeRows, dropSurvey, dropRequest, end, dialog, itemDialog,
+};

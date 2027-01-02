@@ -4,7 +4,7 @@
 # refresh; 3. reopen-log comment PATCH or create; 4. status:regressed label
 # (2-4 WARN+continue on fail).
 # NOTE (optional, #1761) records WHY the reopen happened when the verdict came from
-# the codex verdict review. It is external free text, so like the issue body
+# the review of the filing. It is external free text, so like the issue body
 # (CPR-ORTH) it is reduced to one sanitized line and scanned by gh_outbound_guard
 # before riding out on a comment. A blocked note is DROPPED, never fatal — losing
 # the explanation must not leave the issue closed.

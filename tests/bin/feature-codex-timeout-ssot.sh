@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # tests/bin/feature-codex-timeout-ssot.sh
-# Tests: bin/lib/codex-timeout.sh, bin/lib/codex-core.sh, bin/review-plan-codex, bin/github-issues/review-survey-verdict-codex.sh
+# Tests: bin/lib/codex-timeout.sh, bin/lib/codex-core.sh, bin/review-plan-codex
 # Tags: scope:common, codex, timeout, ssot, config-resolution, regression-guard, pwsh-not-required, TL2
 # WHY: three codex call sites each hardcoded a 300 s default and resolved CODEX_TIMEOUT_SECS independently. One measured test-review round finished in 184 s while three other rounds of the same payload were killed at 300 s, so the default was raised to 900 s and folded into ONE owner, bin/lib/codex-timeout.sh.
-# The constant deliberately lives in its own narrow library, not in bin/lib/codex-core.sh: the issue-dedupe path (bin/github-issues/review-survey-verdict-codex.sh) needs only the timeout, not codex-core's init/logging/guard surface. This file tests timeout RESOLUTION only. It never invokes the codex CLI.
+# The constant deliberately lives in its own narrow library, not in bin/lib/codex-core.sh: a caller that needs only the timeout must not pull in codex-core's init/logging/guard surface. This file tests timeout RESOLUTION only. It never invokes the codex CLI.
 # TL3 gap (what this test does NOT catch):
 # - Whether the real `timeout` / bin/run-with-timeout.sh wrapper actually kills a live codex process at the resolved value (here only the resolved number is read)
 # - Whether the developer's real $AGENTS_MAIN_ROOT/.env is picked up by an unpinned invocation — every case here pins AGENTS_MAIN_ROOT at a fixture
@@ -18,8 +18,7 @@ BASH_BIN="$(command -v bash)"
 LIB_TIMEOUT="$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-timeout.sh"
 LIB_CORE="$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-core.sh"
 SRC_PLAN="$SCRIPT_CHECKOUT_ROOT/bin/review-plan-codex"
-SRC_SURVEY="$SCRIPT_CHECKOUT_ROOT/bin/github-issues/review-survey-verdict-codex.sh"
-SOURCES=("$LIB_TIMEOUT" "$LIB_CORE" "$SRC_PLAN" "$SRC_SURVEY" "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-reviewer.sh")
+SOURCES=("$LIB_TIMEOUT" "$LIB_CORE" "$SRC_PLAN" "$SCRIPT_CHECKOUT_ROOT/bin/lib/codex-reviewer.sh")
 
 # Fixture isolation (rules/test/fixture-isolation.md): never resolve the live
 # session, and never let a child read the developer's real config .env.
@@ -172,7 +171,7 @@ assert_eq "F1b: no get-config-var + process env 4321 falls back to the process e
     "4321" "$(PATH="$ROOT/stub" CODEX_TIMEOUT_SECS=4321 "$BASH_BIN" -c 'source "$0"; codex_timeout_resolve' "$LIB_ALONE")"
 
 # ---------------------------------------------------------------------------
-# G1 (CPR-SSOT): across the five sources, the default numeric literal appears in
+# G1 (CPR-SSOT): across the four sources, the default numeric literal appears in
 #     executable code exactly once — on the CODEX_TIMEOUT_SECS_DEFAULT= line —
 #     and no reintroduced 300 (or any other timeout literal) sits at a call site.
 # ---------------------------------------------------------------------------
@@ -206,26 +205,6 @@ if awk '/^[[:space:]]*#/ && $0 ~ /(^|[^0-9])300([^0-9]|$)/' "$LIB_TIMEOUT" | gre
 else
     fail "G1c: no commented 300 found — either the rationale was deleted or the scanner is blind"
 fi
-
-# ---------------------------------------------------------------------------
-# G2: the issue-dedupe path sources the narrow timeout library DIRECTLY and does
-#     not pull in codex-core.sh's wider init/logging/guard surface.
-# ---------------------------------------------------------------------------
-run_G2() {
-    local problems=""
-    awk '!/^[[:space:]]*#/ && /source .*codex-timeout\.sh/' "$SRC_SURVEY" | grep -q . ||
-        problems="$problems [does not source codex-timeout.sh]"
-    awk '!/^[[:space:]]*#/ && /codex-core\.sh/' "$SRC_SURVEY" | grep -q . &&
-        problems="$problems [pulls in codex-core.sh]"
-    awk '!/^[[:space:]]*#/ && /codex_timeout_resolve/' "$SRC_SURVEY" | grep -q . ||
-        problems="$problems [does not call codex_timeout_resolve]"
-    if [ -z "$problems" ]; then
-        pass "G2: review-survey-verdict-codex.sh sources codex-timeout.sh only, and resolves through it"
-    else
-        fail "G2: dedupe path wiring wrong;$problems"
-    fi
-}
-run_G2
 
 # ---------------------------------------------------------------------------
 # G3: codex-core.sh sources codex-timeout.sh — the wiring N6 depends on.
@@ -279,7 +258,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# G6: all five sources are syntactically valid bash.
+# G6: all four sources are syntactically valid bash.
 # ---------------------------------------------------------------------------
 run_G6() {
     local f problems=""
@@ -287,7 +266,7 @@ run_G6() {
         "$BASH_BIN" -n "$f" 2>/dev/null || problems="$problems [$(basename "$f")]"
     done
     if [ -z "$problems" ]; then
-        pass "G6: all five codex-timeout sources pass bash -n"
+        pass "G6: all four codex-timeout sources pass bash -n"
     else
         fail "G6: bash -n failed for;$problems"
     fi

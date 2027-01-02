@@ -1,24 +1,37 @@
 #!/usr/bin/env node
 "use strict";
 // bin/github-issues/issue-create-claim — script-side CLI over hooks/lib/issue-create-artifact.js.
-// validate <path> | target-repo <path> | claim <path> | peek <sha> | record-attempt <sha>
-// | record-created <sha> <url> | finish <sha> | workflow-off
+// validate <path> [--content-stdin] | target-repo <path> | claim <path> [--content-stdin] | peek <sha>
+// | record-attempt <sha> | record-created <sha> <url> | finish <sha> | workflow-off
+// --content-stdin: NUL-ended elements on stdin: the filing arguments, the manifest path, the merged-finding
+// path. Needed when no review was completed; `validate` then also prints unreviewed=1.
 // Exit 0 = success / true; 1 = refused / false; 2 = usage.
 
+const fs = require("fs");
 const path = require("path");
 const HOOKS = path.join(__dirname, "..", "..", "hooks");
 const ica = require(path.join(HOOKS, "lib", "issue-create-artifact.js"));
 
-const USAGE = "usage: issue-create-claim validate|target-repo|claim <path> | peek|record-attempt|finish <sha> | record-created <sha> <url> | workflow-off";
+const USAGE = "usage: issue-create-claim validate|claim <path> [--content-stdin] | target-repo <path> | peek|record-attempt|finish <sha> | record-created <sha> <url> | workflow-off";
 
 function fail(msg) {
   process.stderr.write(`issue-create-claim: ${msg}\n`);
   return 1;
 }
 
+function sessionId() {
+  try { return require(path.join(HOOKS, "workflow-state")).resolveSessionId(); } catch (_) { return null; }
+}
+
+function judge(file, withContent) {
+  const content = withContent ? fs.readFileSync(0, "utf8") : undefined;
+  const v = ica.judgeFinalArtifact(file, { sid: sessionId(), content });
+  if (v.ok && v.unreviewed && !v.contentChecked) return { ok: false, reason: "no review was completed, and --content-stdin is missing" };
+  return v;
+}
+
 function workflowOff() {
-  let sid;
-  try { sid = require(path.join(HOOKS, "workflow-state")).resolveSessionId(); } catch (_) { sid = null; }
+  const sid = sessionId();
   if (!sid) return 1;
   return require(path.join(HOOKS, "lib", "session-markers")).isWorkflowOff(sid) ? 0 : 1;
 }
@@ -29,8 +42,9 @@ function main(argv) {
     switch (sub) {
       case "validate":
       case "claim": {
-        if (argv.length !== 2) break;
-        const v = ica.validateFinalArtifact(a);
+        const withContent = argv.length === 3 && b === "--content-stdin";
+        if (argv.length !== 2 && !withContent) break;
+        const v = judge(a, withContent);
         if (!v.ok) return fail(`final artifact rejected: ${v.reason}`);
         if (sub === "claim") {
           const c = ica.claim(v.sha);
@@ -38,7 +52,7 @@ function main(argv) {
           process.stdout.write(`sha=${v.sha}\n`);
           return 0;
         }
-        process.stdout.write(`sha=${v.sha}\ntarget_repo=${v.targetRepo}\n`);
+        process.stdout.write(`sha=${v.sha}\ntarget_repo=${v.targetRepo}\n${v.unreviewed ? "unreviewed=1\n" : ""}`);
         return 0;
       }
       case "target-repo": {

@@ -14,6 +14,7 @@
     { "id": "clarify-intent.closed-entry", "level": "high", "reason": "Recovery from a closed issue at entry." },
     { "id": "issue-create.no-board", "level": "low", "steps": ["clarify_intent"], "reason": "Proceed or skip; the board setup it may lead to is itself high." },
     { "id": "issue-create.body-missing", "level": "high", "reason": "Approval: the bypass is the schema escape hatch." },
+    { "id": "issue-create.review-pick", "level": "high", "reason": "Recipient: the user picks which PM reviews the filing; the choice is kept." },
     { "id": "issue-create.confirm-gate", "level": "high", "reason": "Publication: the issue content is filed on GitHub." },
     { "id": "make-outline-plan.intent-select", "level": "high", "reason": "Intent: the user picks which intent the outline is built on." },
     { "id": "make-outline-plan.research-cap", "level": "high", "reason": "Approval: more research beyond the cap, or the user's own answer or scope." },

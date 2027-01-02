@@ -37,17 +37,44 @@ function slugOf(doc) {
   return typeof v === "string" && SLUG_RE.test(v) ? v : null;
 }
 
-function validateFinalArtifact(p) {
+const shaOfBytes = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
+
+// inspect(p) -> {doc, sha, targetRepo, broken, unfinished}: `broken` is a defect no approval mends,
+// `unfinished` names a review that did not complete; "" when there is none.
+function inspect(p) {
   const r = readArtifact(p);
-  if (!r.doc) return { ok: false, reason: r.reason };
+  if (!r.doc) return { broken: r.reason, unfinished: "" };
   const review = r.doc.review;
-  if (!review || typeof review !== "object" || Array.isArray(review)) return { ok: false, reason: "review-missing" };
-  if (!REVIEWED.has(review.status)) return { ok: false, reason: `review-status-${String(review.status)}` };
-  if (r.doc.target_repo === undefined) return { ok: false, reason: "target-repo-missing" };
+  if (!review || typeof review !== "object" || Array.isArray(review)) return { broken: "review-missing", unfinished: "" };
   const targetRepo = slugOf(r.doc);
-  if (!targetRepo) return { ok: false, reason: "target-repo-not-owner-repo" };
-  const sha = crypto.createHash("sha256").update(r.bytes).digest("hex");
-  return { ok: true, reason: "", sha, targetRepo };
+  const noTarget = r.doc.target_repo === undefined ? "target-repo-missing" : "target-repo-not-owner-repo";
+  return {
+    doc: r.doc, sha: shaOfBytes(r.bytes), targetRepo, broken: targetRepo ? "" : noTarget,
+    unfinished: REVIEWED.has(review.status) ? "" : `review-status-${String(review.status)}`,
+  };
+}
+
+function resultOf({ sha, targetRepo, broken, unfinished }) {
+  const reason = unfinished || broken;
+  return reason ? { ok: false, reason } : { ok: true, reason: "", sha, targetRepo };
+}
+
+const validateFinalArtifact = (p) => resultOf(inspect(p));
+
+// judgeFinalArtifact(path, {sid, content}) -> validateFinalArtifact's result, except that an unfinished
+// review also passes, with unreviewed: true, when the user of session sid approved exactly this file (#3342).
+// content: what will be filed, as content.js reads it; the hook cannot know it and leaves it out.
+function judgeFinalArtifact(p, { sid, content } = {}) {
+  const seen = inspect(p);
+  const { doc, sha, targetRepo, unfinished } = seen;
+  if (seen.broken || !unfinished) return resultOf(seen);
+  const { hasUnreviewedApproval } = require("./finding-approval/unreviewed");
+  if (!hasUnreviewedApproval(sid, sha)) return { ok: false, reason: `${unfinished}, and the user has not approved filing it without a review` };
+  const contentChecked = content !== undefined;
+  if (contentChecked && !require("./issue-create-artifact/content").contentMatches(doc, content)) {
+    return { ok: false, reason: "the title, body or manifest differs from what the user approved" };
+  }
+  return { ok: true, reason: "", sha, targetRepo, unreviewed: true, contentChecked };
 }
 
 function readTargetRepo(p) {
@@ -100,4 +127,4 @@ function finish(sha) {
   return "spent";
 }
 
-module.exports = { validateFinalArtifact, readTargetRepo, peek, claim, recordAttempt, recordCreated, finish, SLUG_RE };
+module.exports = { validateFinalArtifact, judgeFinalArtifact, readTargetRepo, peek, claim, recordAttempt, recordCreated, finish, SLUG_RE };

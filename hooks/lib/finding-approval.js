@@ -5,6 +5,7 @@
 const keys = require("./finding-approval/keys");
 const store = require("./finding-approval/store");
 const issued = require("./finding-approval/issued");
+const unreviewed = require("./finding-approval/unreviewed");
 
 module.exports = {
   FINDING_APPROVAL_MARKER_KIND: store.FINDING_APPROVAL_MARKER_KIND,
@@ -17,6 +18,7 @@ module.exports = {
   approvalPathFor: store.approvalPathFor,
   readUsable: store.readUsable,
   consumeRecord: store.consumeRecord,
+  hasUnreviewedApproval: unreviewed.hasUnreviewedApproval,
   normalizeText: issued.normalizeText,
   appendIssued: issued.appendIssued,
   readIssued: issued.readIssued,

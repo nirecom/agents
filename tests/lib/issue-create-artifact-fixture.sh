@@ -21,7 +21,7 @@ _ica_require_pin() {
 }
 
 # ica_write_artifact <path> <target_repo> [status=upheld] [verdict=none] [target=]
-# A final artifact in the shape review-survey-verdict-codex.sh writes: the schema-v3 survey
+# A final artifact in the shape `bin/github-issues/issue-review settle` writes: the schema-v3 survey
 # fields, top-level target_repo, and review{status}. status "none" omits review entirely;
 # target_repo "-" omits target_repo; target "rand" is a random number, so the bytes (the claim
 # key) differ even across parallel subshells that share a counter.

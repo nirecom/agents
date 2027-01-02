@@ -3,9 +3,8 @@
 # Tags: TL2, scope:issue-specific, issue-2831, issue-create, cross-repo, target-repo, artifact, placement, bulk-sub-of, gh-stub
 set -uo pipefail
 
-# #2831: the target repository chosen in Phase 0b rides on the artifact (target_repo) from the survey
-# artifact to the final artifact, run-placement aims its flag-less gh helpers at it through GH_REPO,
-# and the bulk entry forwards --final-artifact to the dispatcher (which owns the claim).
+# #2831: the target repository chosen in Phase 0b rides on the artifact (target_repo),
+# run-placement aims its flag-less gh helpers at it through GH_REPO, and the bulk entry forwards --final-artifact to the dispatcher (which owns the claim).
 # The cwd repo's origin (example/cwd-repo) differs from the target, as in a cross-repo filing.
 # TL3 gap (category: skill-orchestration): /issue-create passing the Phase 0b repo to each script.
 
@@ -46,32 +45,9 @@ check "without --target-repo: exit 0" "$?" "0"
 check "without --target-repo: no target_repo key" "$(field "$OUT2" '"target_repo" in a')" "false"
 case_end
 
-case_begin "the target_repo survives the review copy on the codex-skip path" "skills/issue-create/scripts/make-empty-verdict.sh"
-NO_CODEX_PATH=""
-_ifs_save="$IFS"
-IFS=:
-for d in $PATH; do
-    [ -n "$d" ] || continue
-    if [ -x "$d/codex" ] || [ -x "$d/codex.exe" ] || [ -x "$d/codex.cmd" ]; then continue; fi
-    NO_CODEX_PATH="${NO_CODEX_PATH:+$NO_CODEX_PATH:}$d"
-done
-IFS="$_ifs_save"
-if ! PATH="$NO_CODEX_PATH" command -v node > /dev/null 2>&1; then
-    mkdir -p "$T_ROOT/node-shim"
-    printf '%s\n' '#!/usr/bin/env bash' "exec \"$(command -v node)\" \"\$@\"" > "$T_ROOT/node-shim/node"
-    chmod +x "$T_ROOT/node-shim/node"
-    NO_CODEX_PATH="$T_ROOT/node-shim:$NO_CODEX_PATH"
-fi
-# The survey artifact is built here (legacy output + target_repo) so this case does not hang on the
-# make-empty-verdict case above: review-survey-verdict-codex.sh is unchanged by #2831.
-SURVEY="$T_ROOT/survey.json"
-node -e 'const fs=require("fs");const a=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));a.target_repo=process.argv[3];fs.writeFileSync(process.argv[2],JSON.stringify(a,null,2)+"\n")' "$(np "$OUT2")" "$(np "$SURVEY")" "$TARGET"
+# A fixed final artifact: the bulk cases below only forward its path.
 FINAL="$T_ROOT/final.json"
-out="$(PATH="$NO_CODEX_PATH" run_with_timeout 60 bash "$SCRIPT_CHECKOUT_ROOT/bin/github-issues/review-survey-verdict-codex.sh" --artifact "$SURVEY" --out "$FINAL" --no-log 2>&1)"
-check "codex skip: review_result skipped" "$(printf '%s\n' "$out" | sed -n 's/^review_result: //p' | tail -n 1)" "skipped"
-check "codex skip: final keeps target_repo" "$(field "$FINAL" 'a.target_repo')" "$TARGET"
-check "codex skip: review.status skipped" "$(field "$FINAL" 'a.review && a.review.status')" "skipped"
-case_end
+printf '{"schema_version":3,"proposal":{"title":"Clean title","background":"b","changes":"c"},"verdict":"none","target":null,"children":[],"related":[],"candidates":[],"target_repo":"%s","review":{"status":"invalid","worth_filing":null}}\n' "$TARGET" > "$FINAL"
 
 # gh scripted stub (logs args + GH_REPO per call). #25 is an OPEN meta parent in the TARGET repo; the cwd
 # repo is another repo, so placement-check passes only when its gh calls are aimed at the target.

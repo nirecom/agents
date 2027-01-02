@@ -89,6 +89,18 @@ The HIGH automatic check needs a single finding whose claim, stated evidence and
 reviewer severity agree on the same artifact. It passes without an approval, but
 spends one when there is one, so that it is not left over for another finding.
 
+## Unreviewed approval
+
+When no review of a filing was completed (G4), the confirm dialog asks whether to file without one.
+Choosing to file leaves an `askuser-answer` record that also carries `unreviewed_sha256`, the sha256 of the final artifact.
+
+- It counts for that artifact only, under the same rules as above: the latest input id, two hours, and no later approval dialog for the same finding.
+- G0 never spends it. The dispatcher uses it instead, and the claim on the artifact makes it good for one filing.
+- Nothing else stands in for it: neither `/issue-create` typed by the user, nor a text, nor the HIGH automatic check says that the user knows the review is missing.
+- It asks once for both things, so the other confirm conditions open no second dialog.
+
+Why a review may be missing: [issue-create-review.md](../issue-create-review.md).
+
 ## When Jev cannot judge
 
 Jev is off, fails, is unsure, or the text is over 4,000 characters: the text approves
