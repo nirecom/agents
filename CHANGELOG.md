@@ -756,3 +756,7 @@ Changes: #3326: The session title now follows a later change of the PM name or i
 ### FEATURE: PR #3412 (2027-01-02)
 Background: feat(#2101): measure worker loops and shorten the writers' reading
 Changes: The test-writing and code-writing subagents now read only the parts of files they need and are told the edit limits when they start, to keep their loops shorter.;New command `bin/measure-worker-loop` reports how long subagent loops are, why, and the token consumption per merged PR.
+
+### FEATURE: PR #3415 (2027-01-02)
+Background: feat(#3342): review issue filings by a PM or another Anthropic model
+Changes: #3342: `/issue-create` works without codex. Your PM reviews the filing (it waits up to 10 minutes for the answer); otherwise a Claude model different from the one filing does.;#3342: When no review can be completed, `/issue-create` asks whether to file without a review instead of stopping.;#3342: The `ISSUE_VERDICT_WEB_SEARCH` setting is removed; a leftover line in `.env` is ignored.
