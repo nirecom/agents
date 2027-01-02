@@ -71,7 +71,6 @@ The exception is the test-embed band check, which has to assemble the prompt fir
 | `codex_core_run` (`codex-core.sh`) | `FAILED` header carrying the message, returns 0 |
 | `review-code-codex`, `review-plan-codex` | `FAILED` header carrying the message; checked ahead of the size caps |
 | Grouped review (`review-groups/run.sh`) | The group fails with error kind `USAGE-LIMIT` |
-| Issue survey verdict review | Final verdict `invalid` |
 | `request-off-clearance` | Falls back to human approval; never auto-allows |
 | `concern-ledger-confirm-fixed` | Refuses (exit 3) without building the request body |
 | `supervisor-findings-codex` | `STATUS: FAILED` with a `reason:` line |

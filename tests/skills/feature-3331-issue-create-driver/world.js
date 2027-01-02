@@ -5,6 +5,7 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 const H = require("../feature-3331-drivers/harness");
+const { reviewStubs, reviewerPrompt } = require("./review-stubs");
 
 const REPO = "example/app";
 const TITLE = "it's a \"quoted\" $(title) $HOME `x`";
@@ -15,7 +16,9 @@ const DIALOG = "filing-approval-dialog";
 const READ_ONLY_GH = /^(repo view|issue view|issue list|label list|project (view|list|field-list)|auth status|api (?!.*(-X|--method|-f|-F|--field|--input)\b))/;
 const flat = (s) => String(s).replace(/\s+/g, " ").trim();
 
-function makeIcWorld() {
+// makeIcWorld({realReview, peers}): realReview runs the real bin/github-issues/issue-review; peers adds the
+// peer CLI stubs, for a test that lets a PM answer. Without peers no PM is ever found.
+function makeIcWorld(options = {}) {
   const W = H.makeWorld();
   const dirOf = (name) => path.join(W.tmp, "scripts", name);
   // probe(name, lines): a W.script stub that first runs `lines`; $d is its own directory. It answers with
@@ -30,16 +33,17 @@ function makeIcWorld() {
     return s;
   }
   const preflight = probe("preflight");
-  // The review stub keeps the artifact it was given, notes a leftover --out, and writes the staged final.
-  const review = probe("review", ["copy() { IFS= read -r -d '' t < \"$1\"; printf '%s' \"$t\" > \"$2\"; }", "a=; o=; p=",
-    "for x in \"$@\"; do case \"$p\" in --artifact) a=\"$x\";; --out) o=\"$x\";; esac; p=\"$x\"; done",
-    "copy \"$a\" \"$d/artifact\"", "[ ! -e \"$o\" ] || : > \"$d/leftover\"", "[ ! -e \"$d/final\" ] || copy \"$d/final\" \"$o\""].join("\n"));
+  const stubs = reviewStubs(W.tmp);
+  const { review, pm, peer } = stubs;
+  const reviewFiles = { ...stubs.files };
+  if (options.realReview) delete reviewFiles["bin/github-issues/issue-review"];
   const gate = probe("gate", "printf '%s' \"$CLAUDE_CODE_SESSION_ID\" > \"$d/sid\"");
   const record = probe("record");
   const dispatch = probe("dispatch", "printf '%s' \"${ISSUE_CREATE_SKIP_SCHEMA-}\" > \"$d/skip\"");
   const run0 = W.driver("skills/issue-create/scripts/issue-create-driver.js", { stubs: {
     "bin/github-issues/issue-create-preflight.sh": preflight.text,
-    "bin/github-issues/review-survey-verdict-codex.sh": review.text,
+    ...reviewFiles,
+    ...(options.peers ? stubs.peerFiles : {}),
     "bin/github-issues/issue-create-dispatch.sh": dispatch.text,
     "skills/issue-create/scripts/eval-confirm-gate.sh": gate.text,
     "skills/issue-create/scripts/record-confirm-decision.sh": record.text,
@@ -48,6 +52,7 @@ function makeIcWorld() {
   function run(args, o) {
     W.gh.resetCalls();
     const r = run0(args, o);
+    stubs.assertNoCodex();
     assert.deepStrictEqual(dispatch.calls(), [], "the driver ran the dispatcher itself");
     for (const c of W.gh.calls()) {
       const line = (Array.isArray(c) ? c : c.args).join(" ");
@@ -81,6 +86,8 @@ function makeIcWorld() {
     const f = { sid, cwd, req: Object.assign({ title: TITLE, body: BODY, repo: REPO, finding_keys: KEYS }, o.req) };
     preflight.set({});
     record.set({});
+    pm.found([]);
+    peer.found();
     stage(f, { final: {}, gate: "no" });
     return f;
   }
@@ -101,31 +108,50 @@ function makeIcWorld() {
     fs.writeFileSync(surveyPath(f), JSON.stringify(a));
     return { path: surveyPath(f) };
   }
-  // stage(f, {final, gate}): what the next review writes (null: nothing) and what the next gate prints.
+  function finalOf(f, { review: rv, ...top }) {
+    const v = Object.assign({ verdict: "none" }, base, top);
+    return Object.assign({ schema_version: 3, target_repo: REPO, reason: "fixture", survey: { verdict: v.verdict } }, v, {
+      review: Object.assign({ status: "upheld", worth_filing: true, reason: "agreed", verdict: v.verdict, target: v.target, children: v.children, related: v.related, artifact_path: H.fwd(surveyPath(f)) }, rv),
+    });
+  }
+  // stage(f, {final, pmFinal, gate}): what the next review writes (null: nothing), pmFinal when a PM answered
+  // it, and what the next gate prints; forgets the earlier reviews.
   // gate: "no" | "<reasons>" | {out, exit}; extra info lines follow a "+" ("G1+text: unjudged").
   function stage(f, o) {
     if (o.final !== undefined) {
-      review.set({});
-      for (const x of ["final", "artifact", "leftover"]) fs.rmSync(review.file(x), { force: true });
-      if (o.final) {
-        const { review: rv, ...top } = o.final;
-        const v = Object.assign({ verdict: "none" }, base, top);
-        fs.writeFileSync(review.file("final"), JSON.stringify(Object.assign({ schema_version: 3, target_repo: REPO, reason: "fixture", survey: { verdict: v.verdict } }, v, {
-          review: Object.assign({ status: "upheld", worth_filing: true, reason: "agreed", verdict: v.verdict, target: v.target, children: v.children, related: v.related, artifact_path: H.fwd(surveyPath(f)) }, rv),
-        })));
-      }
+      review.reset();
+      review.stage(o.final && finalOf(f, o.final));
+      if (o.pmFinal) review.stage(finalOf(f, o.pmFinal), "pm");
     }
     if (typeof o.gate === "object") return gate.set({ stdout: o.gate.out, exit: o.gate.exit });
     const [reasons, ...extra] = String(o.gate).split("+");
     const no = reasons === "no";
     return gate.set({ stdout: [`confirm: ${no ? "no" : "yes"}`, `reasons: ${no ? "" : reasons}`, "worth_filing: true", ...extra, ""].join("\n") });
   }
-  // surveyed(f, staged): the answer to a finished survey, after the driver ran the review and the gate.
+  const exchangeFiles = (f) => fs.readdirSync(W.plansDir).filter((n) => n.startsWith(`${f.sid}-issue-review-`));
+  // askedAgent(r, model): r launches the Anthropic reviewer and nothing else -> its prompt.
+  function askedAgent(r, model = "opus") {
+    H.assertAction(r, "launch-worker");
+    const prompt = reviewerPrompt(r);
+    assert.ok(prompt, `the review must come before anything else: ${r.show}`);
+    assert.strictEqual(r.kv.MODEL, model, r.show);
+    assertNoFiling(r);
+    assert.ok(fs.existsSync(prompt.material_path), "the reviewer has material to read");
+    return prompt;
+  }
+  // reviewed(r, f, reply): the reviewer r launches answers -> what the driver says next.
+  function reviewed(r, f, reply = "{}") {
+    fs.writeFileSync(askedAgent(r).reply_path, reply);
+    const next = at(f, "review-agent", "done");
+    assert.deepStrictEqual(exchangeFiles(f), [], "the material or the reply outlived the review");
+    return next;
+  }
+  // surveyed(f, staged): the answer to a finished survey, after the review and the gate.
   function surveyed(f, staged) {
     const first = start(f);
     H.assertAction(first, "launch-worker");
     if (staged) stage(f, staged);
-    return at(f, "survey", "complete", survey(f));
+    return reviewed(at(f, "survey", "complete", survey(f)), f);
   }
 
   // named(r) -> printed commands as {kind, tool, args}; tool is the script name, after any env / node / bash.
@@ -222,7 +248,7 @@ function makeIcWorld() {
     return pass;
   }
 
-  return Object.assign({}, W, { root: run0.root, run, file, fixture, at, start, survey, surveyPath, stage, surveyed, named, tools, opt, all, preflight, review, gate, record,
+  return Object.assign({}, W, { root: run0.root, run, file, fixture, at, start, survey, surveyPath, stage, exchangeFiles, askedAgent, reviewed, surveyed, named, tools, opt, all, preflight, review, pm, peer, gate, record,
     assertNoFiling, assertStopped, assertHeld, assertDialog, assertConfirm, assertDispatch, skipSchemaSeen, FINAL_LIST, CONFIRM });
 }
 

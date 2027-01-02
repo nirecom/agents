@@ -17,7 +17,7 @@ AGENT_DEFS_DIR="$SCRIPT_CHECKOUT_ROOT/agents"
 SIGNAL_ERE='artifact_dir|artifact_path|result_file|Write report|Writing the output artifact|Write tool is permitted'
 REPLY_RETURN=(detail-reviewer outline-reviewer plan-security-reviewer test-reviewer security-scanner)
 EXCLUDED=(supervisor supervisor-audit)
-POSITIVE=(survey-code survey-history outline-planner detail-planner issue-create-survey-worker web-researcher sweep-issues-auditor)
+POSITIVE=(survey-code survey-history outline-planner detail-planner issue-create-survey-worker issue-create-reviewer web-researcher sweep-issues-auditor)
 
 # awc_front / awc_body <file> — the leading `---` frontmatter block, and everything after it.
 awc_front() { awk 'NR==1{sub(/\r$/,""); if($0=="---"){f=1; next}} f{sub(/\r$/,""); if($0=="---") exit; print}' "$1"; }

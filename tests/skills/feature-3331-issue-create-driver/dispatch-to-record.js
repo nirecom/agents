@@ -31,7 +31,7 @@ module.exports = (T) => {
     const f = T.fixture({ req: { skip_survey: true, parent: 9, manifest: T.file(MANIFEST) } });
     const kept = path.join(T.plansDir, `${f.sid}-bulk-dispatch-9.tsv`);
     T.stage(f, { final: { verdict: "bulk-sub-of", target: 9 }, gate: "G1" });
-    H.assertAction(T.start(f), "judge");
+    H.assertAction(T.reviewed(T.start(f), f), "judge");
     const flags = { "--parent": "9", "--manifest": (p) => assert.strictEqual(H.norm(p), H.norm(kept)) };
     T.assertDispatch(T.at(f, "decide", "agree", "fine"), f, "bulk-sub-of", flags, { bulk: true });
     assert.strictEqual(fs.readFileSync(kept, "utf8"), MANIFEST);
@@ -160,11 +160,12 @@ module.exports = (T) => {
 
   function common() {
     const sid = "sid-usage";
+    const REVIEW_POINTS = ["review-pm", "review-pick", "review-sent", "review-reply", "review-agent", "unreviewed"];
     test("IC-common: argument errors exit 2", () => {
       const good = ["--at", "survey", "--result", "failed", "--session", sid];
       T.fixture();
-      const bogus = ["start", "body", "route", "survey", "review", "gate", "decide", "dispatch"].map((p) => ["--at", p, "--result", "bogus", "--session", sid]);
-      H.assertUsage(T.run, good, bogus.concat(["survey", "decide", "dispatch"].map((p) => ["--at", p, "--session", sid]), ["-1", "", "1x"].map((x) => ["--at", "dispatch", "--result", x, "--session", sid])));
+      const bogus = ["start", "body", "route", "survey", "review", "gate", "decide", "dispatch", ...REVIEW_POINTS].map((p) => ["--at", p, "--result", "bogus", "--session", sid]);
+      H.assertUsage(T.run, good, bogus.concat(["survey", "decide", "dispatch", ...REVIEW_POINTS].map((p) => ["--at", p, "--session", sid]), ["-1", "", "1x"].map((x) => ["--at", "dispatch", "--result", x, "--session", sid])));
     });
     test("IC-common: a request that cannot be read is blocked", () => {
       const f = T.fixture();
@@ -174,7 +175,8 @@ module.exports = (T) => {
     });
     // Every answer that could move the run on, given out of turn.
     const ANSWERS = [["start", "skip-this-time"], ["body", "bypass"], ["route", "answered"], ["survey", "no_candidates"], ["review", "revised", BODY],
-      ["gate", "answered"], ["decide", "agree", "fine"], ["decide", "approved"], ["decide", "reviewer"], ["dispatch", "0", url(70)]];
+      ["gate", "answered"], ["decide", "agree", "fine"], ["decide", "approved"], ["decide", "reviewer"], ["dispatch", "0", url(70)],
+      ["review-pm", "failed"], ["review-pick", "answered", "Board PM"], ["review-sent", "ok"], ["review-reply", "timeout"], ["review-agent", "done"], ["unreviewed", "approved"]];
     test("IC-common: without a state every answer from the gate on is blocked", () => {
       const f = T.fixture();
       for (const a of ANSWERS.slice(5)) H.assertHalt(T.at(f, ...a), "blocked");

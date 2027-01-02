@@ -1,7 +1,7 @@
 "use strict";
 // hooks/lib/filing-dialog-check.js — is this AskUserQuestion a filing-approval dialog, and is it the
 // payload a script issued? (#3329) Only an issued payload can record an approval, so a reworded one is
-// denied with the payload to pass instead. The way out for the user is typing /issue-create.
+// denied with the payload to pass instead, and with a way out for the user.
 
 const { isApprovalDialog, FINAL_LIST_ID, CONFIRM_GATE_ID } = require("./finding-approval/keys");
 const { normalizeText, readIssued } = require("./finding-approval/issued");
@@ -20,7 +20,10 @@ function scriptFor(dialogId) {
 function denyReason(dialogId, entry, why) {
   const head = `Filing-approval dialog ${dialogId}: ${why}. Only the payload its script printed can record the user's approval.`;
   const script = `${scriptFor(dialogId)} and pass its output to AskUserQuestion unchanged, metadata included.`;
-  const wayOut = "ask the user to type /issue-create; that approves one filing without this dialog.";
+  // A typed /issue-create never approves a filing nobody reviewed (#3342).
+  const wayOut = entry && entry.unreviewed_sha256
+    ? "run /issue-create again from its start; its driver asks for this approval again."
+    : "ask the user to type /issue-create; that approves one filing without this dialog.";
   if (!entry) return [head, `Run ${script}`, `If the script cannot run, ${wayOut}`].join("\n");
   return [
     head,

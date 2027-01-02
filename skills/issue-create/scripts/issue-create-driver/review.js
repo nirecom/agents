@@ -1,25 +1,31 @@
 "use strict";
-// --at review and gate of issue-create-driver.js: the review of the survey, the confirm gate and the question it may need.
-// The dispatcher refuses a final artifact whose review is neither upheld nor disputed (G4), so that case stops here.
+// --at review and gate of issue-create-driver.js: what follows a review, the confirm gate and the question it may need.
+// The dispatcher files an issue without a completed review (G4) only by the user's approval, so that case asks for it.
 
-const fs = require("node:fs");
 const F = require("../../../../bin/lib/skill-driver/frame");
 const { readFinal } = require("../../../../bin/lib/filing-claim");
-const { SCRIPTS, load, why, keyArgs, sidEnv, setBody, missing, dropSurvey, end, dialog, itemDialog } = require("./common");
+const { SCRIPTS, load, why, keyArgs, sidEnv, setBody, missing, storeRows, dropSurvey, end, dialog, itemDialog } = require("./common");
 const { toFiling } = require("./filing");
+const { toUnreviewed } = require("./unreviewed");
 
 const { step, run, line, quoted, tool, isObject } = F;
-const REVIEW_TIMEOUT_MS = 1000000;
 const FIX = "fix-in-session";
 
 const reviewOf = (final) => (final && isObject(final.review) ? final.review : {});
+const isReviewed = (final) => ["upheld", "disputed"].includes(reviewOf(final).status);
+const isWorkflowOff = (c) => c.cli("bin/github-issues/issue-create-claim", ["workflow-off"], { env: sidEnv(c) }).code === 0;
+// An objection to a bulk filing disputes it without naming a verdict to file instead.
+function hasReviewerSide(s) {
+  const { status, objection } = reviewOf(readFinal(s.files.final));
+  return status === "disputed" && !objection;
+}
 
-function toReview(c, s) {
-  fs.rmSync(s.files.final, { force: true });
-  c.cli("bin/github-issues/review-survey-verdict-codex.sh", ["--artifact", s.survey, "--out", s.files.final], { timeout: REVIEW_TIMEOUT_MS });
+// afterReview(c, s): the final artifact is written. The gate is not asked about a missing review: it would spend the normal approval.
+function afterReview(c, s) {
   const final = readFinal(s.files.final);
   const review = reviewOf(final);
   if (final && [final.verdict, review.verdict].includes(FIX)) return fixInSession(c, s);
+  if (final && !isReviewed(final) && !isWorkflowOff(c)) return toUnreviewed(c, s);
   if (typeof review.reason === "string" && review.reason.startsWith("changes-unmet:")) return askRewrite(c, s, quoted(review.reason, "UNMET"));
   return toGate(c, s);
 }
@@ -42,7 +48,7 @@ function askRewrite(c, s, body) {
 
 function review(c) {
   const s = load(c, "rewrite");
-  if (s.rows) return toGate(c, { ...s, rows: c.input });
+  if (s.rows) return toGate(c, storeRows(c, { ...s, rows: c.input }));
   setBody(c, s, c.input);
   return missing(s).length > 0 && !s.bypass ? askRewrite(c, s, quoted(`the rewritten body lacks ${missing(s).join(" and ")}`, "UNMET")) : toGate(c, s);
 }
@@ -67,9 +73,7 @@ function toGate(c, given) {
   const has = (id) => s.reasons.includes(id);
   if (s.g0Approved && (has("G0") || has("G3"))) return end(c, s, `the gate still reports ${s.reasons.join(",")} after the user's approval; nothing is filed`);
   if (s.g3Approved && has("G3")) return end(c, s, "the review result is unreadable a second time; nothing is filed");
-  if (has("G4") && !has("G3") && c.cli("bin/github-issues/issue-create-claim", ["workflow-off"], { env: sidEnv(c) }).code !== 0) {
-    return end(c, s, "the review was not completed, and the dispatcher files no unreviewed finding outside WORKFLOW_OFF; nothing is filed");
-  }
+  if (has("G4") && !has("G3") && !isWorkflowOff(c)) return toUnreviewed(c, s);
   if (s.g0Approved || !g.ask) return toFiling(c, s);
   if (reviewOf(readFinal(s.files.final)).status === "disputed" || has("G0") || has("G3") || s.reasons.length === 0) return confirm(c, s);
   return s.g3Approved ? toFiling(c, s) : judge(c, s);
@@ -90,10 +94,9 @@ function judge(c, s) {
 
 function confirm(c, s) {
   c.save({ ...s, phase: "ask" });
-  const disputed = reviewOf(readFinal(s.files.final)).status === "disputed";
   return dialog(c, "issue-create.confirm-gate", ["confirm-gate", { "--final": s.files.final, "--claim": s.survey, "--reasons": s.reasons.join(","),
     "--text-unjudged": s.unjudged }, ...keyArgs(s)],
-  c.then("decide", `--result <approved to file${disputed ? " (reviewer when the user took the reviewer's verdict)" : ""}|declined>`));
+  c.then("decide", `--result <approved to file${hasReviewerSide(s) ? " (reviewer when the user took the reviewer's verdict)" : ""}|declined>`));
 }
 
-module.exports = { toReview, toGate, confirm, reviewOf, review, gate };
+module.exports = { afterReview, isReviewed, hasReviewerSide, toGate, confirm, review, gate };

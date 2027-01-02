@@ -237,7 +237,7 @@ inject_related_into_body() {
             tmp="$(mktemp 2>/dev/null || mktemp -t issue-dispatch)"
             # The temp file holds the full untrusted issue body. mktemp is already 0600
             # on every platform we target, but pin it explicitly so the guarantee is
-            # local and reviewable — sibling of review-survey-verdict-codex.sh's pin.
+            # local and reviewable — sibling of the pin in issue-review.
             chmod 600 "$tmp" 2>/dev/null || true
             TMP_BODY_FILE="$tmp"
             trap 'rm -f "${TMP_BODY_FILE:-}"; ic_claim_finish' EXIT

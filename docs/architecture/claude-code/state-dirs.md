@@ -72,6 +72,7 @@ guard refuse every model write there without touching the artifact workflow.
 | `issue-create-dispatch.txt`, `issue-create-survey.json`, `refactor-prompts-scan.json` | Model, subagents, scratchpad scripts | Owning skill |
 | `sweep-plans-approved-sessions.txt` | `skills/sweep-plans/scripts/sweep-plans-driver.js`, after the user's approval | `bin/sweep-plans.sh` pass 2 |
 | `sweep-issues-{batch,result}-<k>.json` (one pair per subagent, deleted once ingested) | `bin/sweep-issues/pipeline.js begin` (batch), `sweep-issues-auditor` (result) | The auditor reads the batch, `pipeline.js ingest` the result |
+| `issue-review-<16 hex>-{material.md,reply.json}` | `bin/github-issues/issue-review request` (material); the reviewer (reply) | The reviewer, `issue-review settle`; deleted once settled or replaced ([issue-create-review.md](../issue-create-review.md)) |
 | `issue-create-confirm.log` | `skills/issue-create/scripts/record-confirm-decision.sh` (Phase 3 confirm decision, auto or asked) | Human (traces a filing CC decided without asking) |
 | `followup-consult.json`, `followup-consult-message.md`, `followup-consult-self.txt` | `worktree-notes-triage.js consult prepare` (record, PM message, empty self file); the model fills the self file; `consult resolve` marks the record consumed | `consult resolve`, `consult dialog`, `/issue-create` `run-placement.sh` (a placement is used only when the resolved record holds it) |
 | `note-<topic>.{md,txt,json,tsv}` | Model scratch notes | Human |
@@ -103,6 +104,7 @@ guard refuse every model write there without touching the artifact workflow.
 | `handoff.md`, `handoff-{risk,pressure,flush-mark}.json` (kind `legacy-handoff`) | Nobody since #2652; the state handoff records live in the state file ([state-handoff-record.md](state-handoff-record.md)) | The state handoff reader reads a leftover `handoff.md`; the JSON files are read by nobody |
 | `companion-precheck.json` | `precheck-companions/worker.sh` (removes the previous one first, then temp file + rename) | clarify-intent, which matches its `run_id` ([companion-extraction.md](companion-extraction.md)) |
 | `pm-destination.json` (in `<first_session_id>.control/`, shared by the chain) | `bin/lib/pm-destination.js`, when the user picks one of several PMs | `bin/pm-destination`, the plan-stage audit route ([cross-session-messaging.md](../cross-session-messaging.md) §7) |
+| `issue-review-pm.json` (same directory as `pm-destination.json`) | `bin/lib/pm-destination.js`, when the user picks one of several PMs for the review of an issue filing | `bin/lib/issue-review-pm.js` ([issue-create-review.md](../issue-create-review.md)) |
 | `intent-scan-block.txt`, `guard-attempt.tmp` | clarify-commit-scope.sh, clarify-guard-loop.sh | clarify-intent |
 | `calibration-asked.txt` | `skills/run-tests/scripts/mark-calibration-asked.sh` (before the dialog), `answer-calibration.sh` | `probe-calibration.sh` |
 | `sweep-plans-gate.tsv` | `bin/sweep-plans/gate-artifact.js` (pass 1 of `--include-plan-and-user-requested`) | The same script in pass 2, which consumes it |

@@ -5,19 +5,17 @@
 # Tags: issue-create, verdict, review, validator, table-driven, scope:issue-specific, pwsh-not-required, TL1
 # TL3 gap (what this test does NOT catch):
 # - Real `codex exec` output shape (here the raw review text is a fixture file).
-# - The shell wrapper's fail-folding (that is tests/bin/feat-1761-verdict-replacement.sh).
+# - The caller's fail-folding (that is tests/bin/feature-3342-issue-review.js).
 # Closest-to-action mitigation: this gap is checked at WORKFLOW_USER_VERIFIED preflight
 # via bin/check-verification-gate.sh category: skill-orchestration.
-#
-# CLI contract fixed by this test (S13 detail plan):
-#   node bin/github-issues/lib/validate-review-verdict.js --artifact <survey.json> --review-raw <raw.txt>
-#     stdout line 1 = "valid" | "invalid"; line 2 = reason (invalid only). exit 0 always.
-#   node bin/github-issues/lib/validate-review-verdict.js --format-note \
-#        --survey-verdict A --review-verdict B --status S --reason "<free text>"
-#     stdout = one single-line note. exit 0.
 
 set -u
 
+# CLI contract fixed by this test; exit 0 always:
+#   validate-review-verdict.js --artifact <survey.json> --review-raw <raw.txt>
+#     stdout line 1 = "valid" | "invalid"; line 2 = reason (invalid only).
+#   validate-review-verdict.js --format-note --survey-verdict A --review-verdict B --status S --reason "<free text>"
+#     stdout = one single-line note.
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 node_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 VALIDATOR="$SCRIPT_CHECKOUT_ROOT/bin/github-issues/lib/validate-review-verdict.js"
@@ -36,25 +34,12 @@ assert_eq() {
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-# ---------------------------------------------------------------------------
-# Fixtures: two schema-v2 survey artifacts.
-#
-#   batched → CAND = {10, 11, 12, 13}, PARENTS = {99}, ORPHANS = {11, 12}
-#     #10  open   resolved, parent #99 (meta)      → parented, and the sub-of allowlist
-#     #11  closed resolved, no parent              → orphan
-#     #12  open   resolved, no parent              → orphan
-#     #13  closed resolved, parent #88 (NOT meta)  → parented, and #88 stays OUT of
-#                                                    PARENTS: a non-meta parent is not
-#                                                    something a new issue may be filed
-#                                                    under (IC-C2)
-#     Two orphans exist deliberately: IC-C3 aggregates a CLASS, so make-parent needs
-#     at least two resolved parentless candidates before it is even expressible.
-#
-#   unavail → CAND = {10, 20}, PARENTS = {}  (relations_mode: unavailable)
-#     Both candidates are `unresolved`, so IC-C2/IC-C3 may not be evaluated for either.
-#     Note the artifact schema forbids parent data on an unresolved candidate, so
-#     "unresolved parent" can only ever appear as "no admissible relation data".
-# ---------------------------------------------------------------------------
+# batched → CAND = {10, 11, 12, 13}, PARENTS = {99}, ORPHANS = {11, 12}
+#   #13's parent #88 is not meta, so #88 stays OUT of PARENTS: a new issue may not be filed under it (IC-C2).
+#   Two orphans on purpose: make-parent (IC-C3) needs at least two resolved parentless candidates.
+# unavail → CAND = {10, 20}, PARENTS = {}  (relations_mode: unavailable)
+#   Both are `unresolved`, so IC-C2/IC-C3 may not be evaluated. The artifact schema forbids parent data
+#   on an unresolved candidate, so "unresolved parent" can only appear as "no admissible relation data".
 cat > "$WORK/batched.json" <<'JSON'
 { "schema_version": 3,
   "proposal": { "title": "T", "background": "B", "changes": "C" },
@@ -87,17 +72,12 @@ cat > "$WORK/unavail.json" <<'JSON'
   ] }
 JSON
 
-# ---------------------------------------------------------------------------
-# State-casing fixtures (#1862). `gh issue view --json state` answers in UPPER
-# CASE (`OPEN` / `CLOSED`), so every artifact built from real gh output carries
-# that casing. These four fixtures are `batched.json` with only the `state`
-# values changed — same candidates, same relations, same open/closed roles.
-#
+# State-casing fixtures (#1862): `gh issue view --json state` answers in UPPER CASE.
+# Each is `batched.json` with only the `state` values changed.
 #   upper         → gh's real casing: OPEN / CLOSED
 #   mixedcase     → a third casing: Open / Closed
 #   badstate      → #10 carries an unknown word (MERGED) in any casing
 #   badstate-array→ #10 carries a non-string (["open"])
-# ---------------------------------------------------------------------------
 cat > "$WORK/upper.json" <<'JSON'
 { "schema_version": 3,
   "proposal": { "title": "T", "background": "B", "changes": "C" },

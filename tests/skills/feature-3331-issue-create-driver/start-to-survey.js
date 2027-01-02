@@ -16,7 +16,8 @@ module.exports = (T) => {
     assert.strictEqual(r.kv.WORKER, "issue-create-survey-worker", r.show);
     return JSON.parse(r.lines.find((l) => l.startsWith("WORKER_PROMPT=")).slice("WORKER_PROMPT=".length));
   };
-  const reviewed = () => JSON.parse(fs.readFileSync(T.review.file("artifact"), "utf8"));
+  const reviewedArtifact = () => JSON.parse(fs.readFileSync(T.review.file("artifact"), "utf8"));
+  const assertNoReview = () => assert.deepStrictEqual([T.review.requests(), T.review.calls()], [[], []]);
 
   function board() {
     test("IC-a: a missing board is asked about, and skipping it is good for this time only", () => {
@@ -59,7 +60,7 @@ module.exports = (T) => {
       const f = T.fixture({ req: { repo: undefined } });
       T.gh.setSpec({ fallback: { stderr: "fixture gh failure", exit: 1 } });
       T.assertHeld(T.start(f));
-      assert.deepStrictEqual(T.review.calls(), []);
+      assertNoReview();
     });
   }
 
@@ -113,7 +114,7 @@ module.exports = (T) => {
         const f = T.fixture({ req: { body: bypass ? text : BODY } });
         if (bypass) ask(T.start(f));
         worker(bypass ? T.at(f, "body", "bypass") : T.start(f));
-        const r = T.at(f, "survey", "complete", T.survey(f));
+        const r = T.reviewed(T.at(f, "survey", "complete", T.survey(f)), f);
         T.assertDispatch(r, f, "none");
         assert.strictEqual(T.skipSchemaSeen(r, f), bypass ? "1" : "", r.show);
       }
@@ -129,21 +130,21 @@ module.exports = (T) => {
       assert.deepStrictEqual([p.target_repo, p.severity, p.body, p.session_id, H.norm(p.artifact_dir), H.norm(p.agents_main_root)],
         [REPO, "high", BODY, f.sid, H.norm(T.plansDir), H.norm(T.root)]);
       assert.ok(p.dispatch_directive.includes("rules/shell-commands.md"), p.dispatch_directive);
-      assert.deepStrictEqual(T.review.calls(), []);
+      assertNoReview();
     });
     for (const [label, remote] of [["another host", "https://git.example.com/example/app.git"], ["no origin", null]]) {
       test(`IC-d: ${label} skips the survey with a none artifact`, () => {
         const f = T.fixture({ remote, req: { repo: undefined, severity: "high" } });
-        T.assertDispatch(T.start(f), f, "none");
-        const a = reviewed();
+        T.assertDispatch(T.reviewed(T.start(f), f), f, "none");
+        const a = reviewedArtifact();
         assert.deepStrictEqual([a.verdict, a.target, a.target_repo, a.proposal.body, a.proposal.severity], ["none", null, REPO, BODY, "high"]);
       });
     }
     test("IC-d: --skip-survey reviews a bulk artifact for the caller's parent", () => {
       const f = T.fixture({ req: { skip_survey: true, parent: 9, manifest: T.file("one\tbody 1\ntwo\tbody 2\n") } });
       T.stage(f, { final: { verdict: "bulk-sub-of", target: 9 }, gate: "G1" });
-      H.assertAction(T.start(f), "judge");
-      const a = reviewed();
+      H.assertAction(T.reviewed(T.start(f), f), "judge");
+      const a = reviewedArtifact();
       assert.deepStrictEqual([a.verdict, a.target, a.target_repo], ["bulk-sub-of", 9, REPO]);
     });
     test("IC-d: --skip-survey without a readable manifest goes no further", () => {
@@ -182,7 +183,7 @@ module.exports = (T) => {
       const out = placed(T.start(f), f, "--placement-parent");
       fs.copyFileSync(T.survey(f, { verdict: "sub-of", target: 7 }).path, out);
       T.stage(f, { final: { verdict: "sub-of", target: 7 }, gate: "no" });
-      T.assertDispatch(T.at(f, "route", undefined, "ROUTE=artifact\n"), f, "sub-of", { "--parent": "7" });
+      T.assertDispatch(T.reviewed(T.at(f, "route", undefined, "ROUTE=artifact\n"), f), f, "sub-of", { "--parent": "7" });
       assert.strictEqual(H.norm(T.opt(T.review.calls()[0], "--artifact")), H.norm(out));
     });
     test("IC-e: merged, failed, a plain stopped and an unreadable answer end the run", () => {
@@ -190,7 +191,7 @@ module.exports = (T) => {
         const f = into();
         T.start(f);
         T.assertHeld(T.at(f, "route", undefined, text));
-        assert.deepStrictEqual(T.review.calls(), []);
+        assertNoReview();
       }
     });
     test("IC-e: an unjudged text asks by the item dialog and runs the same placement once more", () => {
@@ -213,13 +214,13 @@ module.exports = (T) => {
       const f = T.fixture();
       T.start(f);
       T.assertStopped(T.at(f, "survey", "failed"));
-      assert.deepStrictEqual(T.review.calls(), []);
+      assertNoReview();
     });
     test("IC-f: no candidates gives the review a none artifact with the claim", () => {
       const f = T.fixture({ req: { severity: "high" } });
       T.start(f);
-      T.assertDispatch(T.at(f, "survey", "no_candidates"), f, "none");
-      const a = reviewed();
+      T.assertDispatch(T.reviewed(T.at(f, "survey", "no_candidates"), f), f, "none");
+      const a = reviewedArtifact();
       assert.deepStrictEqual([a.verdict, a.target_repo, a.proposal.body, a.proposal.severity], ["none", REPO, BODY, "high"]);
     });
     test("IC-f: a complete survey is reviewed as it is, into a new final artifact", () => {

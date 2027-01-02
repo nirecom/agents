@@ -78,25 +78,28 @@ function decide({ lookup, record, explicit }) {
   return answer("ask", 5, { reason: record.state === "unreadable" ? "record-unreadable" : "several-assigned-pms" });
 }
 
-// recordPath(sid) -> the record file of sid's session chain, or null for an invalid sid.
-const recordPath = (sid) => sidecar().sidecarPath(firstSidOf(sid), RECORD_FILE);
+// A choice made for another purpose has its own file, named by o.record without `.json` (bin/lib/issue-review-pm.js).
+const fileOf = (o) => (o && o.record ? `${o.record}.json` : RECORD_FILE);
+
+// recordPath(sid, {record}) -> the record file of sid's session chain, or null for an invalid sid.
+const recordPath = (sid, o) => sidecar().sidecarPath(firstSidOf(sid), fileOf(o));
 
 const isRecord = (v) => Boolean(v) && typeof v === "object" && v.schema_version === SCHEMA_VERSION &&
   typeof v.pm_id === "string" && Array.isArray(v.candidate_ids) && v.candidate_ids.every((id) => typeof id === "string");
 
-// readRecord(sid) -> {state: "ok", value} | {state: "missing"} | {state: "unreadable"}. Never throws.
-function readRecord(sid) {
+// readRecord(sid, {record}) -> {state: "ok", value} | {state: "missing"} | {state: "unreadable"}. Never throws.
+function readRecord(sid, o) {
   try {
-    const value = JSON.parse(fs.readFileSync(recordPath(sid), "utf8"));
+    const value = JSON.parse(fs.readFileSync(recordPath(sid, o), "utf8"));
     return isRecord(value) ? { state: "ok", value } : { state: "unreadable" };
   } catch (e) {
     return { state: e && e.code === "ENOENT" ? "missing" : "unreadable" };
   }
 }
 
-// writeRecord(sid, {pm_id, candidate_ids}) -> {ok, reason?}. No lock: it follows a user's answer, the later answer wins.
-function writeRecord(sid, choice) {
-  const ok = sidecar().writeSidecar(firstSidOf(sid), RECORD_FILE, {
+// writeRecord(sid, {pm_id, candidate_ids}, {record}) -> {ok, reason?}. No lock: it follows a user's answer, the later answer wins.
+function writeRecord(sid, choice, o) {
+  const ok = sidecar().writeSidecar(firstSidOf(sid), fileOf(o), {
     schema_version: SCHEMA_VERSION, pm_id: choice.pm_id, candidate_ids: [...choice.candidate_ids].sort(),
     at: new Date().toISOString(), writer_sid: sid,
   });

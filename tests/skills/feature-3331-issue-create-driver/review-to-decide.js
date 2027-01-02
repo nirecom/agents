@@ -145,7 +145,7 @@ module.exports = (T) => {
     });
     const afterG3 = (f, staged) => {
       T.assertConfirm(T.surveyed(f, { final: null, gate: "G3" }), f, "G3");
-      return decide(f, "approved", staged);
+      return T.reviewed(decide(f, "approved", staged), f);
     };
     test("IC-j: after a G3 approval the review runs again and its result is filed", () => {
       const f = T.fixture();
@@ -157,7 +157,7 @@ module.exports = (T) => {
       const f = T.fixture();
       T.assertStopped(afterG3(f, { final: null, gate: "G3" }), f);
       T.assertHeld(decide(f, "approved", { final: {}, gate: "no" }));
-      assert.deepStrictEqual(T.review.calls(), []);
+      assert.deepStrictEqual([T.review.requests(), T.review.calls()], [[], []]);
     });
     test("IC-j: a dispute that first shows in the repeated review is put to the user", () => {
       const f = T.fixture();

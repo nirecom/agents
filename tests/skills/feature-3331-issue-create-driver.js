@@ -17,8 +17,9 @@ const { makeIcWorld } = require("./feature-3331-issue-create-driver/world");
 //   gate    --result answered (item dialog); dispatch --result <exit code> --input <output>; record --input <stdout>
 //           <output> is the dispatcher's stdout; when that is empty (a failure), its stderr, which can name an issue that exists
 //   decide  --result agree|disagree [--input <rationale>] (model) | approved|reviewer|declined (user)
-// The driver runs the review, the gate and the confirm record itself; it prints placement, dialog, dispatch,
-// fix-in-session and the notes record. Request keys: the fixtures of world.js.
+// The review step has its own points (see feature-3342-review-switch.js); here the Anthropic reviewer answers.
+// The driver runs the gate and the confirm record itself; it prints placement, the reviewer launch, dialog,
+// dispatch, fix-in-session and the notes record. Request keys: the fixtures of world.js.
 const T = makeIcWorld();
 after(T.cleanup);
 const A = require("./feature-3331-issue-create-driver/start-to-survey")(T);

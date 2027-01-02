@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: bin/lib/codex-reviewer.sh, bin/lib/codex-core.sh, bin/github-issues/review-survey-verdict-codex.sh, bin/request-off-clearance, bin/lib/codex-launch.sh
+# Tests: bin/lib/codex-reviewer.sh, bin/lib/codex-core.sh, bin/request-off-clearance, bin/lib/codex-launch.sh
 # Tags: TL2, scope:issue-specific, issue-3109, codex, review, usage-limit, launch, pwsh-not-required
 # #3109: a usage limit met at one launch point of codex holds at all of them, until it is over.
 # TL3 gap (what this test does NOT catch):
@@ -30,7 +30,6 @@ NO_TIME="USAGE-LIMIT: codex has reached its usage limit or is out of credits; th
 rgt_repo base a.sh:5
 printf '[{"path":"a.sh","base":"-","blob":"%s"}]' "$(git -C "${CXF_REPO:?}" rev-parse HEAD:a.sh)" > "$CXF_TMP/targets.json"
 printf '# Coverage\n\nthe reviewed change\n' > "$CXF_TMP/context.md"
-printf '%s' '{"schema_version":3,"proposal":{"title":"T","background":"B","changes":"C"},"verdict":"none","same_fix":false,"target":null,"children":[],"related":[],"reason":"r","relations_mode":"batched","relation_errors":[],"candidates":[]}' > "$CXF_TMP/survey.json"
 : > "$CXF_TMP/no-approval"
 cat > "$CXF_TMP/core.sh" <<'RUN'
 NO_LOG=true
@@ -53,15 +52,14 @@ NODE_LOG="$CXF_TMP/node.log"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> %q\nexec %q "$@"\n' "$NODE_LOG" "$(command -v node)" > "$CXF_TMP/late-exec/node"
 chmod +x "$CXF_TMP/late-exec/node"
 
-# launch <code|plan|tests|confirm|core|verdict|clearance> — one launch point; sets OUT to all it prints.
-# VIA, when set, goes in front of the command of tests, core, verdict and clearance.
+# launch <code|plan|tests|confirm|core|clearance> — one launch point; sets OUT to all it prints.
+# VIA, when set, goes in front of the command of tests, core and clearance.
 launch() {
     local cmd=()
     case "$1" in
         code|plan|confirm) cxf_run "$1" "$CXF_REPO"; OUT="$CXF_OUT"$'\n'"$CXF_ERR"; return ;;
         tests) cmd=(bash "$AGENTS_ROOT/bin/review-plan-codex" --input "$CXF_PLAN" --format test-review --repo-root "$CXF_REPO" --targets "$CXF_TMP/targets.json" --context "$CXF_TMP/context.md" --no-log) ;;
         core) cmd=(bash "$CXF_TMP/core.sh" "$AGENTS_ROOT") ;;
-        verdict) cmd=(bash "$AGENTS_ROOT/bin/github-issues/review-survey-verdict-codex.sh" --artifact "$CXF_TMP/survey.json" --out "$CXF_TMP/final.json" --no-log) ;;
         clearance) cmd=(env CLAUDE_CODE_SESSION_ID="$CXF_SID" OFFCLR_APPROVAL_INPUT="$CXF_TMP/no-approval" bash "$AGENTS_ROOT/bin/request-off-clearance" --target worktree --category workflow-bug --detail "a hook blocks the step") ;;
     esac
     OUT="$(cd "$CXF_REPO" && export PATH="$CXF_BIN:$PATH" HOME="$CXF_TMP/home" && run_with_timeout 60 ${VIA[@]+"${VIA[@]}"} "${cmd[@]}" 2>&1 < /dev/null)"
@@ -95,10 +93,6 @@ case_begin "a-record-in-force-stops-the-core-launch" "bin/lib/codex-core.sh"
 holds core
 case_end
 
-case_begin "a-record-in-force-stops-the-verdict-review" "bin/github-issues/review-survey-verdict-codex.sh"
-holds verdict
-case_end
-
 case_begin "a-record-in-force-stops-the-examiner" "bin/request-off-clearance"
 holds clearance
 case_end
@@ -108,7 +102,7 @@ for who in code plan tests confirm; do over "$who"; done
 case_end
 
 case_begin "a-record-that-is-over-stops-no-other-launch" "bin/lib/codex-launch.sh"
-for who in core verdict clearance; do over "$who"; done
+for who in core clearance; do over "$who"; done
 case_end
 
 case_begin "a-limit-met-by-the-reviewer-holds-elsewhere" "bin/lib/codex-reviewer.sh"
@@ -127,8 +121,8 @@ export CXF_RC=1 CXF_ERROR="$LIMIT"
 launch core
 ck "core: codex was tried" 1 "$(calls)"
 ck_has "core: the failure is the usage limit" "## Core Review: FAILED — $WITH_TIME" "$OUT"
-launch verdict
-ck "verdict: the next launch does not try codex" 1 "$(calls)"
+launch plan
+ck "plan: the next launch does not try codex" 1 "$(calls)"
 case_end
 
 case_begin "the-record-is-shared-in-the-default-state-root" "bin/lib/codex-launch.sh"
@@ -138,11 +132,9 @@ VIA=(env -u WORKFLOW_STATE_DIR USERPROFILE="$(np "$CXF_TMP/home")")
 launch core
 ck "core: codex was tried" 1 "$(calls)"
 if [ -s "$CXF_TMP/home/.workflow-state/codex-usage-limit" ]; then pass "the record is in the state root of the home"; else fail "the record is in the state root of the home" "no such file"; fi
-for who in verdict tests; do
-    launch "$who"
-    ck "$who: the next launch does not try codex" 1 "$(calls)"
-    ck_has "$who: the output has the limit" "$WITH_TIME" "$OUT"
-done
+launch tests
+ck "tests: the next launch does not try codex" 1 "$(calls)"
+ck_has "tests: the output has the limit" "$WITH_TIME" "$OUT"
 ck "nothing is written to the pinned state root" no "$(recorded)"
 unset VIA
 case_end

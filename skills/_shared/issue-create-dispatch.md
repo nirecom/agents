@@ -8,8 +8,7 @@
 - Never pass a `--repo` or `GH_REPO` other than the artifact's `target_repo`.
 - One artifact files at most once: retry with it only when the run created nothing.
   - After any create, re-file through a new survey and review.
-- Dispatch only when `review.status` is `upheld` or `disputed`.
-  - The sole exit is WORKFLOW_OFF (`/enforce-workflow-off`).
+- Dispatch only an artifact that `docs/architecture/issue-create-dispatch.md` "Final artifact and claim" accepts; the sole exit is WORKFLOW_OFF (`/enforce-workflow-off`).
 - Under WORKFLOW_OFF, still pass `--final-artifact` when an artifact exists, skipped or invalid included.
 
 ## Verdict source and reopen flags

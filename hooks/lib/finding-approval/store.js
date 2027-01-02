@@ -110,7 +110,7 @@ function afterVoid(rows) {
   return rows.slice(at + 1).filter((r) => r.event !== "prompt" && !(r.event === "answer" && before.has(r.tool_use_id)));
 }
 
-const rowsOf = (all, promptId) => afterVoid(dropRepeatedReplies(all.filter((r) => r.prompt_id === promptId)));
+const currentRows = (all, promptId) => afterVoid(dropRepeatedReplies(all.filter((r) => r.prompt_id === promptId)));
 
 const recordsIn = (row) => {
   if (row.event === "prompt") return [row.record];
@@ -118,6 +118,9 @@ const recordsIn = (row) => {
 };
 
 const listOf = (v) => (Array.isArray(v) ? v : []);
+// shownKeysOf(row) -> the keys of the findings this row put in front of the user.
+const shownKeysOf = (row) => listOf(row.event === "deferred" ? row.shown_keys : isHumanPending(row) && row.issued && row.issued.shown_keys);
+
 const claimKeys = (claim) => [...listOf(claim.findingKeys), claim.titleKey].filter(Boolean);
 
 // slotFor(record, claim, used) -> the unspent slot that is exactly this finding, or -1.
@@ -129,24 +132,21 @@ function slotFor(record, claim, used) {
 }
 
 // usableIn(rows, claim, nowMs) -> [{record, slot}], newest first. Showing this finding to the user
-// again, or answering such a dialog late, ends every earlier record for it.
+// again, or answering such a dialog late, ends every earlier record for it. An approval to file without a
+// review (unreviewed_sha256) is never an ordinary one; unreviewed.js reads it.
 function usableIn(rows, claim, nowMs) {
   const keys = new Set(claimKeys(claim));
   const used = new Set(rows.filter((r) => r.event === "used").map((r) => `${r.record_id}:${r.slot}`));
-  const shows = (row) => {
-    const shown = row.event === "deferred" ? row.shown_keys : isHumanPending(row) && row.issued && row.issued.shown_keys;
-    return listOf(shown).some((k) => keys.has(k));
-  };
   const out = [];
   let superseded = false;
   for (const row of [...rows].reverse()) {
     if (superseded) break;
     for (const record of recordsIn(row).slice().reverse()) {
-      if (!record || typeof record !== "object" || !record.id || !alive(record.at, nowMs)) continue;
+      if (!record || typeof record !== "object" || !record.id || record.unreviewed_sha256 || !alive(record.at, nowMs)) continue;
       const slot = slotFor(record, claim, used);
       if (slot !== -1) out.push({ record, slot });
     }
-    superseded = shows(row);
+    superseded = shownKeysOf(row).some((k) => keys.has(k));
   }
   return out;
 }
@@ -157,14 +157,14 @@ const clock = (nowMs) => (typeof nowMs === "number" ? nowMs : Date.now());
 function readUsable(sid, claim, nowMs) {
   const promptId = readPromptId(sid);
   if (!promptId) return { prompt_id: null, records: [] };
-  return { prompt_id: promptId, records: usableIn(rowsOf(readRows(sid), promptId), claim, clock(nowMs)).map((u) => u.record) };
+  return { prompt_id: promptId, records: usableIn(currentRows(readRows(sid), promptId), claim, clock(nowMs)).map((u) => u.record) };
 }
 
 // consumeRecord(sid, {promptId, record, claim}, nowMs) -> {ok, reason}. The first `used` row of a slot
 // owns it: the rows before the appended one are judged again, and the id is read last, so a claim
 // lost to another gate, to a newer dialog about the finding or to a new input is a failure.
 function consumeRecord(sid, { promptId, record, claim }, nowMs) {
-  const find = (rows) => usableIn(rowsOf(rows, promptId), claim, clock(nowMs)).find((u) => u.record.id === record.id);
+  const find = (rows) => usableIn(currentRows(rows, promptId), claim, clock(nowMs)).find((u) => u.record.id === record.id);
   const hit = find(readRows(sid));
   if (!hit) return { ok: false, reason: "approval no longer usable" };
   const nonce = newId();
@@ -183,5 +183,5 @@ function consumeRecord(sid, { promptId, record, claim }, nowMs) {
 
 module.exports = {
   FINDING_APPROVAL_MARKER_KIND, PROMPT_KIND, newId, approvalPathFor, promptPathFor, readPromptId, ensurePromptId, replacePromptId,
-  appendEvent, readRows, isHumanPending, answeredIds, readUsable, consumeRecord,
+  appendEvent, readRows, currentRows, recordsIn, shownKeysOf, isHumanPending, answeredIds, readUsable, consumeRecord,
 };

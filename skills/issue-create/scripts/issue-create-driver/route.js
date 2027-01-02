@@ -4,8 +4,8 @@
 const fs = require("node:fs");
 const F = require("../../../../bin/lib/skill-driver/frame");
 const { toWindowsPath } = require("../../../../hooks/lib/branch-diff");
-const { SCRIPTS, REVIEW_NOTE, load, why, keyArgs, planFile, setBody, missing, end, itemDialog } = require("./common");
-const { toReview } = require("./review");
+const { SCRIPTS, load, why, keyArgs, planFile, setBody, missing, end, itemDialog } = require("./common");
+const { toReview } = require("./review-pm");
 
 const { step, run, line, tool, need, stop, isObject, parseKv, inHint } = F;
 const DISPATCH_DIRECTIVE = (root) => `Follow \`${root}/rules/shell-commands.md\` (already loaded); end with \`Command-form deviations\` counting every blocked or rejected command (or \`0\`), unless your reply format is fixed.`;
@@ -63,10 +63,9 @@ function placement(c, s) {
   c.save({ ...s, phase: "route" });
   return c.answer("run", [notice(s), run(tool(`${SCRIPTS}/run-placement.sh`, { "--placement-into": into, "--placement-parent": into ? undefined : parent,
     "--target-repo": s.repo, "--title": s.title, "--background": s.background, "--changes": s.changes, "--out": placementOut(c), "--notes": "auto" }, ...keyArgs(s))),
-  c.then("route", "--input <file with its stdout, unchanged>")], { hint: REVIEW_NOTE_AT_ROUTE });
+  c.then("route", "--input <file with its stdout, unchanged>")]);
 }
 const placementOut = (c) => planFile(c, "issue-create-survey.json");
-const REVIEW_NOTE_AT_ROUTE = `For the next call: ${REVIEW_NOTE}`;
 
 function worker(c, s) {
   c.save({ ...s, phase: "survey" });
@@ -78,7 +77,7 @@ function worker(c, s) {
   };
   return c.answer("launch-worker", [notice(s), line("WORKER", "issue-create-survey-worker"), line("WORKER_PROMPT", JSON.stringify(prompt)),
     step("Launch WORKER (Agent tool, subagent_type) with WORKER_PROMPT as its whole prompt."),
-    c.then("survey", "--result <its status> [--input <its artifact_path, when complete>]")], { hint: `For the call after it: ${REVIEW_NOTE}` });
+    c.then("survey", "--result <its status> [--input <its artifact_path, when complete>]")]);
 }
 
 function toRoute(c, s) {

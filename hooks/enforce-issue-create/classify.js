@@ -1,5 +1,5 @@
 "use strict";
-// classifyCommand(cmd) -> null (pass) | { reason } (block) for one Bash command line (#2831).
+// classifyCommand(cmd, sid) -> null (pass) | { reason } (block) for one Bash command line (#2831).
 // Every segment is judged after peeling env assignments, `env` / `command` / `exec` / `nohup` /
 // `time`, and `bash|sh -c '<script>'`; substitution bodies and unquoted newlines count as commands.
 const { splitSegments, tokenizeSegmentWithQuotes, stripSubstitutions, extractSubstitutionContents } = require("../lib/command-parser");
@@ -51,39 +51,39 @@ function peel(tokens) {
   return { env, rest: tokens.slice(i) };
 }
 
-function judgeShell(rest, env, depth) {
+function judgeShell(rest, env, sid, depth) {
   for (let k = 1; k < rest.length; k++) {
     const v = rest[k].value;
-    if (SHELL_C_RE.test(v)) return rest[k + 1] ? classifyCommand(rest[k + 1].value, depth + 1) : null;
+    if (SHELL_C_RE.test(v)) return rest[k + 1] ? classifyCommand(rest[k + 1].value, sid, depth + 1) : null;
     if (SHELL_VALUE_FLAGS.has(v)) { k++; continue; }
     if (v.startsWith("-") || v.startsWith("+")) continue;
-    return judgeScript(v, rest.slice(k + 1), env);
+    return judgeScript(v, rest.slice(k + 1), env, sid);
   }
   return null;
 }
 
-function judgeSegment(seg, depth) {
+function judgeSegment(seg, sid, depth) {
   const peeled = peel(tokenizeSegmentWithQuotes(seg));
-  if (peeled.split !== undefined) return classifyCommand(peeled.split, depth + 1);
+  if (peeled.split !== undefined) return classifyCommand(peeled.split, sid, depth + 1);
   const rest = peeled.rest;
   if (rest.length === 0) return null;
   const head = baseOf(rest[0].value);
-  if (SHELLS.has(head)) return judgeShell(rest, peeled.env, depth);
+  if (SHELLS.has(head)) return judgeShell(rest, peeled.env, sid, depth);
   if (head === "gh" || head === "glab") return judgeForgeCall(head, rest.slice(1));
-  return judgeScript(rest[0].value, rest.slice(1), peeled.env);
+  return judgeScript(rest[0].value, rest.slice(1), peeled.env, sid);
 }
 
-function classifyCommand(cmd, depth) {
+function classifyCommand(cmd, sid, depth) {
   const d = depth || 0;
   if (typeof cmd !== "string" || cmd.trim() === "") return null;
   if (d > MAX_DEPTH) return { reason: "command nesting too deep to judge" };
   const text = newlinesToSeparators(cmd);
   for (const body of extractSubstitutionContents(text)) {
-    const r = classifyCommand(body, d + 1);
+    const r = classifyCommand(body, sid, d + 1);
     if (r) return r;
   }
   for (const seg of splitSegments(stripSubstitutions(text))) {
-    const r = judgeSegment(seg, d);
+    const r = judgeSegment(seg, sid, d);
     if (r) return r;
   }
   return null;

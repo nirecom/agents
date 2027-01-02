@@ -144,7 +144,7 @@ const LOW = {
   "review-tests.manual-files": ["review_tests"],
 };
 const HIGH = ["clarify-intent.interview", "make-outline-plan.intent-select", "workflow-init.meta_select", "write-code.edit-plan-approve", "update-docs.proposal-approve", "user-verified.tl4-single", "sweep-plans.delete",
-  "issue-create.confirm-gate", "clarify-intent.closed", "workflow-init.closed_reopen", "workflow-init.adopt_prior_state",
+  "issue-create.confirm-gate", "issue-create.review-pick", "clarify-intent.closed", "workflow-init.closed_reopen", "workflow-init.adopt_prior_state",
   "pm-pre-pr-contact.owner-unresolved", "pm-pre-pr-contact.pm-missing", "pm-pre-pr-contact.ack-failed",
   "clarify-intent.companion-add-confirm"];
 test("the low set is exactly the four reviewed dialogs, each with its declared steps", () => {
