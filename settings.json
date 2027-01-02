@@ -214,7 +214,9 @@
       "Bash(*aws rds delete-db-instance*)",
       "Bash(*aws s3 rb*)",
       "Bash(*aws * detach*)",
-      "Bash(*aws * release*)"
+      "Bash(*aws * release*)",
+      "mcp__claude-vscode__getOpenEditors",
+      "mcp__claude-vscode__getTerminalCommands"
     ],
     "ask": [
       "Bash(echo \"<<WORKFLOW_USER_VERIFIED: *>>\")",
