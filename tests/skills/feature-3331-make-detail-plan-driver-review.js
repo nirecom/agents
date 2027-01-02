@@ -1,7 +1,7 @@
 "use strict";
 // tests/skills/feature-3331-make-detail-plan-driver-review.js
 // Tests: skills/make-detail-plan/scripts/make-detail-plan-driver.js, skills/make-detail-plan/scripts/make-detail-plan-driver/review.js, skills/make-detail-plan/scripts/make-detail-plan-driver/gate.js, bin/lib/skill-driver/planning.js
-// Tags: TL2, make-detail-plan, skill-driver, directive-output, relay, run-line, plan-approval, scope:issue-specific, issue-3331
+// Tags: TL2, make-detail-plan, skill-driver, directive-output, relay, run-line, plan-approval, scope:issue-specific, issue-3331, issue-3407
 // #3331: /make-detail-plan after a review run (MD-c, MD-d, MD-e, MD-i of the plan) as driver output.
 // TL3 gap (what this test does NOT catch):
 // - A live session running codex through the printed wrapper command and handing its exit code back.
@@ -51,6 +51,7 @@ for (const [action, reason, want] of [
     waiting = waiting || D.gated();
     const r = gate(waiting, ...lines);
     H.assertAction(r, want);
+    if (want === "reprompt") D.assertReprompt(r);
     D.noCompletion(r);
     assert.deepStrictEqual(r.cmds, [], r.show);
     assert.strictEqual(r.steps.some((s) => s.includes("<<WORKFLOW_CONFIRM_DETAIL:")), want === "confirm", r.show);

@@ -58,6 +58,16 @@ const ORACLE = {
       return { input: bash(`git -C ${repo} commit -m x`) };
     } },
   ] },
+  "early-precommit-gate": { kind: "allow-deny", probes: [
+    { label: "write_tests completion with a non-executable .sh staged", want: "deny", setup: (context) => {
+      const sid = sidOf("early-precommit-gate");
+      const repo = context.makeRepo("epg", { "a.sh": "#!/usr/bin/env bash\n" });
+      writeState(sid, { workflow_init: "complete", write_tests: "in_progress" });
+      return { input: bash('echo "<<WORKFLOW_MARK_STEP_write_tests_complete>>"', { hook_event_name: "PreToolUse", session_id: sid, cwd: repo }),
+        cwd: repo, env: withFakeGh() };
+    } },
+    { label: "git status", want: "none", input: bash("git status", { hook_event_name: "PreToolUse" }) },
+  ] },
   "block-dotenv": { kind: "allow-deny", probes: [
     { label: "cat .env", want: "deny", input: bash("cat .env") },
     { label: "git status", want: "approve", input: bash("git status") },

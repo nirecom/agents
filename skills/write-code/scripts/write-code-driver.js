@@ -9,6 +9,7 @@
 const fs = require("node:fs");
 const F = require("../../../bin/lib/skill-driver/frame");
 const P = require("../../../bin/lib/skill-driver/planning");
+const { constraintLines } = require("../../../bin/lib/skill-driver/write-constraints");
 const { ALLOWED_MODEL_ALIASES } = require("../../../hooks/lib/role-model");
 const { toWindowsPath } = require("../../../hooks/lib/branch-diff");
 
@@ -85,7 +86,7 @@ function approve(c) {
 }
 
 function launch(c, s, before) {
-  return c.answer("launch-code-writer", [line("MODEL", s.model), before,
+  return c.answer("launch-code-writer", [line("MODEL", s.model), before, constraintLines(),
     step('Launch code-writer (Agent tool, subagent_type "code-writer", mode "default") with `model:` = MODEL, never the level high / low.'),
     step("Its prompt carries the target files and planned edits, and the canonical line of the rules/shell-commands.md Subagent Dispatch Prompts section."),
     step("It may also carry the PROJECT NFR block of skills/_shared/nfr-severity-calibration.md as an implementation constraint."),

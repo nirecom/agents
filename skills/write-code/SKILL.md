@@ -23,6 +23,8 @@ WCD-2. **CONFIRM_CODE gate**: the planned edits, by `AskUserQuestion` (`metadata
 WCD-3. Follow `skills/_shared/jev-two-stage-judge.md` with point=`complexity-judge` stage=`write-code`; never judge the level inline.
 
 WCD-4. Launch the `code-writer` subagent (Agent tool, `subagent_type: "code-writer"`, `mode: "default"`, `model: <the alias of WCD-3>`).
+   - Put in its prompt `target_symbols`: the names of the functions to change; never line numbers.
+   - Put in its prompt `reference_files`: the files to read but not edit, without line numbers.
    - Put in its prompt the canonical line of the `rules/shell-commands.md` Subagent Dispatch Prompts section.
    - Optionally add the PROJECT NFR block from `skills/_shared/nfr-severity-calibration.md`.
 
@@ -35,5 +37,6 @@ WCD-4. Launch the `code-writer` subagent (Agent tool, `subagent_type: "code-writ
 
 ## Completion
 
+When the early pre-commit check stops the completion, follow the per-owner guidance of its notice.
 When /review-tests is reopened and the user decides to stop, emit WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED per `skills/review-tests/SKILL.md`.
 Never emit WORKFLOW_REVIEW_TESTS_COMPLETE manually.

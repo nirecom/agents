@@ -2,7 +2,7 @@
 // The loop between a planner subagent and its review (#3331): re-prompts, research requests, copied upstream lines.
 // plannerLoop(d) -> the shared points; d holds what differs between the outline and the detail driver:
 //   name, agent          the skill and its planner subagent
-//   plan(c,s), upstream(c,s)   the plan file, and the upstream plan files that exist
+//   planKey, plan(c,s), upstream(c,s)   the key (e.g. OUTLINE_MD) and path of the plan file; the upstream plan files that exist
 //   upstreamNames        how the question names those files
 //   copyPoint            the point that takes the answer about a copied line
 //   malformedAsk         the ASK_ID when the research request is malformed twice
@@ -29,10 +29,14 @@ function request(text) {
 }
 
 function plannerLoop(d) {
+  // target(c, s): where a planner launched again writes; the main conversation may have launched none before.
+  const target = (c, s) => [line(d.planKey, d.plan(c, s)),
+    step(`Put the path ${d.planKey} into the prompt of the ${d.agent} launch, as the file it writes the full plan to with the Write tool.`)];
+
   // reprompt(c, s, body): back to the planner, with the model of the first launch.
   function reprompt(c, s, body) {
     c.save({ ...s, phase: "planner" });
-    return c.answer("reprompt", [line("MODEL", s.model), body,
+    return c.answer("reprompt", [line("MODEL", s.model), body, target(c, s),
       step(`Launch ${d.agent} again (Agent tool) with \`model:\` = MODEL and the prompt of its first launch, and add what the lines above ask for.`),
       c.then("draft", TO_DRAFT)]);
   }
@@ -70,6 +74,7 @@ function plannerLoop(d) {
     c.save({ ...s, phase: "planner", research: s.research + 1, pending: null });
     return c.answer("invoke", [line("MODEL", s.model), quoted(question, "RESEARCH_QUESTION"),
       step("Run /deep-research with RESEARCH_QUESTION as it stands."),
+      target(c, s),
       step(`Launch ${d.agent} again with \`model:\` = MODEL; its prompt says "Research complete." and carries, each verbatim, `
         + "Findings: <the research output>, Original task: <the prompt of the first launch>, Pending reviewer concerns: <them, or (none)>."),
       step('End that prompt with: Incorporate findings under "## Research Findings (from this session)" and cite with [research: tag]. Now produce the full plan.'),
@@ -110,7 +115,7 @@ function plannerLoop(d) {
     return reprompt(c, { ...s, pending: null }, [step(what[c.result])]);
   }
 
-  return { reprompt, checkPlan, takeCopyAnswer, takeRequest, takeResearchAnswer };
+  return { target, reprompt, checkPlan, takeCopyAnswer, takeRequest, takeResearchAnswer };
 }
 
 module.exports = { plannerLoop, request, TO_DRAFT, NOT_LAUNCHED, FRESH };

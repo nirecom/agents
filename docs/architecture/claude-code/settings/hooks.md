@@ -112,6 +112,9 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   without a live probe (the TL3 check in `tests/hooks/TL3-hook-posttooluse-output-channels.sh` is off by default).
   `hooks/lib/sentinel-receipt.js` records each sentinel's receipt and outcome. The handler context keeps `signalFatal`
   as an alias of `pushUnapplied`; the other handlers were not renamed
+- `early-precommit-gate.js` (PreToolUse on command tools and `Skill`; PostToolUse on `Skill`, #3085) — runs the
+  pre-commit checks where write_tests, write_code or docs ends, and denies while the commit would be blocked;
+  PostToolUse only records that the `Skill` started ([../pre-commit-runner.md](../pre-commit-runner.md#early-run)).
 - `gate-reset-from-sentinel.js` (PreToolUse, matcher `Bash|runInTerminal|runCommands`, #2852) — lets a canonical
   Bash `RESET_FROM` sentinel run without a prompt while no step it re-enters reaches the step reentry limit
   (#3143); `settings.json` has no static allow row for it. When the reset would take a step to the limit, it asks with

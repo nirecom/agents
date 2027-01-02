@@ -164,6 +164,7 @@ test("research runs twice; the third request is a question that shows the count 
     const r = reply(sid, "NEEDS_RESEARCH", "skill: deep-research", `question: open point ${n}`, "reason: fixture");
     H.assertAction(r, "invoke");
     assert.strictEqual(r.kv.NEXT_SKILL, "deep-research");
+    assert.strictEqual(H.fwd(r.kv.OUTLINE_MD), H.fwd(plan(sid, "outline")), r.show);
   }
   const r = reply(sid, "NEEDS_RESEARCH", "skill: deep-research", "question: open point 3", "reason: fixture");
   H.assertAsk(r, "make-outline-plan.research-cap");

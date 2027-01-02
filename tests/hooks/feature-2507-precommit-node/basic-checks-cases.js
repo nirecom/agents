@@ -1,6 +1,6 @@
 "use strict";
 // settings-effort-unstage, code-lang, sh-exec-bit and env-file-block part of
-// tests/hooks/feature-2507-precommit-node.js (#2507). Expected text is the current hooks/pre-commit
+// tests/hooks/feature-2507-precommit-checks.js (#2507). Expected text is the current hooks/pre-commit
 // wording; code-lang's lint-commit-lang module is stubbed in a temp cfgDir. No case markers.
 const assert = require("node:assert");
 const { test } = require("node:test");

@@ -2,10 +2,11 @@
 "use strict";
 // /make-detail-plan as directives (#3331). Every call takes --session <sid>.
 //   --at start | model --result <alias> | draft --input <planner reply>
+//   --at written (the main conversation wrote the plan itself) | check-draft --result keep|revise
 //   --at check-copy --result keep|revise | research --result approve|answer|scope
 //   --at exit --result <wrapper exit code> [--input <stdout of review-loop-upstream list>]
 //   --at assemble | gate --input <stdout of next-step --gate> | gate --result revise|approved|scope-approved
-// It writes the detail plan and its own state; the review, the gate and the sentinels it only prints.
+// draft and written read the plan file and never write it; the review, the gate and the sentinels are only printed.
 
 const F = require("../../../bin/lib/skill-driver/frame");
 const { ALLOWED_MODEL_ALIASES } = require("../../../hooks/lib/role-model");
@@ -25,6 +26,8 @@ F.runDriver({
     start: { run: planner.start },
     model: { results: ALLOWED_MODEL_ALIASES, run: planner.model },
     draft: { input: "text", run: planner.draft },
+    written: { run: planner.written },
+    "check-draft": { results: ["keep", "revise"], run: planner.checkDraft },
     "check-copy": { results: ["keep", "revise"], run: planner.checkCopy },
     research: { results: ["approve", "answer", "scope"], run: planner.research },
     exit: { results: /^\d{1,3}$/, input: "text?", run: review.exit },

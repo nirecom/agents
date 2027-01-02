@@ -744,3 +744,7 @@ Changes: A PM session can show a dashboard of its issues: one table per wave wit
 ### FEATURE: PR #3401 (2027-01-01)
 Background: feat(#3383): run cron jobs only on the repo primary host
 Changes: The nightly jobs are now called cron jobs and run on only one PC per repo, the `repo primary host`. Run `/pm-promote` on another PC to move them.;`CRON_JOBS_SCHEDULE` sets one or two times a day (default `3:00; 15:00`).;`RUN_QCD_KPI` and `RUN_AUDIT_TEST_DEBT` take `auto`, `on` or `off`. `AUDIT_TEST_DEBT_SCHEDULE` is no longer read: set the new keys in `.env` and re-run the installer.;`uninstall.ps1` and `uninstall.sh` remove the timer of the cron jobs from a PC.;Every PM session and `/issue-create` now show the latest D-OIS, the number of open issues.;`NIGHTLY_JOBS_NODE` and `NIGHTLY_JOBS_BASH` are renamed `CRON_JOBS_NODE` and `CRON_JOBS_BASH`; the former names are no longer read.
+
+### FEATURE: PR #3411 (2027-01-02)
+Background: feat(#3085): report commit-blocking violations when a step ends
+Changes: #3085: What would block a commit is now reported earlier: when writing tests or code ends, and before the docs review. All violations are listed at once, so finished reviews and tests are redone less often.;#3085: When such a report stops the work, you can approve going on in a permission dialog. The commit itself still stops until the violation is fixed.;#3085: When a check fails on a branch that is behind the default branch, the message now says so.

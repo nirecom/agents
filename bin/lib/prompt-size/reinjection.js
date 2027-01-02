@@ -81,4 +81,4 @@ function measureReinjection({ dir, root, worktreeBase, since, until, startedSinc
   return { workflowSessions, compactions: chars.length, p25, median, p75, broken };
 }
 
-module.exports = { measureReinjection };
+module.exports = { measureReinjection, quantile };

@@ -43,6 +43,7 @@ const thisPrAcceptHandler = require("./workflow-mark/this-pr-accept-handler");
 const highRejectHandler = require("./workflow-mark/high-reject-handler");
 const reproductionWaiveHandler = require("./workflow-mark/reproduction-waive-handler");
 const planImpactHandler = require("./workflow-mark/plan-impact-handler");
+const earlyCheckAcceptHandler = require("./workflow-mark/early-check-accept-handler");
 const enforceOverrideHandlers = require("./workflow-mark/enforce-override-handlers");
 const supervisorBlockOverrideHandler = require("./workflow-mark/supervisor-block-override-handler");
 const conventionalAuditChosenHandler = require("./workflow-mark/conventional-audit-chosen-handler");
@@ -73,7 +74,7 @@ const HANDLERS = [
   // this-pr-accept before mark-step: the accept sentinel reaches its own handler first.
   reviewTestsHandler, runTestsAcceptHandler, workflowAbortHandler,
   dispatchAbandonHandler,
-  thisPrAcceptHandler, highRejectHandler, reproductionWaiveHandler, planImpactHandler, markStepHandler,
+  thisPrAcceptHandler, highRejectHandler, reproductionWaiveHandler, planImpactHandler, earlyCheckAcceptHandler, markStepHandler,
   enforceOverrideHandlers, supervisorBlockOverrideHandler, conventionalAuditChosenHandler, resetHandler, reentryApprovalHandler,
   reviewResidualHandler,
 ];

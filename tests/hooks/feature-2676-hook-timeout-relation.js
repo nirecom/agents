@@ -34,6 +34,9 @@ const fakes = require("./feature-2676-hook-timeout-relation/fake-process");
 const NON_ALLOW_DENY_TIMEOUT = 15;
 const KNOWN_NON_ALLOW_DENY = ["rtk-rewrite", "subagent-dispatch-prompt", "jev-shadow-pre"];
 
+// #3085: this hook runs the whole commit check, so it has its own deadline instead of the shared limit.
+const OWN_DEADLINE_HOOK = "early-precommit-gate";
+
 function allowDenyNames() {
   const { rows, error } = table.readClassification();
   assert.ok(!error, error || "");
@@ -41,7 +44,7 @@ function allowDenyNames() {
 }
 function allowDenyRegistrations() {
   const names = allowDenyNames();
-  const regs = table.registrations().filter((reg) => names.has(reg.hook));
+  const regs = table.registrations().filter((reg) => names.has(reg.hook) && reg.hook !== OWN_DEADLINE_HOOK);
   assert.ok(regs.length > 0, "at least one allow-deny hook registration");
   return regs;
 }
@@ -61,6 +64,14 @@ test("every allow-deny hook registration has the same timeout", () => {
   assert.strictEqual(values.length, 1,
     `one timeout shared by every allow-deny hook; found ${regs.map((reg) => `${reg.hook}=${reg.timeout}`).join(", ")}`);
   assert.ok(Number.isFinite(values[0]) && values[0] > 0, "the timeout is a positive number of seconds");
+});
+
+test(`${OWN_DEADLINE_HOOK}: an allow-deny hook whose two registrations match its own 120 s HOOK_TIMEOUT_MS`, () => {
+  const regs = table.registrations().filter((reg) => reg.hook === OWN_DEADLINE_HOOK);
+  assert.deepStrictEqual(regs.map((reg) => reg.timeout), [120, 120], "one Bash and one Skill registration");
+  assert.ok(allowDenyNames().has(OWN_DEADLINE_HOOK), "an allow-deny row in hook-timeout.md");
+  const source = fs.readFileSync(path.join(table.REPO, "hooks", `${OWN_DEADLINE_HOOK}.js`), "utf8");
+  assert.strictEqual(Number((/const HOOK_TIMEOUT_MS = (\d+);/.exec(source) || [])[1]), 120000);
 });
 
 test(`every non-allow-deny hook registration has the ${NON_ALLOW_DENY_TIMEOUT} s timeout`, () => {

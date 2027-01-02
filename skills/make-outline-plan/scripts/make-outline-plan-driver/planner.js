@@ -29,6 +29,7 @@ const sendBack = (c, s, body) => (s.own ? writeOutline(c, s, [body, step("Write 
 const loop = plannerLoop({
   name: "make-outline-plan",
   agent: "outline-planner",
+  planKey: "OUTLINE_MD",
   plan: (c, s) => s.outline,
   upstream: (c, s) => [s.intent],
   upstreamNames: "the intent",

@@ -114,6 +114,7 @@ guard refuse every model write there without touching the artifact workflow.
 | `plan-impact-input-<key>.md`, `plan-impact-changes.md` | `bin/workflow/plan-impact input`; `next-step` while a plan change is being fixed | The `plan-impact-judge` agent; the main conversation |
 | `driver-<driver>.state.json` (the skill driver's position and data), `driver-<driver>.attempts.json` (`{<item>: <count>}`, a separate file so that counting never rewrites the state) | `bin/workflow/lib/driver-state.js`, called by that driver (temp file + rename) | The same driver only |
 | `scan-offensive-manifest.jsonl`, `scan-offensive-items-<k>.json` (the scanned texts, kept out of the synced plans dir; the next scan replaces them) | `scan-repo.sh` (manifest) and `scan-offensive-driver.js` (items) under `skills/scan-offensive/scripts/` | The model (items), `scan-repo.sh --apply` (manifest) |
+| `early-precommit.json` (what was shown, accepted and passed; no violation text), `early-precommit-report.txt` (a notice too long to print, private values hidden) | `hooks/early-precommit-gate.js`; the accept handler of `hooks/workflow-mark.js` (the JSON only) | The same hook and handler; the model reads the report ([pre-commit-runner.md](pre-commit-runner.md#approval-of-shown-violations)) |
 
 Named exceptions:
 

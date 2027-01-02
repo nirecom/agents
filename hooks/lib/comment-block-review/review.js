@@ -187,9 +187,9 @@ function finalLines(ctx, staged) {
   return lines;
 }
 
-// review({ mode, cwd, env, cfgDir, stderr, only }) -> { lines, rc }; mode is "staged" or "all".
+// review({ mode, cwd, env, cfgDir, stderr, only, detailLimit }) -> { lines, rc }; mode is "staged" or "all".
 // only, when given, is the iterable of staged paths --staged may review (a merge's narrowed set).
-function review({ mode, cwd, env, cfgDir, stderr, only }) {
+function review({ mode, cwd, env, cfgDir, stderr, only, detailLimit }) {
   const skip = (why) => ({ lines: [`${HDR}: SKIPPED — ${why}`], rc: 0 });
   const top = gitRunner(cwd, env)(["rev-parse", "--show-toplevel"]);
   const topDir = top.ok ? top.out.toString("utf8").replace(/\r?\n$/, "") : "";
@@ -199,7 +199,7 @@ function review({ mode, cwd, env, cfgDir, stderr, only }) {
   const config = readConfig(cfgDir);
   if (config.enforce === "off") return skip("COMMENT_BLOCK_ENFORCE=off");
   const cfg = { ...config, extensions: scan.parseExtensions(config.extensionsRaw) };
-  const ctx = { git: gitRunner(root, env), cwd: root, env, only: only ? new Set(only) : null, cfg, rep: createReport(), stderr, label: "" };
+  const ctx = { git: gitRunner(root, env), cwd: root, env, only: only ? new Set(only) : null, cfg, rep: createReport(detailLimit),stderr, label: "" };
   const staged = mode === "staged";
   const early = staged ? runStaged(ctx) : runAll(ctx);
   if (early) return { lines: early.early, rc: early.rc };
