@@ -6,7 +6,7 @@
 reads, filesystem reads) are no longer spelled here: `bash-guard.js` allows them by class —
 see "External read-only allow in bash-guard" below.
 
-**Deny rules** — four categories (wildcard prefix `*` to catch compound commands):
+**Deny rules** — five categories (wildcard prefix `*` to catch compound commands):
 
 | Category | Target |
 |:---|:---|
@@ -14,6 +14,7 @@ see "External read-only allow in bash-guard" below.
 | Destructive commands | Force push, hard reset, deletion |
 | Credentials | SSH, GPG, AWS, Azure, gh, git, Docker, kube, npm, PyPI, gem, netrc, pgpass, MySQL, curl, Maven, Gradle, Terraform |
 | Direct dotfile editing | Home directory dotfiles |
+| Unused VS Code MCP tools | `getOpenEditors`, `getTerminalCommands`: no skill needs them, and their permission prompt stalls a session |
 
 See `docs/security-policy.md` for the full pattern list.
 
