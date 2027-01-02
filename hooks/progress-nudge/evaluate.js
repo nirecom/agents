@@ -70,6 +70,12 @@ function progressUpdatePatch(cur, progressPath, transcriptPath, now, created) {
 // evaluate({sid, event, tool, transcriptPath, now}) -> additionalContext string | null.
 function evaluate(o) {
   const { sid, event, tool, transcriptPath, now } = o;
+  // #3334: the handover's own Stop hook asks for the progress update; consume nothing here.
+  if (event === "Stop") {
+    try {
+      if (require("../lib/session-handover/signal").isHandingOver(sid, { nowMs: now })) return null;
+    } catch (_e) { /* fail-open */ }
+  }
   const ensured = PF.ensureProgressFile(sid);
   // No usable progress file: consume nothing, so the completes are requested once it can be created.
   if (!ensured.path) return null;

@@ -130,11 +130,11 @@ function cat(keys) {
 }
 const OUT_ASK_Q = ["user-dialog-turn", "jev-wait-on-invoke"];
 const OUT_NO_Q = ["awaiting-plan-approval", "human-web-merge-wait", "workflow-aborted-reason"];
-// #2935 S8 pending-presentation, #3382 pending-verbatim-display: that guard's continue outranks C4 and Jev, so no question either.
-const SESSION_NO = ["workflow-off", "next-step-paused", "pre-workflow-init", "workflow-aborted", "pm-session", "pending-presentation", "pending-verbatim-display"];
+// #2935 S8 pending-presentation, #3382 pending-verbatim-display, #3334 session-handover: another guard speaks for the turn, so no question either.
+const SESSION_NO = ["workflow-off", "next-step-paused", "session-handover", "pre-workflow-init", "workflow-aborted", "pm-session", "pending-presentation", "pending-verbatim-display"];
 const r = (act, outputExemption = null) => ({ sessionExemption: null, action: act, outputExemption });
 const TABLE = [
-  ...["workflow-off", "next-step-paused", "workflow-aborted", "pm-session", "pending-presentation", "pending-verbatim-display"].map((e) => [{ sessionExemption: e, inFlightStep: null }, ""]),
+  ...["workflow-off", "next-step-paused", "session-handover", "workflow-aborted", "pm-session", "pending-presentation", "pending-verbatim-display"].map((e) => [{ sessionExemption: e, inFlightStep: null }, ""]),
   [{ sessionExemption: "step-in-flight", inFlightStep: "write_code" }, "QC"],
   ...DELEGATED.map((st) => [{ sessionExemption: "step-in-flight", inFlightStep: st }, ""]),
   ...OUT_ASK_Q.map((e) => [r("invoke", e), "Q"]),

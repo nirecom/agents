@@ -92,10 +92,12 @@ answering "which hooks does my marker bypass?" links here rather than restating 
 | `hooks/gate-reset-from-sentinel.js` | PreToolUse | **No** | **No** |
 | `hooks/gate-plan-lang.js` | PreToolUse | **No** | **No** |
 | `hooks/gate-worktree-notes-lang.js` | PreToolUse | **No** | **No** |
+| `hooks/gate-session-handover.js` | PreToolUse | **No** | **No** |
 | `hooks/workflow-mark.js` (per check: the pre-confirm audit cap-acceptance record honors WORKFLOW_OFF only; every other mark honors neither) | PostToolUse | Partial (cap-acceptance record only) | **No** |
 
 `bin/check-md-contracts.sh` (the `marker-table` check) keeps this table in step with `settings.json` and the marker calls; see [md-contracts-check.md](md-contracts-check.md).
 `hooks/pre-tool-use-askuser-jev.js` and `hooks/gate-reset-from-sentinel.js` read the session profile, whose PM type is `off` under `.workflow-off`; that is a profile value, not a bypass, so both stay **No/No**.
+`hooks/gate-session-handover.js` has its own exit, the user-approved `WORKFLOW_SESSION_HANDOVER_SKIPPED` sentinel ([session-handover.md](../../session-handover.md)), so no marker lifts it.
 `hooks/user-prompt-submit-pm-spawn.js` calls neither function. It is listed because it shares the user-only rule of PM sessions with the two hooks above it: no marker lets a session start skip the checks of [session-spawn.md](session-spawn.md).
 
 `hooks/workflow-gate.js` has one check no marker lifts: the `AUTO_MERGE_PR=off` release refusal

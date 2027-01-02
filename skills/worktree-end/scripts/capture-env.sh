@@ -12,8 +12,11 @@ BACKUP_DIR="${3:?backup-dir required}"
 SESSION_ID="${4:-}"
 
 # Resolution priority (capture-env.sh layer):
-#   arg4 > WORKTREE_NOTES.md 'Session-ID:' header > error (#642).
-# arg4 (session-id) is optional since #642; empty → fallback to WORKTREE_NOTES.md header.
+#   arg4 > CLAUDE_CODE_SESSION_ID > WORKTREE_NOTES.md 'Session-ID:' header > error (#642, #3197).
+# The header may still name a session-upstream, so the running session's own id comes before it.
+if [[ -z "$SESSION_ID" ]]; then
+  SESSION_ID="${CLAUDE_CODE_SESSION_ID:-}"
+fi
 if [[ -z "$SESSION_ID" ]]; then
   SESSION_ID="$(awk '/^Session-ID:/{sub(/^Session-ID:[[:space:]]*/,""); sub(/\r/,""); print; exit}' \
     "$WORKTREE/WORKTREE_NOTES.md" 2>/dev/null || true)"

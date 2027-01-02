@@ -193,6 +193,9 @@ pm-spawn ops         # start a background PM session named ops
 Inside a session, type `/wf-spawn #12` or `/pm-spawn ops`. Settings, refusals, attaching and recovery:
 [docs/session-spawn.md](docs/session-spawn.md).
 
+A background session started this way hands itself over to a fresh session when its context wears thin:
+[docs/session-handover.md](docs/session-handover.md).
+
 **VS Code (also supported)** — sourcing the profile defines the **`codes`** command. It opens VS Code
 wired to the framework (CLAUDE.md, hooks, skills, and the pinned Claude model versions from `.env`
 all in effect) and pushes the session-sync repo when the window closes:

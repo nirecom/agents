@@ -1,0 +1,63 @@
+#!/usr/bin/env node
+"use strict";
+// bin/session-handover — the commands of an automatic session handover (#3334).
+//   ready --session <sid>             the stocktaking is done; the next Stop hands the session over
+//   none --session <sid>              a finished workflow session has no request left to hand over
+//   run | settle --ticket <id>        the detached process that leads a handover, or ends a failed one
+//   relay <run|settle> --ticket <id>  the middle process that detaches one of them
+//   post --ticket <id>                does again what an established handover left undone; next-step calls it
+
+const path = require("path");
+
+const LIB = path.join(__dirname, "..", "hooks", "lib", "session-handover");
+const lib = (name) => require(path.join(LIB, name));
+const USAGE = "usage: session-handover ready|none --session <sid> | run|settle|post --ticket <id> | relay run|settle --ticket <id>";
+
+function refuse(message) {
+  process.stderr.write(`session-handover: ${message}\n`);
+  return 1;
+}
+
+// valueOf(args, flag) -> the value when args are exactly `<flag> <value>`, else null.
+const valueOf = (args, flag) => (args.length === 2 && args[0] === flag ? args[1] : null);
+
+function ready(sid) {
+  if (!lib("signal").signalOf(sid).signal) return refuse("no handover is due for this session; nothing was recorded");
+  const at = new Date().toISOString();
+  return lib("local-record").update(sid, () => ({ ready_at: at })) ? 0 : refuse("the record could not be written; try again");
+}
+
+function none(sid) {
+  const { NONE_LEFT, signalOf } = lib("signal");
+  const sig = signalOf(sid);
+  if (!sig.signal || sig.sessionType !== "workflow" || sig.nextStep !== NONE_LEFT) return refuse("only a workflow session that has finished, with a handover due, can answer none");
+  lib("local-record").giveUp(sid, { signal: sig.signal, outcome: "skipped" });
+  return 0;
+}
+
+const exitOf = (r) => (r.ok ? 0 : refuse(r.reason));
+const WITH_TICKET = {
+  run: (id) => require("./lib/session-handover/run").run(id).then(exitOf),
+  settle: (id) => lib("settle").settle(id, { reason: "deadline-passed" }).then(exitOf),
+  post: (id) => require("./lib/session-handover/post").runPost(id).then(({ failed }) => (failed.length ? refuse(`not done: ${failed.join(", ")}`) : 0)),
+};
+const RELAYED = ["run", "settle"];
+
+function relay(kind, id) {
+  return lib("relay").relay({ kind, ticketId: id }).ok ? 0 : refuse("the detached process could not be started");
+}
+
+async function main([verb, ...rest]) {
+  const session = { ready, none }[verb];
+  if (session) {
+    const sid = valueOf(rest, "--session");
+    const { SESSION_ID_VALID_RE } = require("../hooks/workflow-state/state-io");
+    return sid && SESSION_ID_VALID_RE.test(sid) ? session(sid) : refuse(USAGE);
+  }
+  const kind = verb === "relay" ? rest.shift() : verb;
+  const id = valueOf(rest, "--ticket");
+  if (!Object.hasOwn(WITH_TICKET, kind || "") || !lib("ticket").isTicketId(id) || (verb === "relay" && !RELAYED.includes(kind))) return refuse(USAGE);
+  return verb === "relay" ? relay(kind, id) : WITH_TICKET[kind](id);
+}
+
+main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => { process.exitCode = refuse(String(e.message).split("\n")[0]); });

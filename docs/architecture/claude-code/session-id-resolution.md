@@ -54,6 +54,11 @@ different family (see the table above) — keeps its own chain for its own names
 `*-context.md` files, where a candidate whose context.md contains `CLAUDE_CODE_SESSION_ID` wins
 and several candidates with no such winner resolve to `null`.
 
+A `Session-ID:` line of `WORKTREE_NOTES.md` that names an ancestor of the current session stands for the current
+session (`hooks/lib/notes-session-owner.js`, #3197), so a session that continues another's work is not taken for it.
+The line is also rewritten to the current session on adoption and on native worktree entry. A line naming an unrelated
+session is taken over only when that session's state points at this worktree and it is known to have ended.
+
 ## Entrypoint coverage
 
 The relay retirement (#1091) rests on `CLAUDE_CODE_SESSION_ID` reaching every process that

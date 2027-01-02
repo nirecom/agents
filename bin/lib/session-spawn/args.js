@@ -37,6 +37,7 @@ function plainArgv(argv) {
 const isHelp = (argv) => { const a = plainArgv(argv); return a !== null && ["--help", "-h"].includes(a[0]); };
 
 function firstPrompt(parsed) {
+  if (parsed.handover) return `/resume-session --from ${parsed.handover.fromSid} --ticket ${parsed.handover.ticketId}`;
   const refs = parsed.refs.map(refLabel);
   if (parsed.kind === "workflow") return ["/wf-init", ...refs].join(" ");
   return ["/pm-init", parsed.name, ...refs, parsed.theme].filter(Boolean).join(" ");

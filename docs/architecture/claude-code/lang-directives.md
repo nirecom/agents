@@ -107,7 +107,7 @@ replaces the 128 KB transcript-growth rule, which drifted with tool output size.
 #### PostToolUse additionalContext
 
 Hooks that write PostToolUse `additionalContext` (`progress-nudge`, `workflow-mark`, `workflow-run-tests`,
-`show-plan-link`, `supervisor-trigger`) wrap it with `withConvLangForToolCall`
+`show-plan-link`, `supervisor-trigger`, `postuse-native-worktree-record`) wrap it with `withConvLangForToolCall`
 (`hooks/lib/conv-lang-tool-call.js`):
 - On a main-session PostToolUse the wrapper adds no directive; the periodic reinject, UserPromptSubmit and
   the English-reply correction deliver it.

@@ -301,6 +301,8 @@ PreToolUse hook classification (allow-deny hook or not), the hook `timeout` and 
   from the own-session line of the result into the peer ref ledger (#3056 p3); prints nothing, fail-open
 - `post-compact.js` (PostCompact) — re-injects session_id into conversation context after
   compaction so the transcript retains the marker for future inheritance lookups
+- `gate-session-handover.js` (PreToolUse), `stop-session-handover.js` (Stop), `session-handover-prompt.js`
+  (UserPromptSubmit) — hand a session over to a fresh one; see [session-handover.md](../../../session-handover.md)
 - `instructions-loaded-audit.js` (InstructionsLoaded) — classifies ONE loaded instruction
   file per firing (the host dispatches per file, asynchronously, in separate processes)
   and publishes a receipt under `<workflowDir>/<sid>.instructions-loaded/`. Verdicts:

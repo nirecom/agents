@@ -153,7 +153,7 @@ case_end
 # worker-dispatch.js) stay out. #2201 admitted two; #2102 admitted read-session-facts (it was
 # never pinned here, so the count row is what caught it); #2075 admitted find-tests-for-source.sh;
 # #2265 handoff-append; #2455 test-lanes-status.sh; #2079 calibration probe and session mark; #2527
-# deliverable-type, pr-state, release-channel, release-approval scripts; #2460 jev-judge swap.
+# deliverable-type, pr-state, release-channel, release-approval scripts; #2460 jev-judge swap; #3334 session-handover.
 case_begin "t3b-snapshot" "install/settings-allow-commands.txt"
 t3b_snapshot() {
     local entry n
@@ -196,9 +196,11 @@ bin/test-lanes-status.sh
 skills/run-tests/scripts/probe-calibration.sh
 skills/run-tests/scripts/mark-calibration-asked.sh
 bin/workflow/release-channel
+bin/check-unstaged-tracked.sh
+bin/session-handover
 T3B_CASES
     n="$(printf '%s\n' "$SSOT_LIST" | grep -c . || true)"
-    assert_eq "T3b: the SSOT holds exactly the 34 pinned entries and nothing else" "34" "${n:-0}"
+    assert_eq "T3b: the SSOT holds exactly the 36 pinned entries and nothing else" "36" "${n:-0}"
 }
 t3b_snapshot
 case_end

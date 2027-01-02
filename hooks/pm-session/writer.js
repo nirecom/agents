@@ -16,7 +16,7 @@ const scan = require("./scan");
 const C = require("./writer-common");
 const { withPmLock, PM_LOCK_WAIT_MS } = require("./pm-lock");
 const { budgetOf, createHookBudget } = require("./budget");
-const { inherit, wantsInherit } = require("./inherit");
+const { inherit, wantsInherit, namesTicket } = require("./inherit");
 const { ROUTES } = require("./routes");
 const { forgeKindFor, withSkillGuidance, withInbox, withDuties, withHandover } = require("./writer-output");
 
@@ -232,7 +232,7 @@ function runPmWriter(input, given) {
     const st = g.st;
     return S.hasPmMark(st) ? { block: `[pm-session] this is a PM session (${S.nameOf(st.pm)}); no workflow runs here. Start the work in a new session.` } : {};
   }
-  if (hit.name === "resume-session" && !wantsInherit(sid, hit.args)) return {};
+  if (hit.name === "resume-session" && (namesTicket(hit.args) || !wantsInherit(sid, hit.args))) return {};
   const nowMs = deps && typeof deps.now === "function" ? deps.now() : Date.now();
   try {
     const wait = deps && Number.isFinite(deps.pmLockWaitMs) ? deps.pmLockWaitMs : PM_LOCK_WAIT_MS;

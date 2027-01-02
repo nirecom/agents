@@ -10,7 +10,9 @@ const { isPidAlive } = require(path.join(HOOKS, "lib", "claude-sessions"));
 const { peekRegistration, claudePidOf } = require("./store");
 
 const OVERDUE_MAX_MS = 5 * 60 * 1000;
-const HINT = '[pm-watch] No watch is running for this PM. Run node "$AGENTS_MAIN_ROOT/bin/pm-watch" run with the Bash tool\'s run_in_background: true.';
+// The Stop hook recognizes the running watch by this exact text (#3334).
+const WATCH_COMMAND = 'node "$AGENTS_MAIN_ROOT/bin/pm-watch" run';
+const HINT = `[pm-watch] No watch is running for this PM. Run ${WATCH_COMMAND} with the Bash tool's run_in_background: true.`;
 
 function isWatched(sid, pmId) {
   const { registration: reg, next_at: nextAt } = peekRegistration(pmId);
@@ -26,4 +28,4 @@ function watchLines(sid) {
   return isWatched(sid, raw.pm.id) ? [] : [HINT];
 }
 
-module.exports = { watchLines };
+module.exports = { WATCH_COMMAND, watchLines };

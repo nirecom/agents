@@ -10,6 +10,7 @@ const {
   findOwnWorktreeDir,
   parseWorktreeDirs,
 } = require("./worktree-notes-session-ids");
+const { ownerOfNotes } = require("./notes-session-owner");
 
 const PRIORITY3_DAYS_BACK = 2;
 const CONTEXT_READ_CAP_BYTES = 16384;
@@ -17,7 +18,7 @@ const CONTEXT_READ_CAP_BYTES = 16384;
 /**
  * Resolve the workflow session ID (wsid) — the timestamped prefix plan artifacts in
  * WORKFLOW_PLANS_DIR use; distinct from resolveSessionId()'s CC UUID. Priority:
- * 1. WORKTREE_NOTES.md `Session-ID:` (CWD, then git common-dir parent).
+ * 1. WORKTREE_NOTES.md `Session-ID:` (CWD, then git common-dir parent); an ancestor's id stands for this session (#3197).
  * 2. CLAUDE_CODE_SESSION_ID, guarded on a `<value>-*.md` artifact existing (#1082).
  * 3. Sibling-worktree scan. 4. Depth-score scan of recent `*-context.md`; a candidate
  * whose context.md contains CLAUDE_CODE_SESSION_ID wins, else several → null.
@@ -32,8 +33,15 @@ function resolveWorkflowSessionId(ctx = {}) {
     return null;
   }
 
+  // CC-native id, read once: the notes owner, Priority 2 and the Priority 4 tie-break use it.
+  const nativeSid = (() => {
+    const v = (process.env.CLAUDE_CODE_SESSION_ID || "").trim();
+    return /^[A-Za-z0-9_-]+$/.test(v) ? v : "";
+  })();
+  const readNotesSid = (file) => ownerOfNotes(readSessionIdFromWorktreeNotes(file), nativeSid);
+
   // Priority 1: WORKTREE_NOTES.md Session-ID (written by /worktree-start — gold source).
-  const fromCwd = readSessionIdFromWorktreeNotes(
+  const fromCwd = readNotesSid(
     path.join(process.cwd(), "WORKTREE_NOTES.md")
   );
   if (fromCwd) return fromCwd;
@@ -44,18 +52,12 @@ function resolveWorkflowSessionId(ctx = {}) {
       stdio: ["pipe", "pipe", "pipe"],
     }).trim();
     if (commonDir) {
-      const fromGit = readSessionIdFromWorktreeNotes(
+      const fromGit = readNotesSid(
         path.join(path.resolve(commonDir), "..", "WORKTREE_NOTES.md")
       );
       if (fromGit) return fromGit;
     }
   } catch (_) {}
-
-  // CC-native id, read once: Priority 2 and the Priority 4 tie-break both use it.
-  const nativeSid = (() => {
-    const v = (process.env.CLAUDE_CODE_SESSION_ID || "").trim();
-    return /^[A-Za-z0-9_-]+$/.test(v) ? v : "";
-  })();
 
   // Priority 2: native CLAUDE_CODE_SESSION_ID (existence-guarded). Guard against
   // selecting a session with no plan artifacts yet (early-session false resolve) —
@@ -91,13 +93,13 @@ function resolveWorkflowSessionId(ctx = {}) {
     const worktreeDirs = parseWorktreeDirs(wtOut);
     const ownDir = findOwnWorktreeDir(worktreeDirs, process.cwd());
     if (ownDir) {
-      const ownSid = readSessionIdFromWorktreeNotes(path.join(ownDir, "WORKTREE_NOTES.md"));
+      const ownSid = readNotesSid(path.join(ownDir, "WORKTREE_NOTES.md"));
       if (ownSid) return ownSid; // own worktree wins over any sibling
     }
     const hits = new Set();
     for (const dir of worktreeDirs) {
       if (dir === ownDir) continue; // exclude own from the sibling set
-      const sid = readSessionIdFromWorktreeNotes(path.join(dir, "WORKTREE_NOTES.md"));
+      const sid = readNotesSid(path.join(dir, "WORKTREE_NOTES.md"));
       if (sid) hits.add(sid);
     }
     if (hits.size === 1) return [...hits][0];

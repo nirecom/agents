@@ -11,6 +11,7 @@ const { judgeInheritanceGranularity } = require("../../../hooks/workflow-state/i
 // Per call, so a swapped owner cache entry is honored.
 const repoIdentity = () => require("../../../hooks/lib/repo-identity");
 const { captureTranscriptTail } = require("./transcript-fallback");
+const { standingOf } = require("./standing");
 const { readStateHandoff, renderStateHandoffForResume } = require("../../../hooks/lib/state-handoff-record");
 const { progressPathFor, isRegularFile, CURRENT_STATE_SECTION: PROGRESS_FIRST_SECTION } = require("../../../hooks/lib/progress-file");
 const { readWorkflowAbort } = require("../../../hooks/workflow-state/workflow-abort");
@@ -228,6 +229,7 @@ function buildUpstreamView(input) {
   // A malformed id must not reach any path join (#2302, CWE-22): no store is looked up.
   if (!isValidSid(upstreamSid)) {
     return {
+      standing: standingOf({ downstreamSid, upstreamSid, inherit: null }),
       type: "upstream",
       upstream_session_id: upstreamSid,
       availability: AVAILABILITY.NONE,
@@ -251,6 +253,7 @@ function buildUpstreamView(input) {
     // artifacts both gone — is the one it exists for; it must not skip the field.
     // A state file that exists but cannot be read is damage, not a session that never existed.
     return {
+      standing: standingOf({ downstreamSid, upstreamSid, inherit: null }),
       type: "upstream",
       upstream_session_id: upstreamSid,
       availability,
@@ -276,6 +279,7 @@ function buildUpstreamView(input) {
     : attemptInherit(downstreamSid, upstreamSid, upstreamState, downstreamState);
 
   return {
+    standing: standingOf({ downstreamSid, upstreamSid, inherit }),
     type: "upstream",
     upstream_session_id: upstreamSid,
     availability,

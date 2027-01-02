@@ -59,6 +59,8 @@ const SAMPLE = {
   // #2929: the confirmed version of a plan, and the verdict on a plan change.
   plan_confirmed: { step: "outline", artifact_sha256: "a".repeat(64) },
   plan_impact_verdict: { key: "0a1b2c3d", versions: { clarify_intent: null, outline: null, detail: null }, by: "agent", result: "none", return_step: null, reason: "nothing to fix", fixes: [] },
+  // #3334: signal and outcome are closed vocabularies; ticket_id is a ticket id.
+  session_handover: { signal: "review_tests", outcome: "established", ticket_id: "c0000000-0000-4000-8000-000000000001" },
 };
 const KINDS = Object.keys(SAMPLE);
 const mk = (kind, over) => Object.assign({ kind: kind, provenance: "observed", origin: "vocab-test" }, SAMPLE[kind] || {}, over || {});
@@ -69,7 +71,7 @@ JS
 )
 
 case_begin "ev1-event-kinds-set-equality" "hooks/workflow-state/state-io/events.js"
-echo "== EV1: EVENT_KINDS is exactly the twenty-four documented kinds, in both directions =="
+echo "== EV1: EVENT_KINDS is exactly the twenty-five documented kinds, in both directions =="
 if run_case "EV1/event-kinds-set-equality"; then
     next_sid
     _ev_script=$(cat <<'JS'
@@ -81,7 +83,7 @@ console.log([exported.length, missing.join(",") || "-", extra.join(",") || "-"].
 JS
 )
     nodejs "$SID" "$PRE$VOCAB_JS$_ev_script"
-    assert_eq "EV1/event-kinds-set-equality" "24 - -" "$NODE_OUT"
+    assert_eq "EV1/event-kinds-set-equality" "25 - -" "$NODE_OUT"
 fi
 case_end
 

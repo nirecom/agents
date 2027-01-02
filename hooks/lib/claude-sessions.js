@@ -19,6 +19,7 @@ const VALIDATORS = {
   entrypoint: (v) => typeof v === "string" && v !== "",
   startedAt: (v) => typeof v === "number" && Number.isFinite(v),
   kind: (v) => typeof v === "string" && v !== "",
+  status: (v) => typeof v === "string" && v !== "",
 };
 
 // entryOf(text, fields, optional) -> an object holding only fields when each passes its validator, else null; a field of

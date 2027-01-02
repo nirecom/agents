@@ -241,6 +241,7 @@
       "Bash(echo \"<<WORKFLOW_HIGH_REJECT_ACCEPTED: *>>\")",
       "Bash(echo \"<<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED: *>>\")",
       "Bash(echo \"<<WORKFLOW_PLAN_IMPACT_USER_VERDICT: *>>\")",
+      "Bash(echo \"<<WORKFLOW_SESSION_HANDOVER_SKIPPED: *>>\")",
       "Bash(uv run bin/doc-rotate.py *)",
       "Bash(node *bin/plan-sync-scan-skip*)",
       "Bash(node *\\bin\\plan-sync-scan-skip*)",
@@ -327,6 +328,11 @@
             "type": "command",
             "command": "node \"$AGENTS_MAIN_ROOT/hooks/progress-nudge.js\"",
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/stop-session-handover.js\"",
+            "timeout": 360
           }
         ]
       }
@@ -457,6 +463,11 @@
           {
             "type": "command",
             "command": "node \"$AGENTS_MAIN_ROOT/hooks/pm-duties-slot.js\" 3",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/session-handover-prompt.js\"",
             "timeout": 10
           }
         ]
@@ -788,6 +799,16 @@
           {
             "type": "command",
             "command": "node \"$AGENTS_MAIN_ROOT/hooks/deny-llm-pm-command.js\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "Skill|Bash|runInTerminal|runCommands|Edit|Write|MultiEdit|editFiles|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/gate-session-handover.js\"",
             "timeout": 15
           }
         ]

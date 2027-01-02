@@ -236,7 +236,7 @@ function computeVerdict(rawSid, _didAutoRepair) {
         return;
       }
     } catch (_) { /* fail-open */ }
-    emit(...(require("./half-closed").halfClosedAnswer(sid, state) || ["done", "", "", "workflow-complete"]));
+    emit(...(require("./half-closed").halfClosedAnswer(sid, state) || require("./handover-hold").handoverHold(sid) || ["done", "", "", "workflow-complete"]));
     return;
   }
 
@@ -377,6 +377,12 @@ function computeVerdict(rawSid, _didAutoRepair) {
   // inside the snapshot, so the write should succeed; the throw is still handled
   // defensively inside persistResolutions.
   persistResolutions();
+
+  const hold = require("./handover-hold").handoverHold(sid);
+  if (hold) {
+    emit(...hold);
+    return;
+  }
 
   // detail has no usable input when neither the intent nor the outline artifact
   // exists — /make-detail-plan would draft against nothing. This is reachable

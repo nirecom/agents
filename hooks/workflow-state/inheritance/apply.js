@@ -112,7 +112,7 @@ function buildCopy(downstreamSid, createdAt, upstreamSid, upstream, downstream) 
 
 // The revert batch, evaluated against the copy inside composeAppendedState.
 // Returns { events, reverted } — `reverted` is the reverted_steps contract.
-function planReverts(downstreamSid, copy, projection, degraded) {
+function planReverts(downstreamSid, copy, projection, degraded, keepCleanup) {
   const { VALID_STEPS } = core;
   const reverted = [];
   // The copy carries upstream_session_id and events, which a bare projection lacks;
@@ -155,7 +155,8 @@ function planReverts(downstreamSid, copy, projection, degraded) {
 
   // #3196: the session-downstream owns its worktree teardown, so cleanup always arrives pending
   // and unannotated; this is not a revert, so it stays out of reverted_steps.
-  if (!reverted.some((r) => r.step === "cleanup")) {
+  const settled = ["complete", "skipped"].includes(statusOf(projection, "cleanup"));
+  if (!(keepCleanup && settled) && !reverted.some((r) => r.step === "cleanup")) {
     events.push(stamp({ kind: "step_annotations_cleared", step: "cleanup" }));
     events.push(stamp({ kind: "step_status", step: "cleanup", status: "pending" }));
   }
@@ -168,6 +169,7 @@ function planReverts(downstreamSid, copy, projection, degraded) {
 // opts.precheck(downstreamState): optional; throwing refuses before anything is read from the session-upstream.
 // opts.initialState: the session-downstream state to copy onto when it has no state file yet, so a new session
 // needs no write of its own before the copy (#3380); a state file on disk always wins.
+// opts.keepCleanup: a settled cleanup stays settled, for a handover that follows the worktree's removal (#3334).
 // opts.deadlineAt: absolute ms bounding every lock wait; a workflow lock not taken by then throws StateLockTimeoutError.
 // Throws (writing nothing) when the session-upstream state is missing or corrupt.
 function applyInheritance(downstreamSid, createdAt, upstreamSid, opts) {
@@ -188,7 +190,7 @@ function applyInheritance(downstreamSid, createdAt, upstreamSid, opts) {
     const copy = buildCopy(downstreamSid, createdAt, upstreamSid, upstream, downstream);
 
     const { state: next } = composeAppendedState(downstreamSid, copy, (_events, projection) => {
-      const planned = planReverts(downstreamSid, copy, projection, degraded);
+      const planned = planReverts(downstreamSid, copy, projection, degraded, o.keepCleanup === true);
       reverted = planned.reverted;
       return planned.events;
     }, { origin: INHERIT_ORIGIN, provenance: "backfilled", now: createdAt });
@@ -199,7 +201,7 @@ function applyInheritance(downstreamSid, createdAt, upstreamSid, opts) {
   }, { deadlineAt: o.deadlineAt });
 
   const projection = projectState(written);
-  const inherited = core.VALID_STEPS.filter((s) => s !== "cleanup" && statusOf(projection, s) !== "pending");
+  const inherited = core.VALID_STEPS.filter((s) => (o.keepCleanup || s !== "cleanup") && statusOf(projection, s) !== "pending");
 
   // A separate file, copied only after the workflow state landed; a failure here is
   // reported, never fatal — the session-downstream merely starts without the audit record.

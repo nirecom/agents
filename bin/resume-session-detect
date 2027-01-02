@@ -121,6 +121,31 @@ function runFrom(from) {
   process.exit(view.availability === "none" ? 3 : 0);
 }
 
+// An automatic handover (#3334). --check only reads the ticket; without it the session-downstream takes everything over
+// and the lines it must follow are printed. Every failure is exit 1 with one line of reason.
+async function runTicket({ from, ticket, check }) {
+  const fail = (text) => {
+    process.stderr.write(`resume-session-detect: ${text}\n`);
+    process.exit(1);
+  };
+  const ids = { ticketId: ticket, fromSid: from, sid: resolveSessionId() || null };
+  try {
+    if (check) {
+      const r = require("../hooks/lib/session-handover/ticket").checkTicket(ids);
+      if (!r.ok) return fail(`${r.reason}: ${r.message}`);
+      emit({ type: "ticket", usable: true });
+      return process.exit(0);
+    }
+    const r = await require("./lib/session-handover/downstream").resume({ ...ids, check: false });
+    const lines = Array.isArray(r.lines) ? r.lines : [];
+    if (!r.ok) return fail([r.reason, ...lines].filter(Boolean).join("\n") || "the handover failed");
+    process.stdout.write(lines.map((l) => `${l}\n`).join(""));
+    return process.exit(0);
+  } catch (e) {
+    return fail(`the handover stopped: ${String(e.message).split("\n")[0]}`);
+  }
+}
+
 // An out-of-charset id is answered as cwd-unknown before it can reach a path join (CWE-22).
 function runClassifyCwd(sid) {
   const { classifyUpstreamCwd, CWD_CLASSES } = require("./lib/resume-session/session-upstream-cwd");
@@ -155,6 +180,7 @@ function main() {
     process.stderr.write(parsed.error + "\n");
     process.exit(1);
   }
+  if (parsed.ticket !== null) return runTicket(parsed);
   if (parsed.mode === "from") return runFrom(parsed.from);
   if (parsed.mode === "classify-cwd") return runClassifyCwd(parsed.classify);
   if (parsed.mode === "list") return runList(parsed.query, parsed.limit);

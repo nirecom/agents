@@ -10,6 +10,7 @@ const { claudeConfigDir } = require("../../../hooks/lib/claude-config-dir");
 const { readBackgroundRecord, SHORT_ID_RE } = require("../../../hooks/lib/claude-background-record");
 const { launchIdFile, isLaunched, isCurrentDir, ENDED } = require("../../../hooks/lib/session-reservations/stage");
 const { TTL_MS } = require("../../../hooks/lib/session-reservations");
+const ticket = require("../../../hooks/lib/session-handover/ticket");
 
 const SETTINGS = ".settings.json";
 const SUFFIXES = Object.freeze([SETTINGS, ".id", ".ended", ".dir"]);
@@ -70,12 +71,23 @@ function hasEnded(launchId, dir, live) {
   return !live.some((e) => e.kind !== "interactive" && startedMs(e) >= madeMs);
 }
 
-function sweepGroup(launchId, live, nowMs) {
+// heldLaunches(nowMs) -> the launches a handover may still restart (#3334), or null when a marked ticket cannot be read.
+function heldLaunches(nowMs) {
+  try {
+    const tickets = ticket.openIds({ nowMs }).map(ticket.read);
+    return tickets.includes(null) ? null : new Set(tickets.map((t) => String(t.upstream.launch_id).toLowerCase()));
+  } catch {
+    return null;
+  }
+}
+
+function sweepGroup(launchId, live, nowMs, held) {
   const dir = readText(fileOf(launchId, ".dir"));
   if (!dir || !isCurrentDir(dir)) return;
+  const mark = fileOf(launchId, ".ended");
+  if (held.has(launchId.toLowerCase())) { fs.rmSync(mark, { force: true }); return; }
   const ended = hasEnded(launchId, dir, live);
   if (ended === null) return;
-  const mark = fileOf(launchId, ".ended");
   if (!ended) { fs.rmSync(mark, { force: true }); return; }
   const sinceMs = Date.parse(readText(mark) || "");
   if (!Number.isFinite(sinceMs)) fs.writeFileSync(mark, `${new Date(nowMs).toISOString()}\n`, { mode: PRIVATE_FILE });
@@ -86,12 +98,14 @@ function sweepGroup(launchId, live, nowMs) {
 // nothing is deleted then. A group that fails is left for the next launch.
 function sweep(live, nowMs) {
   if (!Array.isArray(live)) return;
+  const held = heldLaunches(nowMs);
+  if (held === null) return;
   let names;
   try { names = fs.readdirSync(spawnDir()); } catch { return; }
   for (const name of names) {
     const m = GROUP_RE.exec(name);
     if (!m) continue;
-    try { sweepGroup(m[1], live, nowMs); } catch { /* the next launch looks again */ }
+    try { sweepGroup(m[1], live, nowMs, held); } catch { /* the next launch looks again */ }
   }
 }
 

@@ -39,6 +39,7 @@ const ROWS = [
   ["HIGH_REJECT_ACCEPTED"],
   ["REPRODUCTION_UNVERIFIED_ACCEPTED"],
   ["PLAN_IMPACT_USER_VERDICT"],
+  ["SESSION_HANDOVER_SKIPPED"],
 ];
 
 function entryOf([name, opts = {}]) {
