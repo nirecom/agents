@@ -20,7 +20,8 @@ session from outside.
 ## 2. Session name format
 
 `hooks/lib/session-name.js` (`composeSessionName`) owns the format; `bin/session-name` prints it
-for a manual `/rename` of a workflow session.
+for a manual `/rename` of a workflow session, and records the name it printed for a known session
+([session-title.md](cross-session-messaging/session-title.md#the-history-of-composed-names)).
 
 | Kind | Name |
 |---|---|

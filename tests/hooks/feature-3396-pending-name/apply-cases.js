@@ -118,12 +118,11 @@ function userName(W) {
       silent(h.ask(WF));
     }
   });
-  test("a user's name equal to this prompt's own candidate is still the user's", () => {
+  test("a recorded name equal to this prompt's own candidate is the hook's: the next issue's name replaces it", () => {
     const h = started(W);
     resumed(h, { name: h.s.name(12) });
     gives(h.shown(WF), h.s.name(12));
-    silent(h.ask(NEXT));
-    silent(h.ask("hello"));
+    gives(h.ask(NEXT), h.s.name(13));
   });
   test("a name inherited from the hook gives way to the issue's name", () => {
     const h = started(W);

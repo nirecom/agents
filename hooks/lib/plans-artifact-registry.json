@@ -46,6 +46,7 @@
     { "kind": "intent-scan-block", "source": "intent-scan-block\\.txt", "retention": "non-plan" },
     { "kind": "guard-attempt", "source": "guard-attempt\\.tmp", "retention": "non-plan" },
     { "kind": "prompt-turn", "source": "prompt-turn\\.json", "retention": "non-plan" },
+    { "kind": "issue-title-composed", "source": "issue-title-composed\\.json", "retention": "non-plan" },
     { "kind": "driver-state", "source": "driver-[a-z0-9]+(?:-[a-z0-9]+)*\\.(?:state|attempts)\\.json", "retention": "non-plan", "note": "One pair per skill driver, written by bin/workflow/lib/driver-state.js (#3331)." },
     { "kind": "early-precommit", "source": "early-precommit\\.json", "retention": "non-plan" },
     { "kind": "early-precommit-report", "source": "early-precommit-report\\.txt", "retention": "non-plan" }

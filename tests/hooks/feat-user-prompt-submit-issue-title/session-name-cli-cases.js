@@ -84,6 +84,7 @@ function cli(F, P) {
     const r = run(["--kind", "pm"], { CLAUDE_CODE_SESSION_ID: sid });
     assert.strictEqual(r.code, 0, r.err);
     assert.strictEqual(r.out.trim(), `[PM] PM-infra: default session${sfx(sid)}`, r.err);
+    assert.deepStrictEqual(composedOf(sid), { names: [r.out.trim()] });
   });
   for (const [label, make] of [
     ["a session without the PM mark", () => { const s = crypto.randomUUID(); F.seed(s); return s; }],
@@ -137,6 +138,43 @@ function cli(F, P) {
     const r = P.runBin("bin/session-name", ["--kind", "bogus", "--", "x"]);
     assert.strictEqual(r.code, 2, `code=${r.code} out=${r.out} err=${r.err}`);
     assert.strictEqual(r.out, "");
+  });
+  // #3326: a name printed for a session is kept in its own file, never in the hook's record.
+  const composedPath = (sid) => path.join(path.dirname(F.recordPath(sid)), "issue-title-composed.json");
+  const composedOf = (sid) => { try { return JSON.parse(fs.readFileSync(composedPath(sid), "utf8")); } catch { return null; } };
+  const seeded = () => { const sid = crypto.randomUUID(); F.seed(sid); return sid; };
+  const printed = (r, name) => { assert.strictEqual(r.code, 0, r.err); assert.strictEqual(r.out.trim(), name, r.err); };
+  for (const [kind, make, refs, nameFor] of [
+    ["pm", () => seedPmState(PS.pm({ issues: [], objective: "x" })), [], (sid) => `[PM] PM-infra: x${sfx(sid)}`],
+    ["work", seeded, ["--", "#123"], (sid) => `#123 Fake title 123${sfx(sid)}`],
+    ["none", seeded, [], (sid) => `r${sfx(sid)}`],
+  ]) {
+    test(`N5 --kind ${kind} --session records the name it prints`, () => {
+      const sid = make();
+      printed(run(["--kind", kind, "--session", sid, ...refs]), nameFor(sid));
+      assert.deepStrictEqual(composedOf(sid), { names: [nameFor(sid)] });
+      assert.strictEqual(bytes(sid), null, "the CLI wrote the hook's record");
+    });
+  }
+  test("N5 --session keeps every printed name once, the latest last", () => {
+    const sid = seeded();
+    const nameFor = (n) => `#${n} Fake title ${n}${sfx(sid)}`;
+    for (const [n, names] of [[123, [123]], [456, [123, 456]], [123, [456, 123]]]) {
+      printed(run(["--kind", "work", "--session", sid, "--", `#${n}`]), nameFor(n));
+      assert.deepStrictEqual(composedOf(sid), { names: names.map(nameFor) });
+    }
+  });
+  for (const [kind, refs, name] of [["work", ["--", "#123"], "#123 Fake title 123"], ["none", [], "r"]]) {
+    test(`N5 --kind ${kind} without --session prints the name and records nothing`, () => {
+      const sid = seeded();
+      printed(run(["--kind", kind, ...refs], { CLAUDE_CODE_SESSION_ID: sid }), name);
+      assert.ok(!fs.existsSync(composedPath(sid)), "a name without a session was recorded");
+    });
+  }
+  test("N5 --session whose record cannot be written still prints the name and exits 0", () => {
+    const sid = seeded();
+    fs.mkdirSync(composedPath(sid), { recursive: true });
+    printed(run(["--kind", "none", "--session", sid]), `r${sfx(sid)}`);
   });
 }
 

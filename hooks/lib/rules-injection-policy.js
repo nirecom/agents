@@ -49,6 +49,7 @@ const EXPECTED_UNCONDITIONAL = [
   "rules/core-principles.md",
   "rules/git.md",
   "rules/progress-update.md",
+  "rules/session-title.md",
   "rules/shell-commands.md",
   "rules/stop-guard-exemptions.md",
   "rules/supervisor-reporting.md",

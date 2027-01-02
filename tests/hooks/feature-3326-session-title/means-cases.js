@@ -110,12 +110,12 @@ function origins(W) {
     h.desktopRename(h.s.name(12));
     replaced(h, NEXT, 13);
   });
-  test("the user asks for the very name of the note, without a record: it stays when the issue changes", () => {
+  test("the very name of the note set without a record is the hook's: it gives way when the issue changes", () => {
     for (const between of [false, true]) {
       const h = worked();
       h.desktopRename(h.s.name(12));
       if (between) assert.strictEqual(h.ask("hello").title, null);
-      kept(h, NEXT);
+      replaced(h, NEXT, 13);
     }
   });
   test("an unrecorded run is the user's, though its name ends in this session's sid", () => {
@@ -123,21 +123,21 @@ function origins(W) {
     h.desktopRename(h.summary);
     kept(h, WF);
   });
-  test("a recorded run, then the user asks for the same name in that turn: it is the user's", () => {
+  test("a recorded run of the hook's name, then another run of it in that turn: it is the hook's", () => {
     const h = worked();
     h.record(h.s.name(12), { kind: "noted" });
     h.desktopRename(h.s.name(12));
     h.desktopRename(h.s.name(12), { title: "none" });
-    kept(h, NEXT);
+    replaced(h, NEXT, 13);
   });
-  test("a recorded run, then the user asks for the same name in a later turn: it is the user's", () => {
+  test("a recorded run of the hook's name, then another run of it in a later turn: it is the hook's", () => {
     for (const unattended of [false, true]) {
       const h = worked();
       h.record(h.s.name(12), { kind: "noted" });
       h.desktopRename(h.s.name(12));
       if (unattended) h.unattended(() => h.ask("hello")); else h.ask("hello");
       h.desktopRename(h.s.name(12), { title: "none" });
-      kept(h, NEXT);
+      replaced(h, NEXT, 13);
     }
   });
   test("a recorded run first seen by an unattended prompt is still the hook's", () => {

@@ -9,9 +9,10 @@
 //   work  <args> are issue refs (#A #B …, or bare A B … when every word is one); the title of A is fetched.
 //   pm    no <args> (they exit 2). The name is built from the session's PM state and its issue-title
 //         record the way the UserPromptSubmit hook builds it (the recorded title first, else the
-//         objective, else the PM name and refs alone); the record is never written. --session defaults
-//         to CLAUDE_CODE_SESSION_ID.
+//         objective, else the PM name and refs alone). --session defaults to CLAUDE_CODE_SESSION_ID.
 //   none  <args> are ignored; the repo name comes from the origin of the cwd (else its basename).
+// The hook's records are never written. Only the printed name of a known session is kept, in a file of its own
+// (composed-names.js), so the hook knows the name as its own; a failure to keep it changes nothing here.
 // work / pm show a ref of the cwd origin's repo as #N, another repo's in full (#3026).
 // --session adds the " sid-xxxxxxxx" suffix of a UUID session id. Keep the suffix on a /rename:
 // find-peer matches the name by it. The name fits session-name's NAME_MAX.
@@ -53,6 +54,12 @@ function parseArgs(argv) {
   return o;
 }
 
+// emit(sid, name) — prints name, kept for the hook when sid is known.
+function emit(sid, name) {
+  if (sid) require(path.join(HOOKS, "user-prompt-submit-issue-title", "composed-names")).recordComposed(sid, name);
+  process.stdout.write(`${name}\n`);
+}
+
 function main() {
   const o = parseArgs(process.argv.slice(2));
   const { toWindowsPath } = require(path.join(HOOKS, "lib", "branch-diff"));
@@ -61,11 +68,11 @@ function main() {
   if (o.kind === "none") {
     const repo = T.repoFor(cwd);
     if (!repo) fail(1, "no repo name: neither an origin nor a cwd basename");
-    process.stdout.write(`${SN.composeSessionName({ kind: "none", repo, sessionId: o.session })}\n`);
+    emit(o.session, SN.composeSessionName({ kind: "none", repo, sessionId: o.session }));
     return;
   }
   if (o.kind === "pm") {
-    process.stdout.write(`${pmName(o.session, cwd, T)}\n`);
+    emit(o.session, pmName(o.session, cwd, T));
     return;
   }
   const refs = parseWfInitArgs(o.rest.join(" "));
@@ -75,10 +82,11 @@ function main() {
   const title = T.titleFor(refs[0], rec, d, cwd, Date.now());
   if (!title) fail(1, `the title of ${refLabel(refs[0])} could not be fetched`);
   const home = knownHome(T.homeFor(rec, cwd, d, refs), cwd);
-  process.stdout.write(`${SN.composeSessionName({ kind: "work", refs, title, sessionId: o.session, home })}\n`);
+  emit(o.session, SN.composeSessionName({ kind: "work", refs, title, sessionId: o.session, home }));
 }
 
-// pmName(sid, cwd, T) -> the hook's PM name for sid, from the same inputs as title.run; never writes.
+// pmName(sid, cwd, T) -> the hook's PM name for sid, from the same inputs as title.run; the hook's records are not
+// written, and emit() keeps the printed name in its own file.
 function pmName(sid, cwd, T) {
   const { readState } = require(path.join(HOOKS, "workflow-state"));
   const { hasPmMark } = require(path.join(HOOKS, "pm-session", "schema"));

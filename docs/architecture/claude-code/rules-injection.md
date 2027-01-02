@@ -123,7 +123,9 @@ Ten rules are on demand. The table below is the declaration's own content
 A declared reader is the skill that MUST carry a Read step; agents and skills that also
 Read a rule opportunistically are not obliged and are not declared.
 
-`EXPECTED_UNCONDITIONAL` holds **8** entries, down from 14.
+`EXPECTED_UNCONDITIONAL` holds **9** entries, down from 14.
+`rules/session-title.md` is one of them because the model may rename the session on its own judgment outside any
+skill, where no Read step would load the rule.
 
 ## Making a rule on demand
 

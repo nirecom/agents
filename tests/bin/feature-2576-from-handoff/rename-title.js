@@ -65,7 +65,7 @@ function choice() {
   test("a user title of the session-upstream -> true, for a work and a PM session", () => {
     for (const pm of [undefined, pmValue()]) is(from(upstream(() => "mine", user), downstream({ pm })), "mine", true);
   });
-  test("a title the user asked the LLM for -> true, even when it equals the hook's last name", () => {
+  test("a title the user asked the LLM for -> true, even when it is the last name of a record without a history", () => {
     const u = upstream(work, { own: { emitted_at: 1 } });
     u.rename(u.name, { asked: true });
     const d = downstream();
@@ -124,13 +124,16 @@ function choice() {
     const d = renamed();
     is(from(upstream(work), d), d.now, false);
   });
-  for (const [label, act] of [["a rename the user asked for", (d) => d.rename(d.old, { asked: true })], ["a typed /rename", (d) => d.typed(d.old)]]) {
-    test(`the replaced title given again by ${label} is the user's -> no rename`, () => {
-      const d = renamed();
-      act(d);
-      none(from(upstream(work), d));
-    });
-  }
+  test("the replaced hook title set again by the rename tool is the hook's, though asked for -> still returned", () => {
+    const d = renamed();
+    d.rename(d.old, { asked: true });
+    is(from(upstream(work), d), d.now, false);
+  });
+  test("the replaced title given again by a typed /rename is the user's -> no rename", () => {
+    const d = renamed();
+    d.typed(d.old);
+    none(from(upstream(work), d));
+  });
   // One custom-title row is one change of the name, so replaced_turns is 1 there.
   for (const [label, fields, returned] of [
     ["is still returned when the name changed no more after it", { replaced_turns: 1 }, true],

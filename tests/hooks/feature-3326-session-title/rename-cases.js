@@ -73,10 +73,13 @@ function log(W) {
     hook.rename(T, { asked: false });
     replaced(hook);
   });
-  test("a run whose isAskedFor is no boolean is the user's", () => {
-    const s = W.named();
-    s.rename(s.none, { input: { name: s.none } });
-    kept(s);
+  test("a run whose isAskedFor is no boolean is the user's, unless it sets a name the hook gave", () => {
+    const user = W.named();
+    user.rename(T, { input: { name: T } });
+    kept(user);
+    const hook = W.named();
+    hook.rename(hook.none, { input: { name: hook.none } });
+    replaced(hook);
   });
   test("a run older than the hook's last name is ignored", () => {
     const s = W.named();
