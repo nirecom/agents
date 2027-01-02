@@ -1,4 +1,4 @@
-// Tests: hooks/user-prompt-submit-issue-title/title.js, hooks/user-prompt-submit-issue-title/title-judge.js, hooks/user-prompt-submit-issue-title/title-check.js, hooks/user-prompt-submit-issue-title/publish-name.js, hooks/user-prompt-submit-issue-title/rename-log.js, hooks/user-prompt-submit-issue-title/custom-title.js, hooks/user-prompt-submit-issue-title/record.js, hooks/user-prompt-submit-issue-title/wait-name.js, hooks/user-prompt-submit-issue-title/user-name.js, hooks/user-prompt-submit-issue-title/pm-candidate.js, hooks/user-prompt-submit-issue-title/rename-means.js, hooks/user-prompt-submit-issue-title/rename-note.js, hooks/lib/session-name.js, hooks/lib/claude-sessions.js, hooks/lib/output-sanitize.js, bin/session-name
+// Tests: hooks/user-prompt-submit-issue-title/title.js, hooks/user-prompt-submit-issue-title/title-judge.js, hooks/user-prompt-submit-issue-title/title-check.js, hooks/user-prompt-submit-issue-title/publish-name.js, hooks/user-prompt-submit-issue-title/rename-log.js, hooks/user-prompt-submit-issue-title/custom-title.js, hooks/user-prompt-submit-issue-title/record.js, hooks/user-prompt-submit-issue-title/wait-name.js, hooks/user-prompt-submit-issue-title/user-name.js, hooks/user-prompt-submit-issue-title/pm-candidate.js, hooks/user-prompt-submit-issue-title/rename-means.js, hooks/user-prompt-submit-issue-title/rename-note.js, hooks/lib/session-name.js, hooks/lib/claude-sessions.js, hooks/lib/output-sanitize.js, bin/session-name, hooks/user-prompt-submit-issue-title/composed-names.js
 // Tags: TL2, scope:issue-specific, issue-3326, issue-3396, session-title, session-name, user-prompt-submit, pm-session, session-wait
 // #3326: whose the current session title is (hook, LLM or user), what the hook names the session, and the note that asks
 // the LLM to run renameSession. Asserted on respond()'s {title, context}, the record files and one hook process.
@@ -37,6 +37,8 @@ const entry = require("./feature-3326-session-title/entry-cases.js");
 const body = require("./feature-3326-session-title/body-cases.js");
 const means = require("./feature-3326-session-title/means-cases.js");
 const spawnNames = require("./feature-3326-session-title/spawn-name-cases.js");
+const composed = require("./feature-3326-session-title/composed-cases.js");
+const composedUser = require("./feature-3326-session-title/composed-user-cases.js");
 
 caseBegin("title-judge-order", "hooks/user-prompt-submit-issue-title/title-judge.js");
 judge.order(W);
@@ -169,4 +171,16 @@ caseEnd();
 
 caseBegin("title-spawn-launch-name", "hooks/user-prompt-submit-issue-title/title-judge.js");
 spawnNames.spawnName(W);
+caseEnd();
+
+caseBegin("title-composed-name-set-again", "hooks/user-prompt-submit-issue-title/title-judge.js");
+composed.hookNames(W);
+caseEnd();
+
+caseBegin("title-composed-name-not-the-users", "hooks/user-prompt-submit-issue-title/title-judge.js");
+composedUser.userNames(W);
+caseEnd();
+
+caseBegin("title-composed-cli-record-unusable", "hooks/user-prompt-submit-issue-title/title.js");
+composedUser.cliRecord(W);
 caseEnd();

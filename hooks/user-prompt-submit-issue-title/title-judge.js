@@ -7,6 +7,7 @@ const { readTitle } = require("./custom-title");
 const renameLog = require("./rename-log");
 const { refusedAt } = require("./title-check");
 const { stripWait } = require("./wait-name");
+const { addName, readComposed } = require("./composed-names");
 const { SPAWN_NAME_KEY } = require("../../bin/lib/session-spawn/env");
 
 const NONE = Object.freeze({ kind: "none", title: null, base: null });
@@ -74,6 +75,9 @@ const gaveIt = (r, title) => r.last_emitted === title && !r.adopted;
 // shared record and the previous session's.
 const isHookName = (o, title) => (o.own.exists ? gaveIt(o.own, title) : gaveIt(o.rec, title) || gaveIt(o.prevLast(), title));
 
+// isComposed(o, title) -> whether title is in the history of names the hook or bin/session-name composed for this session.
+const isComposed = (o, title) => (o.own.composed || []).includes(title) || readComposed(o.sid).includes(title);
+
 // titleInForce(o) -> the title the session shows now (own.launch_name before the first custom-title), or null for none
 // or a /clear copy.
 const titleInForce = ({ own, seen, copied }) => (copied ? null : seen.title ?? own.launch_name ?? null);
@@ -122,6 +126,7 @@ function judge(o, candidate) {
   const hook = { kind: "hook", title, base: null, adopted: false };
   const asCandidate = () => {
     takeIn(own, rec, title, false);
+    own.composed = addName(own.composed, title);
     own.copied = null;
     delete own.launch_name;
     delete own.user_base;
@@ -131,12 +136,22 @@ function judge(o, candidate) {
     if (own.user_base.shown === title) return user(own.user_base.name);
     delete own.user_base;
   }
+  if (title === candidate) return asCandidate();
   const run = renameLog.boundRun(seen.renames, title, own.emitted_at ?? own.started_at);
   const given = givenOf(o, title, run);
-  if ((run && renameLog.askedOf(run, own)) || (given && given.asked)) return user(stripWait(title));
-  if (title === candidate) return asCandidate();
+  const composed = Boolean(run || given) && isComposed(o, title);
+  const asked = (run && renameLog.askedOf(run, own)) || (given && given.asked);
+  if (asked && !composed) return user(stripWait(title));
   const at = refusal(o);
   if (at !== null) return { kind: "rejected", title, base: null, at };
+  if (composed) {
+    // A past name becomes the last one given, so the current name and its note are given again.
+    if (!gaveIt(own, title)) {
+      takeIn(own, rec, title, false);
+      delete own.noted_name;
+    }
+    return hook;
+  }
   if (run || given) {
     if (isHookName(o, title)) return hook;
     takeIn(own, rec, title, true);

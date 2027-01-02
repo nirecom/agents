@@ -101,6 +101,7 @@ const isTime = (v) => Number.isFinite(v);
 // #3396: given (a recorded name and who asked for it; run_at ties it to one tool run), pending_seen / pending_out /
 // pending_done (the id of the record compared with the runs / a name was given from / finished; ./pending-name.js),
 // spawn_name (the start name of bin/wf-spawn or bin/pm-spawn).
+// composed: the names the hook composed and gave here, newest last (./composed-names.js).
 const isGiven = (v) => Boolean(isMap(v)) && isText(v.name) && typeof v.asked === "boolean" && isTime(v.at) && (v.run_at === undefined || isTime(v.run_at));
 const OWN_OPTIONAL = {
   started_at: isTime,
@@ -119,6 +120,7 @@ const OWN_OPTIONAL = {
   pending_out: isText,
   pending_done: isText,
   spawn_name: isText,
+  composed: (v) => Array.isArray(v) && v.every(isText),
 };
 // These alone say nothing about a name.
 const NAMELESS = ["started_at", "pending_seen"];

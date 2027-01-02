@@ -17,6 +17,8 @@ const { NOTHING, saveRecords, publishName } = require("./publish-name");
 const { meansOf, byRecord } = require("./rename-means");
 const { readPending, bindRun, usePending } = require("./pending-name");
 const { noteFor } = require("./rename-note");
+const { addName } = require("./composed-names");
+const { stripWait } = require("./wait-name");
 const SN = require("../lib/session-name");
 const { ORIGIN_TIMEOUT_MS } = require("../../bin/lib/forge-kind");
 const { GH_MIN_CALL_MS, createHookBudget } = require("../pm-session/budget");
@@ -215,6 +217,7 @@ function nameSession(input, deps) {
     if (d.clearInherited && !own.exists) d.copiedName = true;
     const rec = readRecord(recSid);
     const before = JSON.stringify(rec);
+    const [shownBefore, waitBefore] = [own.last_emitted, rec.wait_base];
     const target = targetFor(sid, state, input.prompt, rec);
     const cwd = toWindowsPath(typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd());
     const ctx = state && state.session_start_context;
@@ -246,19 +249,28 @@ function nameSession(input, deps) {
     // An unresolved home stops every emit of this prompt, the fallbacks included (no candidate is another matter).
     // The wait decoration is skipped with them, so rec.wait_base stays for a later prompt to restore.
     const stopped = deferred || unresolved(home) || unresolved(waitHome);
+    // fresh: the name composed by this prompt; source: the name the final one was made from.
+    let fresh = o.userBase ? null : name;
+    let source = null;
     if (stopped) name = null;
     else {
       const refused = o.judge(name).kind === "rejected";
-      if (refused && !name) name = tidy(o.noneName());
+      if (refused && !name) name = fresh = tidy(o.noneName());
       // A session wait state decorates a work / none name and restores it on clear (#3228, ./wait-name.js).
       const waited = mine ? null : require("./wait-name").nameFor({ target, rec, own, wait, candidate: name, judged, copied: o.copied, home: waitHome, sid, prevSid });
       if (waited) { name = tidy(waited.name); o.userBase = waited.userBase; }
+      source = (waited && rec.wait_base) || name;
       if (!refused && !used && name === (mine ? own.last_emitted : rec.last_emitted)) name = null;
       const keep = refused || Boolean(waited && waited.keep);
-      if (!name && !keep && mark === "resume") name = tidy(resumeName(sid, rec, o));
-      if (!name && !keep) name = tidy(staleHeadName(target, sid, o));
+      if (!name && !keep && mark === "resume") name = source = tidy(resumeName(sid, rec, o));
+      if (!name && !keep) [name, source] = [tidy(staleHeadName(target, sid, o)), o.seen.title];
     }
+    const past = own.composed || [];
+    const fromWait = source === waitBefore && stripWait(shownBefore) !== shownBefore && past.includes(shownBefore);
+    const composed = name && !o.userBase && (source === fresh || past.includes(source) || fromWait) ? name : null;
     const settled = used && used.settle(stopped ? null : name || tidy(pend.name), judged);
+    // After settle, which may put own back.
+    if (composed) own.composed = addName(own.composed, composed);
     if (used) name = settled && settled.name;
     rec.manual = o.manual;
     const records = { recSid, sid, rec, own, before, ownBefore, cleared: Boolean(d.copiedName) };

@@ -46,6 +46,7 @@ When the `--from` output has `rename`, set the session name:
 - Call the tool named in `rename.tool` once with `rename.input` unchanged.
 - When the tool is deferred, search for it first.
 - When the tool is unavailable, continue without telling the user.
+- Report the title change per rules/session-title.md.
 
 Then, only when needed:
 

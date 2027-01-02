@@ -25,6 +25,7 @@ const errors = require("./feature-2576-from-handoff/errors");
 const workflowAborted = require("./feature-2576-from-handoff/workflow-aborted");
 const renameTitle = require("./feature-2576-from-handoff/rename-title");
 const renameCheck = require("./feature-2576-from-handoff/rename-title-check");
+const renameComposed = require("./feature-2576-from-handoff/rename-title-composed");
 
 const { totals } = C;
 const fails = () => totals.failed;
@@ -124,4 +125,8 @@ caseEnd();
 
 caseBegin("from-rename-evidence", "hooks/user-prompt-submit-issue-title/inherited-title.js");
 renameCheck.evidence();
+caseEnd();
+
+caseBegin("from-rename-composed", "hooks/user-prompt-submit-issue-title/inherited-title.js");
+renameComposed.composed();
 caseEnd();

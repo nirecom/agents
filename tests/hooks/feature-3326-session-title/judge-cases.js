@@ -14,16 +14,16 @@ function order(W) {
     const s = W.session();
     assert.strictEqual(s.ask("hello").title, s.none);
   });
-  test("order 3: isAskedFor true is the user's even when it equals an earlier hook name", () => {
+  test("isAskedFor true on a name the hook gave is the hook's: an issue replaces it", () => {
     const s = W.named();
     s.rename(s.none, { asked: true });
-    kept(s);
+    replaced(s);
   });
-  test("order 3: isAskedFor true is the user's even when it equals the candidate", () => {
+  test("order 2: isAskedFor true on a title equal to the candidate is the hook's; the next issue replaces it", () => {
     const s = W.named();
     s.rename(s.name(12), { asked: true });
-    kept(s);
-    assert.strictEqual(s.ask("/wf-init #13").title, null, "the candidate comparison came before the rename the user asked for");
+    assert.strictEqual(s.ask(WF).title, null);
+    assert.strictEqual(s.ask("/wf-init #13").title, s.name(13), "the isAskedFor check came before the candidate comparison");
   });
   test("order 4: a typed title equal to the candidate is the hook's; the next issue replaces it", () => {
     const s = W.named();
