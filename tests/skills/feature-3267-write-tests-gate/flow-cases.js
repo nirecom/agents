@@ -6,6 +6,7 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 const { H, make, nodeStub, relayed, advance, notDone, assertRuns } = require("../feature-3331-drivers-workflow/kit");
+const { SSOTS, breakEnv, assertConstraints, assertNoConstraints } = require("../feature-2101-write-constraints/kit");
 
 const REVIEW_GATE = "skills/review-tests/scripts/gate.js";
 const FACTS = "bin/workflow/read-session-facts";
@@ -181,6 +182,21 @@ if (require.main === module) process.stdout.write(read());
       assert.strictEqual(launch.kv.MODEL, "opus");
       assert.deepStrictEqual(K.handoffs(launch), ["D write_tests write-tests:model-fallback"]);
     });
+    test("the launch carries the constraints, with a stored evaluation and with a judged level (#2101)", () => {
+      const sid = started();
+      at(sid, "destinations", { input: ONE }, OFF);
+      assertConstraints(at(sid, "model", { result: "opus" }));
+      K.evaluated(sid, "S2-architecture");
+      assertConstraints(at(sid, "destinations", { input: ONE }, OFF));
+    });
+    test("constraints that cannot be read change nothing else of the launch (#2101)", () => {
+      const sid = started();
+      K.evaluated(sid, "S2-architecture");
+      const r = at(sid, "destinations", { input: ONE }, { env: { ...OFF.env, ...breakEnv(SSOTS, W.gh.env.NODE_OPTIONS) } });
+      H.assertAction(r, "launch-test-writer");
+      assert.strictEqual(r.kv.MODEL, K.modelOf(sid, "write_tests"));
+      assertNoConstraints(r);
+    });
   }
 
   function gate() {
@@ -195,6 +211,11 @@ if (require.main === module) process.stdout.write(read());
       H.assertAction(back, "launch-test-writer");
       assert.strictEqual(back.kv.MODEL, K.modelOf(sid, "write_tests"));
       assertRuns(at(sid, "gate", { result: "approved" }), COMPLETION);
+    });
+    test("a launch after a rejection carries the constraints too (#2101)", () => {
+      const sid = launched();
+      setGate("write_tests", "ask");
+      assertConstraints(at(sid, "gate", { result: "revise" }));
     });
     test("a staging that fails advances nothing; one that works is followed by the advance", () => {
       const r = at(launched(), "gate");
