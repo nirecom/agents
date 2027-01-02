@@ -26,21 +26,26 @@ const FULL = [
   "Write exactly one `## Accepted Tradeoffs (detail)` with only the tradeoffs this detail newly accepts, or the empty marker of skills/_shared/no-upstream-copy.md.",
   "Never write `## Issues` or `## Class members`.",
 ];
+const WRITE = "Write the whole plan with the Write tool at the path in your prompt; a plan that stands only in your reply is lost.";
 const FEEDBACK = [
   "Address every point of reviewer feedback: describe the fix, disagree with evidence from the code, or ask back.",
-  "Output the full revised plan each round.",
+  "Write the full revised plan to that file each round; leave the file as it is when no concern changes the plan.",
+];
+const REPLY = [
+  "Reply with one line that says the plan is written; never return the plan or a summary of it.",
+  "On a revision round, follow that line with the `ROUND_RESPONSE` trailer of agents/detail-planner.md; never write the trailer to the file.",
 ];
 
 module.exports = { points: {
   start: {
     results: ["light", "full"], resultNote: "light when the prompt says DETAIL_FORM=light, else full",
-    run: (c) => c.go("draft", [...READING, ...(c.result === "light" ? LIGHT : FULL), ...FEEDBACK].map(step),
+    run: (c) => c.go("draft", [...READING, ...(c.result === "light" ? LIGHT : FULL), WRITE, ...FEEDBACK].map(step),
       "When external knowledge (web, unfamiliar third-party APIs) is missing for a correct plan, never guess: take needs-research. Never take it for anything Read/Grep can reach, node_modules included."),
   },
   draft: {
     results: ["written", "needs-research"], input: "json?", inputNote: "JSON {\"research_used\": N}, the times research was asked for in this make-detail-plan invocation; needs-research only",
     run(c) {
-      if (c.result === "written") return c.done();
+      if (c.result === "written") return c.done(REPLY.map(step));
       need(isObject(c.input) && Number.isInteger(c.input.research_used) && c.input.research_used >= 0, "needs-research takes --input JSON {\"research_used\": <non-negative integer>}");
       if (c.input.research_used >= RESEARCH_LIMIT) return c.halt("stop", `research was already asked for ${c.input.research_used} times, the limit is ${RESEARCH_LIMIT}; report the knowledge that is missing`);
       return c.done([

@@ -6,7 +6,7 @@ cat <<'TEMPLATE'
 Skip the planner when BOTH:
 - The task is a single-file change
 - No design decision is needed
-Then skip judge-task-complexity, draft the plan directly, and pass it to the driver as the planner's draft.
+Then skip judge-task-complexity, write the plan to the DETAIL_MD the driver prints, and call the driver with --at written.
 The review round still runs.
 
 ## Skipping This Stage (no detail plan)

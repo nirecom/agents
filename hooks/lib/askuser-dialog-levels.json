@@ -19,6 +19,7 @@
     { "id": "make-outline-plan.research-cap", "level": "high", "reason": "Approval: more research beyond the cap, or the user's own answer or scope." },
     { "id": "make-detail-plan.research-cap", "level": "high", "reason": "Approval: more research beyond the cap, or the user's own answer or scope." },
     { "id": "make-detail-plan.malformed-cap", "level": "high", "reason": "Recovery: the planner sent a malformed research request twice." },
+    { "id": "make-detail-plan.draft-unfit", "level": "high", "reason": "Approval: sending a plan file without the form of a plan to review." },
     { "id": "codex-review-loop.escalate", "level": "high", "reason": "Recovery: the review loop escalated." },
     { "id": "codex-review-loop.high-unresolved-accept", "level": "high", "reason": "Approval: accepting a remaining HIGH finding." },
     { "id": "codex-review-loop.high-reject", "level": "high", "reason": "Approval: rejecting a HIGH concern closes it without a fix." },
