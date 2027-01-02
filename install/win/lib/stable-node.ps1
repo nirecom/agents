@@ -1,5 +1,5 @@
 # stable-node.ps1 - dot-sourced helper: the node.exe whose path outlives this shell
-# Dot-sourced by nightly-jobs-schedule.ps1 and session-env.ps1. POSIX: install/linux/lib/stable-node.sh.
+# Dot-sourced by cron-jobs-schedule.ps1, cron-jobs.ps1 and session-env.ps1. POSIX: install/linux/lib/stable-node.sh.
 
 # Test-UnderDir <path> <dir> - true when <path> is inside <dir> (case-insensitive).
 function Test-UnderDir([string]$Path, [string]$Dir) {

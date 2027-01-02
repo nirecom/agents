@@ -11,6 +11,8 @@ set -euo pipefail
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/compose-doc-append/prs.sh
+. "$SCRIPT_DIR/lib/compose-doc-append/prs.sh"
 
 # --- Argument parsing ---
 NOTES_PATH=""
@@ -28,22 +30,30 @@ REPO_OVERRIDE=""
 HISTORY_ONLY=0
 CHANGELOG_ONLY=0
 TEST_GAP=""
+ISSUE_GIVEN=0; ISSUE_REF=""          # write only this issue's history entry
+ALL_ISSUES_GIVEN=0; ALL_ISSUES=""    # every issue of the PR; the first takes bullets that name none
+PRIOR_PRS_GIVEN=0; PRIOR_PRS=""      # earlier PRs to list in the entry
+
+need_value() { [[ "$1" -ge 2 ]] || { echo "compose-doc-append-entry: $2 needs a value" >&2; exit 1; }; }
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --notes)       [[ $# -ge 2 ]] || { echo "compose-doc-append-entry: $1 needs a value" >&2; exit 1; }; NOTES_PATH="$2";    shift 2 ;;
-        --branch)      [[ $# -ge 2 ]] || { echo "compose-doc-append-entry: $1 needs a value" >&2; exit 1; }; BRANCH="$2";        shift 2 ;;
-        --pr)          [[ $# -ge 2 ]] || { echo "compose-doc-append-entry: $1 needs a value" >&2; exit 1; }; PR_NUMBER="$2";     shift 2 ;;
-        --merge-commit) [[ $# -ge 2 ]] || { echo "compose-doc-append-entry: $1 needs a value" >&2; exit 1; }; MERGE_COMMIT="$2"; shift 2 ;;
-        --background)  [[ $# -ge 2 ]] || { echo "compose-doc-append-entry: $1 needs a value" >&2; exit 1; }; BACKGROUND="$2";   shift 2 ;;
-        --category)    [[ $# -ge 2 ]] || { echo "compose-doc-append-entry: $1 needs a value" >&2; exit 1; }; CATEGORY="$2";     shift 2 ;;
-        --test-gap)    [[ $# -ge 2 ]] || { echo "compose-doc-append-entry: $1 needs a value" >&2; exit 1; }; TEST_GAP="$2";      shift 2 ;;
+        --notes)       need_value $# "$1"; NOTES_PATH="$2";    shift 2 ;;
+        --branch)      need_value $# "$1"; BRANCH="$2";        shift 2 ;;
+        --pr)          need_value $# "$1"; PR_NUMBER="$2";     shift 2 ;;
+        --merge-commit) need_value $# "$1"; MERGE_COMMIT="$2"; shift 2 ;;
+        --background)  need_value $# "$1"; BACKGROUND="$2";   shift 2 ;;
+        --category)    need_value $# "$1"; CATEGORY="$2";     shift 2 ;;
+        --test-gap)    need_value $# "$1"; TEST_GAP="$2";      shift 2 ;;
         --dry-run)     DRY_RUN=1;         shift ;;
         --bootstrap)   BOOTSTRAP=1;       shift ;;
-        --closes-issues-count) [[ $# -ge 2 ]] || { echo "compose-doc-append-entry: $1 needs a value" >&2; exit 1; }; CLOSES_ISSUES_COUNT="$2"; shift 2 ;;
-        --target-history)   [[ $# -ge 2 ]] || { echo "compose-doc-append-entry: $1 needs a value" >&2; exit 1; }; TARGET_HISTORY="$2";   shift 2 ;;
-        --target-changelog) [[ $# -ge 2 ]] || { echo "compose-doc-append-entry: $1 needs a value" >&2; exit 1; }; TARGET_CHANGELOG="$2"; shift 2 ;;
-        --repo)        [[ $# -ge 2 ]] || { echo "compose-doc-append-entry: $1 needs a value" >&2; exit 1; }; REPO_OVERRIDE="$2"; shift 2 ;;
+        --closes-issues-count) need_value $# "$1"; CLOSES_ISSUES_COUNT="$2"; shift 2 ;;
+        --issue)       need_value $# "$1"; ISSUE_GIVEN=1; ISSUE_REF="$2"; shift 2 ;;
+        --all-issues)  need_value $# "$1"; ALL_ISSUES_GIVEN=1; ALL_ISSUES="$2"; shift 2 ;;
+        --prior-prs)   need_value $# "$1"; PRIOR_PRS_GIVEN=1; PRIOR_PRS="$2"; shift 2 ;;
+        --target-history)   need_value $# "$1"; TARGET_HISTORY="$2";   shift 2 ;;
+        --target-changelog) need_value $# "$1"; TARGET_CHANGELOG="$2"; shift 2 ;;
+        --repo)        need_value $# "$1"; REPO_OVERRIDE="$2"; shift 2 ;;
         --history)     HISTORY_ONLY=1;     shift ;;
         --changelog)   CHANGELOG_ONLY=1;   shift ;;
         *) echo "compose-doc-append-entry: unknown argument: $1" >&2; exit 1 ;;
@@ -101,6 +111,12 @@ if [[ "${HISTORY_ONLY:-0}" -eq 1 && "${CHANGELOG_ONLY:-0}" -eq 1 ]]; then
     exit 1
 fi
 
+# Flags, not values, are tested: an option passed with an empty value must be refused, not ignored.
+if [[ "$PRIOR_PRS_GIVEN" -eq 1 ]]; then parse_prior_prs "$PRIOR_PRS" "$PR_NUMBER"; fi
+if (( ISSUE_GIVEN || ALL_ISSUES_GIVEN )); then
+    parse_issue_args "$ISSUE_GIVEN" "$ISSUE_REF" "$ALL_ISSUES_GIVEN" "$ALL_ISSUES" "$CLOSES_ISSUES_COUNT" "$REPO_OVERRIDE"
+fi
+
 # --- Bail: notes file missing ---
 if [[ ! -f "$NOTES_PATH" ]]; then
     exit 0
@@ -156,26 +172,15 @@ derive_background() {
 # enough to prevent duplicate writes on retry.
 ENCODED_BRANCH="${BRANCH//\//%2F}"
 if [[ "$BOOTSTRAP" -eq 1 ]]; then
-    MARKER_HISTORY="$STAGING_DIR/markers/${ENCODED_BRANCH}-bootstrap-${MERGE_COMMIT}-history"
-    MARKER_CHANGELOG="$STAGING_DIR/markers/${ENCODED_BRANCH}-bootstrap-${MERGE_COMMIT}-changelog"
+    MARKER_STEM="$STAGING_DIR/markers/${ENCODED_BRANCH}-bootstrap-${MERGE_COMMIT}"
 else
-    MARKER_HISTORY="$STAGING_DIR/markers/${ENCODED_BRANCH}-pr${PR_NUMBER}-history"
-    MARKER_CHANGELOG="$STAGING_DIR/markers/${ENCODED_BRANCH}-pr${PR_NUMBER}-changelog"
+    MARKER_STEM="$STAGING_DIR/markers/${ENCODED_BRANCH}-pr${PR_NUMBER}"
 fi
+# The changelog is written once per PR, so its marker never names the issue.
+MARKER_HISTORY="${MARKER_STEM}$(issue_marker_suffix)-history"
+MARKER_CHANGELOG="${MARKER_STEM}-changelog"
 
-history_sentinel_found() {
-    [[ -f "$MARKER_HISTORY" ]]
-}
-write_history_marker() {
-    printf '%s\n%s\n' "${MERGE_COMMIT:-}" "$(date -u +%FT%TZ)" > "$MARKER_HISTORY"
-}
-
-changelog_marker_found() {
-    [[ -f "$MARKER_CHANGELOG" ]]
-}
-write_changelog_marker() {
-    printf '%s\n%s\n' "${MERGE_COMMIT:-}" "$(date -u +%FT%TZ)" > "$MARKER_CHANGELOG"
-}
+write_marker() { printf '%s\n%s\n' "${MERGE_COMMIT:-}" "$(date -u +%FT%TZ)" > "$1"; }
 
 # --- Language lint (WORKTREE_NOTES.md sections) ---
 LANG_VIOLATIONS="$(
@@ -229,13 +234,15 @@ CHANGELOG_BULLETS="$(extract_section "Changelog Notes")"
 # Fail-fast: when closes_issues is non-empty, History Notes MUST contain bullets.
 # This is the canonical write path for docs/history.md (Approach C, #690) — empty
 # History Notes means the user skipped /update-docs or wrote a placeholder.
-if (( CLOSES_ISSUES_COUNT > 0 )) && [[ -z "$HISTORY_BULLETS" ]]; then
+# --changelog writes no history, so it needs none.
+if (( CLOSES_ISSUES_COUNT > 0 || ${#ISSUE_KEYS[@]} > 0 )) && [[ -z "$HISTORY_BULLETS" && "$CHANGELOG_ONLY" -eq 0 ]]; then
     echo "Error: closes_issues is non-empty but ## History Notes has no bullets. Run /update-docs first." >&2
     exit 1
 fi
 
 # Soft-warn: bullet count should match issue count (one history entry per closed issue).
-if (( CLOSES_ISSUES_COUNT > 0 )); then
+# With --issue, an issue without a bullet is expected: its entry holds the PR list only.
+if (( CLOSES_ISSUES_COUNT > 0 )) && [[ -n "$HISTORY_BULLETS" && -z "$ISSUE_KEY" ]]; then
     HISTORY_BULLET_COUNT=$(printf '%s\n' "$HISTORY_BULLETS" | grep -c . || true)
     if (( HISTORY_BULLET_COUNT < CLOSES_ISSUES_COUNT )); then
         echo "Warning: closes_issues count ($CLOSES_ISSUES_COUNT) > history bullet count ($HISTORY_BULLET_COUNT). Expected one bullet per closed issue." >&2
@@ -245,10 +252,11 @@ fi
 # Decide which targets are in play.
 WANT_HISTORY=0
 WANT_CHANGELOG=0
-if [[ -n "$HISTORY_BULLETS" ]] && ! history_sentinel_found; then
+if [[ -n "$HISTORY_BULLETS" && ! -f "$MARKER_HISTORY" ]]; then
     WANT_HISTORY=1
+    [[ -z "$ISSUE_KEY" ]] || HISTORY_BULLETS="$(bullets_for_issue "$HISTORY_BULLETS")"
 fi
-if [[ -n "$CHANGELOG_BULLETS" ]] && ! changelog_marker_found; then
+if [[ -n "$CHANGELOG_BULLETS" && ! -f "$MARKER_CHANGELOG" ]]; then
     WANT_CHANGELOG=1
 fi
 # --history / --changelog flags restrict processing to the named target.
@@ -307,9 +315,13 @@ fi
 SHORT_SHA="${MERGE_COMMIT:0:7}"
 if [[ "$BOOTSTRAP" -eq 1 ]]; then
     STAGE_TAG="bootstrap-${SHORT_SHA}"
+    RECORDED="bootstrap initial commit ${SHORT_SHA}"
 else
     STAGE_TAG="pr${PR_NUMBER}"
+    RECORDED="PR #${PR_NUMBER}"
 fi
+MSG_HISTORY="docs(history): record ${RECORDED}"
+MSG_CHANGELOG="docs(changelog): record ${RECORDED}"
 HISTORY_STAGING="${TARGET_HISTORY:-$STAGING_DIR/${SESSION_ID}-${STAGE_TAG}-history-staging.md}"
 CHANGELOG_STAGING="${TARGET_CHANGELOG:-$STAGING_DIR/${SESSION_ID}-${STAGE_TAG}-changelog-staging.md}"
 
@@ -333,20 +345,18 @@ if [[ "$WANT_HISTORY" -eq 1 ]]; then
     fi
     if [[ "$BOOTSTRAP" -eq 1 ]]; then
         # Bootstrap history bullet: no (PR #N) suffix; use (bootstrap initial commit, <sha-short>).
-        SENTINEL=" <!-- compose-doc-append-sentinel: branch=${BRANCH} bootstrap=${SHORT_SHA} -->"
-        CHANGES_WITH_SENTINEL="$(echo "$HISTORY_BULLETS" | tr '\n' ';' | sed 's/;$//')${SENTINEL}"
+        SENTINEL_SOURCE="bootstrap=${SHORT_SHA}"
         COMMITS_ARG="${MERGE_COMMIT}"
         SUBJECT="bootstrap initial commit — ${BRANCH} (${SHORT_SHA})"
     else
-        SENTINEL=" <!-- compose-doc-append-sentinel: branch=${BRANCH} pr=#${PR_NUMBER} -->"
-        CHANGES_WITH_SENTINEL="$(echo "$HISTORY_BULLETS" | tr '\n' ';' | sed 's/;$//')${SENTINEL}"
-        if [[ -n "$MERGE_COMMIT" ]]; then
-            COMMITS_ARG="${MERGE_COMMIT}, #${PR_NUMBER}"
-        else
-            COMMITS_ARG="#${PR_NUMBER}"
-        fi
+        SENTINEL_SOURCE="pr=#${PR_NUMBER}"
+        COMMITS_ARG="${MERGE_COMMIT:+${MERGE_COMMIT}, }#${PR_NUMBER}"
         SUBJECT="PR #${PR_NUMBER} — ${BRANCH}"
     fi
+    COMMITS_ARG="$(prior_commits_prefix)${COMMITS_ARG}"
+    [[ -n "$HISTORY_BULLETS" ]] || HISTORY_BULLETS="$(pr_list_text "$RECORDED")"
+    SENTINEL=" <!-- compose-doc-append-sentinel: branch=${BRANCH} ${SENTINEL_SOURCE}$(issue_sentinel_field) -->"
+    CHANGES_WITH_SENTINEL="$(echo "$HISTORY_BULLETS" | tr '\n' ';' | sed 's/;$//')${SENTINEL}"
 
     # --no-project: cwd here is the branch-under-review worktree and GH_TOKEN /
     # GITHUB_TOKEN are live in this env (#1744). Without it `uv run` walks up from
@@ -365,15 +375,10 @@ if [[ "$WANT_HISTORY" -eq 1 ]]; then
         echo "compose-doc-append-entry: doc-append.py failed for history staging" >&2
         exit 1
     fi
-    if [[ "$BOOTSTRAP" -eq 1 ]]; then
-        HIST_COMMIT_SUBJECT="docs(history): record bootstrap initial commit ${SHORT_SHA}"
-    else
-        HIST_COMMIT_SUBJECT="docs(history): record PR #${PR_NUMBER}"
-    fi
     if ! bash "$SCRIPT_CHECKOUT_ROOT/bin/lib/github-contents-validate.sh" \
             --path "docs/history.md" \
             --file "$HISTORY_STAGING" \
-            --commit-subject "$HIST_COMMIT_SUBJECT"; then
+            --commit-subject "$MSG_HISTORY"; then
         echo "compose-doc-append-entry: history validation failed" >&2
         exit 1
     fi
@@ -385,13 +390,8 @@ if [[ "$WANT_CHANGELOG" -eq 1 ]]; then
         WANT_CHANGELOG=0
     else
         CHANGES="$(echo "$CHANGELOG_BULLETS" | tr '\n' ';' | sed 's/;$//')"
-        if [[ "$BOOTSTRAP" -eq 1 ]]; then
-            SUBJ_CHANGELOG="bootstrap initial commit"
-            CHLOG_COMMIT_SUBJECT="docs(changelog): record bootstrap initial commit ${SHORT_SHA}"
-        else
-            SUBJ_CHANGELOG="PR #${PR_NUMBER}"
-            CHLOG_COMMIT_SUBJECT="docs(changelog): record PR #${PR_NUMBER}"
-        fi
+        SUBJ_CHANGELOG="PR #${PR_NUMBER}"
+        [[ "$BOOTSTRAP" -eq 0 ]] || SUBJ_CHANGELOG="bootstrap initial commit"
 
         if ! uv run --no-project "$SCRIPT_DIR/doc-append.py" "$CHANGELOG_STAGING" \
                 --category "$CATEGORY" \
@@ -406,7 +406,7 @@ if [[ "$WANT_CHANGELOG" -eq 1 ]]; then
         if ! bash "$SCRIPT_CHECKOUT_ROOT/bin/lib/github-contents-validate.sh" \
                 --path "CHANGELOG.md" \
                 --file "$CHANGELOG_STAGING" \
-                --commit-subject "$CHLOG_COMMIT_SUBJECT"; then
+                --commit-subject "$MSG_CHANGELOG"; then
             echo "compose-doc-append-entry: changelog validation failed" >&2
             exit 1
         fi
@@ -418,7 +418,7 @@ fi
 # Determine if history requires rotation.
 HISTORY_ROTATED=0
 ROTATE_DIR=""
-HISTORY_FILES_ARGS=()
+HISTORY_FILES_ARGS=(--file "docs/history.md=$HISTORY_STAGING")
 if [[ "$WANT_HISTORY" -eq 1 ]]; then
     H_LINES=$(grep -c '' "$HISTORY_STAGING")  # counts an unterminated last line, as size-limits countLines does
     if ! read -r H_WARN _ < <(node "$SCRIPT_CHECKOUT_ROOT/bin/print-size-limits" --get history) || [[ ! "$H_WARN" =~ ^[0-9]+$ ]]; then
@@ -434,7 +434,6 @@ if [[ "$WANT_HISTORY" -eq 1 ]]; then
         HISTORY_STAGING_BASE="$(basename "$HISTORY_STAGING" .md)"
         ROTATE_DIR="$(dirname "$HISTORY_STAGING")/${HISTORY_STAGING_BASE,,}"
         HISTORY_ROTATED=1
-        HISTORY_FILES_ARGS=(--file "docs/history.md=$HISTORY_STAGING")
         if [[ -d "$ROTATE_DIR" ]]; then
             for archive in "$ROTATE_DIR"/*.md; do
                 [[ -f "$archive" ]] || continue
@@ -448,35 +447,17 @@ fi
 # Decide write strategy:
 #   - both targets, or history rotated → single atomic Git Data API commit
 #   - one target only, no rotation     → Contents API single PUT
-# Commit message labels: bootstrap mode uses the bootstrap SHA; normal mode uses PR #N.
-if [[ "$BOOTSTRAP" -eq 1 ]]; then
-    MSG_BOTH="docs: record bootstrap initial commit ${SHORT_SHA} (history + changelog)"
-    MSG_HISTORY="docs(history): record bootstrap initial commit ${SHORT_SHA}"
-    MSG_CHANGELOG="docs(changelog): record bootstrap initial commit ${SHORT_SHA}"
-else
-    MSG_BOTH="docs: record PR #${PR_NUMBER} (history + changelog)"
-    MSG_HISTORY="docs(history): record PR #${PR_NUMBER}"
-    MSG_CHANGELOG="docs(changelog): record PR #${PR_NUMBER}"
-fi
-
 if [[ "$WANT_HISTORY" -eq 1 ]] && [[ "$WANT_CHANGELOG" -eq 1 ]]; then
     # Atomic multi-file commit.
-    FILES_ARGS=()
-    if [[ "$HISTORY_ROTATED" -eq 1 ]]; then
-        FILES_ARGS=("${HISTORY_FILES_ARGS[@]}")
-    else
-        FILES_ARGS=(--file "docs/history.md=$HISTORY_STAGING")
-    fi
-    FILES_ARGS+=(--file "CHANGELOG.md=$CHANGELOG_STAGING")
     if ! bash "$SCRIPT_CHECKOUT_ROOT/bin/lib/github-git-data-write.sh" \
             --owner "$OWNER" --repo "$REPO" --branch "$DEF" \
-            --message "$MSG_BOTH" \
-            "${FILES_ARGS[@]}"; then
+            --message "docs: record ${RECORDED} (history + changelog)" \
+            "${HISTORY_FILES_ARGS[@]}" --file "CHANGELOG.md=$CHANGELOG_STAGING"; then
         echo "compose-doc-append-entry: atomic multi-file write failed" >&2
         exit 1
     fi
-    write_history_marker
-    write_changelog_marker
+    write_marker "$MARKER_HISTORY"
+    write_marker "$MARKER_CHANGELOG"
 elif [[ "$WANT_HISTORY" -eq 1 ]]; then
     if [[ "$HISTORY_ROTATED" -eq 1 ]]; then
         if ! bash "$SCRIPT_CHECKOUT_ROOT/bin/lib/github-git-data-write.sh" \
@@ -497,7 +478,7 @@ elif [[ "$WANT_HISTORY" -eq 1 ]]; then
             exit 1
         fi
     fi
-    write_history_marker
+    write_marker "$MARKER_HISTORY"
 elif [[ "$WANT_CHANGELOG" -eq 1 ]]; then
     if ! bash "$SCRIPT_CHECKOUT_ROOT/bin/lib/github-contents-write.sh" \
             --owner "$OWNER" --repo "$REPO" \
@@ -508,12 +489,10 @@ elif [[ "$WANT_CHANGELOG" -eq 1 ]]; then
         echo "compose-doc-append-entry: changelog single-file write failed" >&2
         exit 1
     fi
-    write_changelog_marker
+    write_marker "$MARKER_CHANGELOG"
 fi
 
-# --- Cleanup staging files ---
-[[ -f "$HISTORY_STAGING" ]] && rm -f "$HISTORY_STAGING"
-[[ -f "$CHANGELOG_STAGING" ]] && rm -f "$CHANGELOG_STAGING"
+# cleanup_staging removes the staging files on exit; only a rotate dir outside the staging dir is left to this line.
 [[ -n "$ROTATE_DIR" ]] && [[ -d "$ROTATE_DIR" ]] && rm -rf "$ROTATE_DIR"
 
 exit 0

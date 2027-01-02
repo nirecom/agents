@@ -18,6 +18,7 @@ const { withPmLock, PM_LOCK_WAIT_MS } = require("./pm-lock");
 const { budgetOf, createHookBudget } = require("./budget");
 const { inherit, wantsInherit, namesTicket } = require("./inherit");
 const { ROUTES } = require("./routes");
+const host = require("./host-requests");
 const { forgeKindFor, withSkillGuidance, withInbox, withDuties, withHandover } = require("./writer-output");
 
 const { refuse, labels } = C;
@@ -116,9 +117,12 @@ function init(sid, args, now, ctx) {
     id, name, issues, objective: objective || null, current_since: now, upstream_session_id: null,
     sequence: { updated_at: null, tables: [], unverified: null }, archived_at: null,
   };
+  if (ctx.recordRepo) pm.repo = ctx.recordRepo;
   C.logAssignment(pm, { route: ROUTES.init, at: now, op: "init", issues, reason: objective || S.REASON_UNSTATED });
   assertAddable(issues, pm, [], entries, home, ctx);
+  host.ask(ctx.hostSlot, { op: "init", pm_id: id, level: "pml1", at: now }, () => host.targetOfRepo(ctx.recordRepo));
   io.updateTopLevel(sid, (rec) => { if (S.hasPmMark(rec)) refuse("this session already has a PM."); rec.pm = pm; });
+  host.confirm(ctx.hostSlot);
   return Object.assign(result("init", pm, issues, Boolean(objective), warns, home), { delivery: { route: ROUTES.init } });
 }
 
@@ -145,7 +149,12 @@ function assign(op, sid, args, now, ctx) {
   }
   const reason = parsed.reason || S.REASON_UNSTATED;
   const key = S.pmKeyOf(own.pm);
-  const won = op === "remove" && cur.every((i) => refs.some((r) => same(i, r))) ? settleBeforeEnd(own.pm, ctx) : [];
+  const ending = op === "remove" && cur.every((i) => refs.some((r) => same(i, r)));
+  const won = ending ? settleBeforeEnd(own.pm, ctx) : [];
+  if (ending) {
+    host.ask(ctx.hostSlot, { op: "remove", pm_id: own.pm.id, level: won.length ? "pml2" : "pml1", at: now },
+      () => host.targetOfEndingPm(entries.find((e) => e.session_id === sid)));
+  }
   let out = null;
   io.updateTopLevel(sid, (rec) => {
     if (!S.isActivePm(rec) || S.pmKeyOf(rec.pm) !== key) refuse("the PM changed while this command ran; retry.");
@@ -164,6 +173,7 @@ function assign(op, sid, args, now, ctx) {
     rec.pm = pm;
     out = pm;
   });
+  host.confirm(ctx.hostSlot, Boolean(out.archived_at));
   try { require("./pml2-notify").notifyAssign(op, refs, { id: out.id, name: S.nameOf(out) }, home, now); } catch (_) { /* advisory */ }
   return result(op, out, refs, Boolean(parsed.reason), won.length ? [`pml2_released=${won.join(" ")}: these repos have no PML2 now.`] : [], home);
 }
@@ -193,8 +203,8 @@ function gate(sid, c) {
   return { st };
 }
 
-// dispatch(hit, sid, nowMs, input, deps) -> the writer result of one PM command, run inside the PM lock.
-function dispatch(hit, sid, nowMs, input, deps) {
+// dispatch(hit, sid, nowMs, input, deps, hostSlot) -> the writer result of one PM command, run inside the PM lock.
+function dispatch(hit, sid, nowMs, input, deps, hostSlot) {
   const now = new Date(nowMs).toISOString();
   // --- BEGIN temporary: pm.tag → pm.id migration added 2026-12-02 ---
   // deletion-condition: every PC running PM sessions prints DONE=1 from `node bin/pm-state migration-status` and no session running pre-migration code remains
@@ -208,8 +218,11 @@ function dispatch(hit, sid, nowMs, input, deps) {
     return r ? withStaleNotice({ context: r.context, notice: r.notice, delivery: r.delivery }, [r.delivery && r.delivery.handoverFrom]) : {};
   }
   const forgeKind = forgeKindFor(C.homeOriginOf(input, deps), deps);
-  const ctx = { deps, budget: budgetOf(deps), home: C.homeRepoOf(input, deps), forgeKind, migrationDone };
-  if (hit.name === "pm-init") return init(sid, hit.args, now, ctx);
+  const ctx = { deps, budget: budgetOf(deps), home: C.homeRepoOf(input, deps), forgeKind, migrationDone, hostSlot };
+  if (hit.name === "pm-init") {
+    ctx.recordRepo = host.recordRepo({ home: ctx.home, originFailed: input.__originFailed, cwd: input.cwd || process.cwd() });
+    return init(sid, hit.args, now, ctx);
+  }
   if (hit.name === "pm-add") return assign("add", sid, hit.args, now, ctx);
   if (hit.name === "pm-remove") return withStaleNotice(assign("remove", sid, hit.args, now, ctx), [sid]);
   if (hit.name === "pm-rename") return require("./rename").rename(sid, hit.args, now, ctx);
@@ -237,7 +250,9 @@ function runPmWriter(input, given) {
   try {
     const wait = deps && Number.isFinite(deps.pmLockWaitMs) ? deps.pmLockWaitMs : PM_LOCK_WAIT_MS;
     const waitMs = Math.min(wait, deps.budget.left());
-    const r = withSkillGuidance(withPmLock(() => dispatch(hit, sid, nowMs, input, deps), { waitMs }), hit.name);
+    const hostSlot = {};
+    const applied = withPmLock(() => host.guard(() => dispatch(hit, sid, nowMs, input, deps, hostSlot)), { waitMs });
+    const r = withSkillGuidance(host.announce(hostSlot, applied), hit.name);
     return withDuties(sid, withInbox(sid, withHandover(sid, r, input, deps), hit.name, input, deps), input, deps);
   } catch (e) {
     const r = C.lockRefusal(e);

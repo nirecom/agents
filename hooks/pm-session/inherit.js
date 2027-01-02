@@ -56,7 +56,7 @@ const namesTicket = (args) => /(?:^|\s)--ticket(?=\s|=|$)/.test(String(args || "
 
 // Carried to the new generation as they are (#2942, #3205): the PM id and name, and the notify-side bookkeeping;
 // the PM level record keeps its at values (#3056), so the new generation holds the old one's rank.
-const CARRIED_KEYS = ["id", "name", "legacy_tags", "meta_children", "seen_notifications", "pml2", "pml2_notices"];
+const CARRIED_KEYS = ["id", "name", "repo","legacy_tags", "meta_children", "seen_notifications", "pml2", "pml2_notices"];
 
 // inherit(sid, args, nowMs, input, deps, {via}?) -> {pm, context, notice, via, delivery} or null when there is nothing
 // to inherit. via: "from" (a typed /resume-session --from, the default) or "clear" (a /clear in a PM session); delivery

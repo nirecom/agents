@@ -1,9 +1,9 @@
 "use strict";
 // bin/worker-dispatch/workers/commit-push/pr.js
 //
-// Step 9 of the commit-push procedure: the idempotent PR step, plus the title
-// and body derivations it needs. Split out of the parent module because the
-// parent owns the D1 gate seam and must stay readable as one procedure
+// Step 9 of the commit-push procedure: the idempotent PR step. The body text is
+// built in ./pr/body.js. Split out of the parent module because the parent owns
+// the D1 gate seam and must stay readable as one procedure
 // (rules/coding/file-split.md Pattern A, entrypoint-private sibling folder).
 //
 // Nothing here decides WHETHER a PR is wanted — steps 8's enforce_worktree and
@@ -16,7 +16,7 @@ const { run: spawnRun } = require("../../spawn");
 // reads .env (readEffectiveEnvFile), a side-effect-free call.
 const { resolveForgeTarget } = require("../../../../hooks/lib/parse-remote-url");
 const { readGitlabHostConfig } = require("../../../../hooks/lib/forge-router");
-const { readCompletionNote } = require("../../../../hooks/lib/run-tests-completion-note");
+const { closesList, markerFor, prBody, refToken, titleFromCommitMessage } = require("./pr/body");
 
 const GH_TIMEOUT_MS = 120000;
 
@@ -26,53 +26,7 @@ function encodePath(p) {
   return String(p).split("/").map(encodeURIComponent).join("%2F");
 }
 
-// GitHub renders a PR title of ~72 characters without truncating it in the list
-// view; the same first-line-of-the-commit rule `gh pr create --fill` follows.
-const TITLE_MAX = 72;
-const TITLE_CUT = 69;
-
 const PR_URL_RE = /(https?:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+)/;
-
-function firstLine(text) {
-  return String(text === null || text === undefined ? "" : text).split(/\r?\n/, 1)[0].trim();
-}
-
-// (a) the commit message's first line, truncated. Only when that yields nothing
-// does the fallback chain run, so the common path costs no extra process.
-function titleFromCommitMessage(commitMessage) {
-  const line = firstLine(commitMessage);
-  if (line === "") return "";
-  return line.length > TITLE_MAX ? `${line.slice(0, TITLE_CUT)}...` : line;
-}
-
-// `closes_issues` elements are { number, repo? } records — the shape
-// hooks/lib/parse-closes-issues.js returns and the registry's `issue-ref[]` type
-// validates. The repo half is part of the issue's identity and must reach both
-// the closing keyword and the marker: dropping it makes #42 in two repositories
-// indistinguishable.
-
-// GitHub's cross-repo closing-keyword form is `owner/repo#N`; a local issue is
-// plain `#N`. Nothing else closes an issue in another repository.
-function escapeRe(s) {
-  return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function refToken(ref) {
-  return ref.repo ? `${ref.repo}#${ref.number}` : `#${ref.number}`;
-}
-
-// The marker `bin/github-issues/find-pr-by-marker.sh` searches for is repo-local
-// by construction: it queries one repository's PRs for the bare number. A local
-// entry therefore keeps that exact literal, while a cross-repo entry is qualified
-// so it cannot be mistaken for the local issue of the same number.
-function markerFor(ref) {
-  return `<!-- issue-close-pr-of: ${ref.repo ? `${ref.repo}#${ref.number}` : ref.number} -->`;
-}
-
-function closesList(payload) {
-  const raw = Array.isArray(payload.closes_issues) ? payload.closes_issues : [];
-  return raw.filter((r) => r !== null && typeof r === "object" && Number.isInteger(r.number));
-}
 
 // (b) the first closing issue's own title, then the branch name. `gh` failing
 // here is not an error: a PR with a branch-name title is strictly better than no
@@ -111,41 +65,6 @@ function prTitle(payload, ctx) {
     }
   }
   return payload.branch;
-}
-
-// The two strings GitHub and /issue-close-finalize act on. A caller-supplied
-// template that omits either one is COMPLETED rather than rejected: the marker is
-// how find-pr-by-marker.sh resolves the merge SHA later, and silently shipping a
-// PR without it breaks the close path long after this worker has exited.
-function prBody(payload) {
-  const closes = closesList(payload);
-  const supplied = typeof payload.pr_body_template === "string" ? payload.pr_body_template : "";
-
-  const parts = [];
-  if (supplied.trim() !== "") {
-    parts.push(supplied.replace(/\s+$/, ""));
-  } else {
-    const summary = firstLine(payload.commit_message);
-    parts.push("## Summary", "", summary === "" ? payload.branch : summary);
-  }
-
-  const missing = [];
-  for (const ref of closes) {
-    const closesLine = `Closes ${refToken(ref)}`;
-    // The token is ESCAPED before it becomes a pattern — `.` is both a legal
-    // repo-name character and a regex metacharacter — and the trailing
-    // digit-boundary is kept: without it `Closes #4` matches inside `Closes #42`
-    // and issue 4 is reported as already covered by a body that only closes 42.
-    if (!new RegExp(`${escapeRe(closesLine)}(?![0-9])`).test(supplied)) missing.push(closesLine);
-    const marker = markerFor(ref);
-    if (supplied.indexOf(marker) === -1) missing.push(marker);
-  }
-  if (missing.length > 0) parts.push("", ...missing);
-
-  const note = typeof payload.session_id === "string" ? readCompletionNote(payload.session_id) : null;
-  if (note !== null && supplied.indexOf(note) === -1) parts.push("", note);
-
-  return `${parts.join("\n")}\n`;
 }
 
 function urlFrom(text) {
@@ -255,7 +174,7 @@ function ensureMergeRequestGitlab(payload, ctx, log, project) {
   }
 
   const title = prTitle(payload, ctx);
-  const body = prBody(payload);
+  const body = prBody(payload, project);
 
   const blocked = scanOutbound(payload, ctx, `${title}\n\n${body}`, log);
   if (blocked !== null) {
@@ -340,7 +259,7 @@ function ensurePullRequest(payload, ctx, log) {
   }
 
   const title = prTitle(payload, ctx);
-  const body = prBody(payload);
+  const body = prBody(payload, project);
 
   // Both strings in one pass — they land in the same outbound document, and the
   // scanner is line-oriented so a title on its own line is judged exactly as it

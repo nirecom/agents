@@ -56,7 +56,7 @@ process.argv = [process.argv[0], cli].concat(process.argv.slice(3));
 require(cli);
 `;
 
-const UNSET = CARRIED.concat(["AGENTS_MAIN_ROOT", "AGENTS_BASH_PATH", "NIGHTLY_JOBS_BASH", "CLAUDE_CODE_SESSION_ID",
+const UNSET = CARRIED.concat(["AGENTS_MAIN_ROOT", "AGENTS_BASH_PATH", "CRON_JOBS_BASH", "CLAUDE_CODE_SESSION_ID",
   "CLAUDE_PROJECT_DIR", "TEST_COMPUTE_NODE", "AUDIT_TEST_DEBT_FORGE_HTTPS"]);
 
 // auditChildren(f, {cli, env}) -> {spawns, ctx, suiteSeen, rerunSeen}: one --dry-run delta audit of f started with

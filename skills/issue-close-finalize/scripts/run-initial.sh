@@ -6,6 +6,7 @@
 # Stdout (KEY=VALUE lines):
 #   STATUS  SUMMARY  OWNER_REPO  TRIAGE_ACTION  NEXT_STEPS
 #   PR_NUMBER  MERGE_COMMIT  PROPOSAL_STATUS  PROPOSAL_PARENT
+#   PR_LIST (init_done only): `<number>:<commit>[,…]` of every merged PR, oldest first; empty when not resolved
 # Exit 0 always; check STATUS.
 set -euo pipefail
 
@@ -50,6 +51,7 @@ kv_read "$TRIAGE_KV" ACTION NEXT_STEPS
 
 PR_NUMBER=""
 MERGE_COMMIT=""
+PR_LIST=""
 PROPOSAL_STATUS="none"
 PROPOSAL_PARENT=""
 
@@ -65,6 +67,16 @@ if [[ ",${NEXT_STEPS}," == *",J,"* ]] && [[ "$ACTION" != "admin_close_path" ]]; 
         exit 0
     fi
     kv_read "$PR_KV" PR_NUMBER MERGE_COMMIT
+    # The PR that closes the issue is resolved above; the full list is supplementary, so its failure is not fatal.
+    if ALL_PRS="$(bash "$SCRIPT_CHECKOUT_ROOT/bin/github-issues/find-pr-by-marker.sh" \
+        --all ${REPO_FLAG:+$REPO_FLAG} "$ISSUE_NUMBER" 2>/dev/null)"; then
+        ALL_PRS="${ALL_PRS//$'\r'/}"
+        PR_LIST="${ALL_PRS//$'\n'/,}"
+    fi
+    if [[ ! "$PR_LIST" =~ ^[0-9]+:[0-9a-f]{7,40}(,[0-9]+:[0-9a-f]{7,40})*$ ]]; then
+        echo "run-initial: the full PR list of #$ISSUE_NUMBER could not be read; PR_LIST is empty" >&2
+        PR_LIST=""
+    fi
 fi
 
 # Phase 4: ICF-C sub-issue gate — when B in NEXT_STEPS
@@ -98,6 +110,7 @@ fi
 printf 'STATUS=init_done\nOWNER_REPO=%s\nTRIAGE_ACTION=%s\nNEXT_STEPS=%s\n' \
     "$OWNER_REPO" "$ACTION" "$NEXT_STEPS"
 printf 'PR_NUMBER=%s\nMERGE_COMMIT=%s\n' "${PR_NUMBER:-}" "${MERGE_COMMIT:-}"
+printf 'PR_LIST=%s\n' "$PR_LIST"
 printf 'PROPOSAL_STATUS=%s\nPROPOSAL_PARENT=%s\n' \
     "${PROPOSAL_STATUS:-none}" "${PROPOSAL_PARENT:-}"
 printf 'SUMMARY=init_done for #%s\n' "$ISSUE_NUMBER"

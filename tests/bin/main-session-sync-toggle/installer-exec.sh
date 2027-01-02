@@ -16,7 +16,23 @@ _winpath() { cygpath -w "$1" 2>/dev/null || printf '%s' "$1"; }
 
 # Every install/ step the two installers invoke, minus the session-sync init step
 # (which is asserted separately) and codex (only reached with --develop/-Develop).
-INSTALL_STEPS="dotfileslink session-env claude-code vscode-settings global-gitignore gh glab jq shellcheck pwsh codegraph rtk"
+INSTALL_STEPS="dotfileslink session-env claude-code vscode-settings global-gitignore gh glab jq shellcheck pwsh codegraph rtk cron-jobs"
+
+# no_real_timer_step <sandbox> <label> — the cron-jobs step is a recording stub and nothing that can
+# reach the OS scheduler is in the sandbox; checked before the installer runs.
+no_real_timer_step() {
+    local found stub
+    found="$(find "$1/agents" \( -path '*/bin/cron-jobs' -o -name 'cron-jobs-schedule*' \) -print)"
+    for stub in "$1"/agents/install/*/cron-jobs.*; do
+        grep -qF "was-called" "$stub" 2>/dev/null || found="$found not-a-stub:$stub"
+    done
+    if [ -z "$found" ]; then
+        pass "$2: the sandbox holds only a stub of the cron-jobs step"
+    else
+        fail "$2: the sandbox could reach the real timer, installer not run: $found"
+        return 1
+    fi
+}
 
 # ---------------------------------------------------------------------------
 # install.sh sandbox. install.sh runs under `set -euo pipefail`, shells out to
@@ -49,7 +65,7 @@ make_install_sh_sandbox() {
     # so one unstubbed name aborts the whole run at exit 127.
     local s
     for s in dotfileslink session-env claude-code codex session-sync-init vscode-settings \
-             global-gitignore npm node gh glab jq bash shellcheck pwsh codegraph rtk audit-test-debt; do
+             global-gitignore npm node gh glab jq bash shellcheck pwsh codegraph rtk cron-jobs; do
         cat > "$sb/agents/install/linux/$s.sh" <<EOF
 #!/bin/bash
 printf 'was-called %s\n' "\$*" >> "$sb/calls/$s"
@@ -94,6 +110,7 @@ run_install_sh() {
 tc_install_sh_gate() {
     local label="$1" ss="$2" node_mode="$3" resolver="$4" expect="$5" why="$6"
     local sb; sb="$(make_install_sh_sandbox "$resolver")"
+    no_real_timer_step "$sb" "$label" || return 0
     local out rc=0
     out="$(run_install_sh "$sb" "$ss" "$node_mode")" || rc=$?
 
@@ -106,8 +123,8 @@ tc_install_sh_gate() {
     fi
 
     # Orthogonality: gating one step must not short-circuit the installer. Every
-    # other step — including the profile-sourcing edit and the five steps that
-    # come AFTER the session-sync block, codegraph last — must still have happened.
+    # other step — including the profile-sourcing edit and the steps that come
+    # AFTER the session-sync block, cron-jobs included — must still have happened.
     local missing="" step
     for step in $INSTALL_STEPS; do
         [ -f "$sb/calls/$step" ] || missing="$missing $step"
@@ -150,7 +167,7 @@ make_install_ps1_sandbox() {
     # same steps (plus its plan-sync-init wrapper), so an unstubbed name fails it the same way.
     local s
     for s in dotfileslink session-env claude-code codex session-sync-init plan-sync-init vscode-settings \
-             global-gitignore npm node gh glab jq shellcheck pwsh codegraph rtk audit-test-debt; do
+             global-gitignore npm node gh glab jq shellcheck pwsh codegraph rtk cron-jobs; do
         printf 'Add-Content -Path "%s\\%s" -Value ("was-called " + ($args -join " "))\n' \
             "$calls_win" "$s" > "$sb/agents/install/win/$s.ps1"
     done
@@ -191,6 +208,7 @@ run_install_ps1() {
 tc_install_ps1_gate() {
     local label="$1" ss="$2" node_mode="$3" resolver="$4" expect="$5" why="$6"
     local sb; sb="$(make_install_ps1_sandbox "$resolver")"
+    no_real_timer_step "$sb" "$label" || return 0
     local out rc=0
     out="$(run_install_ps1 "$sb" "$ss" "$node_mode")" || rc=$?
 

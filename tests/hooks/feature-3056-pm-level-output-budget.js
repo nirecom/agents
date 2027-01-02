@@ -27,6 +27,8 @@ after(() => { process.chdir(savedCwd); fs.rmSync(TMP, { recursive: true, force: 
 
 const B = require(path.join(__dirname, "feature-3056-pm-level", "budget-world.js"));
 const { W8, LIMIT, POINTER, TEASER, PARTS_NOTICE_RE, OVER_RE, H, bytes, sectionLines, bigLedgerSpec, pmBlock, brief } = B;
+const { ON, isDOis } = require("./feature-3228-qcd-kpi/expected-seed");
+Object.assign(process.env, ON);
 const X = B.make(TMP);
 after(() => X.cleanup());
 const lib = (rel) => {
@@ -147,6 +149,7 @@ for (const [file, event] of HOOKS) {
     assert.ok(lines.some((l) => l.startsWith("Source: ")), "no Source line");
     assert.ok(lines.some((l) => l.startsWith("[qcd-kpi qcd_max_fixer_sessions=")), `the QCD-KPI block (census header) was dropped: ${b.slice(-600)}`);
     assert.ok(lines.includes(BIG_HEADER), `not the widest census header ${BIG_HEADER}: ${lines.filter((l) => l.startsWith("[qcd-kpi")).join(" | ")}`);
+    assert.ok(isDOis(lines[lines.indexOf(BIG_HEADER) + 1]), `the line after the census header is not the D-OIS line: ${lines[lines.indexOf(BIG_HEADER) + 1]}`);
     assert.ok(bytes(r.ctx) <= LIMIT, `${bytes(r.ctx)} bytes > ${LIMIT} with the census header`);
     assert.ok(!b.includes("QCD_MAX_SESSIONS"), b.slice(-600));
     for (const id of HARD_IDS) assert.ok(lines.some((l) => l.startsWith(`${id} HARD `)), `HARD line ${id} missing`);

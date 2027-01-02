@@ -43,7 +43,7 @@ SB="$(nvm_sandbox raise-switch v1)"
 npm_step "$SB" v2
 run_install "$SB"
 ck "switch: rc" 0 "$(rc_of "$SB")"
-ck_steps "switch" "$SB" claude-code=v2 codex=v2 codegraph=v2 rtk=v2 audit-test-debt=v2
+ck_steps "switch" "$SB" claude-code=v2 codex=v2 codegraph=v2 rtk=v2 cron-jobs=v2
 # npm.sh is a stub here, so only install.sh itself can print this notice.
 ck_out "switch: announces the switch" "$SB" yes "Node raised from"
 case_end
@@ -54,7 +54,7 @@ SB="$(nvm_sandbox update-failed v1)"
 npm_step "$SB" v2 0 "npm update failed."
 run_install "$SB"
 ck "npm-failed: rc" 0 "$(rc_of "$SB")"
-ck_steps "npm-failed" "$SB" claude-code=v2 codex=v2 codegraph=v2 rtk=v2 audit-test-debt=v2
+ck_steps "npm-failed" "$SB" claude-code=v2 codex=v2 codegraph=v2 rtk=v2 cron-jobs=v2
 case_end
 
 # npm.sh is not a run_step: a non-zero exit stops the installer under set -e.
@@ -63,10 +63,10 @@ SB="$(nvm_sandbox npm-abort v1)"
 npm_step "$SB" v2 1
 run_install "$SB"
 ck "npm-abort: rc" 1 "$(rc_of "$SB")"
-for s in claude-code codex codegraph rtk audit-test-debt; do
+for s in claude-code codex codegraph rtk cron-jobs; do
   ck "npm-abort: $s does not run" no "$(called "$SB" "$s")"
 done
-ck "npm-abort: nightly status is reported" yes "$(says "$SB" "Nightly jobs schedule: not run")"
+ck "npm-abort: cron jobs status is reported" yes "$(says "$SB" "Cron jobs schedule: not run")"
 case_end
 
 case_begin "default-not-available-leaves-path" "install.sh"
@@ -74,7 +74,7 @@ SB="$(nvm_sandbox default-na v1)"
 npm_step "$SB" "N/A"
 run_install "$SB"
 ck "default-na: rc" 0 "$(rc_of "$SB")"
-ck_steps "default-na" "$SB" claude-code=v1 codex=v1 codegraph=v1 rtk=v1 audit-test-debt=v1
+ck_steps "default-na" "$SB" claude-code=v1 codex=v1 codegraph=v1 rtk=v1 cron-jobs=v1
 ck_out "default-na: no switch notice" "$SB" no "Node raised from"
 case_end
 
@@ -84,7 +84,7 @@ SB="$(nvm_sandbox use-fails v1)"
 npm_step "$SB" v2
 run_install "$SB"
 ck "use-fails: rc" 0 "$(rc_of "$SB")"
-ck_steps "use-fails" "$SB" claude-code=v1 "codex=v1 v2" "codegraph=v1 v2" audit-test-debt=v2
+ck_steps "use-fails" "$SB" claude-code=v1 "codex=v1 v2" "codegraph=v1 v2" cron-jobs=v2
 ck "use-fails: warns about nvm use" yes "$(says "$SB" "nvm use")"
 ck_out "use-fails: no switch notice" "$SB" no "Node raised from"
 case_end
@@ -93,7 +93,7 @@ case_begin "install-sh-keeps-active-when-default-unchanged" "install.sh"
 SB="$(nvm_sandbox keep-active v2)"
 run_install "$SB"
 ck "keep-active: rc" 0 "$(rc_of "$SB")"
-ck_steps "keep-active" "$SB" claude-code=v1 rtk=v1 "codex=v1 v2" "codegraph=v1 v2" audit-test-debt=v2
+ck_steps "keep-active" "$SB" claude-code=v1 rtk=v1 "codex=v1 v2" "codegraph=v1 v2" cron-jobs=v2
 ck_out "keep-active: no switch notice" "$SB" no "Node raised from"
 case_end
 
@@ -105,7 +105,7 @@ printf '#!/bin/bash\nnode --version >>"%s"\n[ "$(node --version)" != v2 ]\n' "$S
 run_install "$SB"
 ck "default-run-fails: rc" 1 "$(rc_of "$SB")"
 ck "default-run-fails: listed as failed" yes "$(failed_list_has "$SB" "Configuring CodeGraph (default Node)")"
-ck_steps "default-run-fails" "$SB" "codegraph=v1 v2" rtk=v1 audit-test-debt=v2
+ck_steps "default-run-fails" "$SB" "codegraph=v1 v2" rtk=v1 cron-jobs=v2
 case_end
 
 case_begin "same-terminal-rerun-repairs" "install.sh"
@@ -126,14 +126,14 @@ case_begin "new-terminal-rerun-runs-once" "install.sh"
 SB="$(nvm_sandbox new-terminal v2)"
 PATH="$SB/nvm/versions/node/v2/bin:$PATH" run_install "$SB"
 ck "new-terminal: rc" 0 "$(rc_of "$SB")"
-ck_steps "new-terminal" "$SB" claude-code=v2 codex=v2 codegraph=v2 rtk=v2 audit-test-debt=v2
+ck_steps "new-terminal" "$SB" claude-code=v2 codex=v2 codegraph=v2 rtk=v2 cron-jobs=v2
 case_end
 
 case_begin "no-nvm-function-runs-once" "install.sh"
 SB="$(make_sandbox no-nvm-function)"
 run_install "$SB"
 ck "no-nvm: rc" 0 "$(rc_of "$SB")"
-for s in claude-code codex codegraph rtk audit-test-debt; do
+for s in claude-code codex codegraph rtk cron-jobs; do
   ck "no-nvm: $s runs once" 1 "$(grep -c . "$SB/calls/$s" 2>/dev/null)"
 done
 case_end
@@ -143,7 +143,7 @@ SB="$(nvm_sandbox unresolvable v2)"
 : >"$SB/nvm/which-fails"
 run_install "$SB"
 ck "unresolvable: rc" 0 "$(rc_of "$SB")"
-ck_steps "unresolvable" "$SB" claude-code=v1 codex=v1 codegraph=v1 rtk=v1 audit-test-debt=v1
+ck_steps "unresolvable" "$SB" claude-code=v1 codex=v1 codegraph=v1 rtk=v1 cron-jobs=v1
 ck "unresolvable: warns about the default Node" yes "$(says "$SB" "default")"
 case_end
 
@@ -156,7 +156,7 @@ chmod 644 "$SB/nvm/versions/node/v3/bin/node"
 ck "not-executable: fixture node exists but is not executable" no "$(has_file "$SB/nvm/versions/node/v3/bin/node")"
 run_install "$SB"
 ck "not-executable: rc" 0 "$(rc_of "$SB")"
-ck_steps "not-executable" "$SB" claude-code=v1 codex=v1 codegraph=v1 rtk=v1 audit-test-debt=v1
+ck_steps "not-executable" "$SB" claude-code=v1 codex=v1 codegraph=v1 rtk=v1 cron-jobs=v1
 ck "not-executable: warns about the default Node" yes "$(says "$SB" "could not be resolved")"
 case_end
 

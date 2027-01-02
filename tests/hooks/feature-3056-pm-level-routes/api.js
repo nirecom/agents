@@ -12,6 +12,7 @@ const F =require("../feature-3056-pm-level/fixture.js");
 const B = require("../feature-3056-pm-level/budget-world.js");
 const O = require("../feature-3228-qcd-kpi/omitted-line.js");
 const { PML1_NOW } =require("../feature-3056-pm-level/route-table.js");
+const { ON, expectHere, isDOis } = require("../feature-3228-qcd-kpi/expected-seed.js");
 
 const { P } = F;
 const ROOT = P.ROOT;
@@ -52,6 +53,7 @@ function slotN() {
 
 function make(ctx) {
   const { TMP, TRANS, HOME, CFG } = ctx;
+  expectHere(HOME);
   let worldN = 0;
   function makeApi() {
     const n = ++worldN;
@@ -61,7 +63,7 @@ function make(ctx) {
     // A fresh spike result with no spikes, so no #3328 S11 `spike(stale)` line joins the counted QCD-KPI lines.
     fs.writeFileSync(path.join(agentsState, "logs", "qcd-kpi-spike.json"), JSON.stringify({ computed_at: new Date().toISOString(), day: null, spikes: [], data_short: 0 }));
     const api = { n, home: F.W.home, md: SSOT_MD, hasLedger: false, pmN: 0 };
-    const vars = () => ({ [MD_ENV]: api.md, AGENTS_STATE_DIR: agentsState, CONV_LANG: "english", QCD_MAX_SESSIONS: null });
+    const vars = () => ({ ...ON, HOME, USERPROFILE: HOME, [MD_ENV]: api.md, AGENTS_STATE_DIR: agentsState, CONV_LANG: "english", QCD_MAX_SESSIONS: null });
     api.inProcess = (fn) => withEnv(vars(), fn);
     api.ledger = (on) => {
       api.hasLedger = Boolean(on);
@@ -179,10 +181,10 @@ function make(ctx) {
 
   // qcdExpect(api) -> {full, hard, ids}: the QCD-KPI body lines in full, the HARD lines of the minimal form and every
   // broken id; null when the row has no ledger (the no-ledger line instead). The minimal form names each other row in
-  // its omitted line (#3331).
+  // its omitted line (#3331). The D-OIS line (#3383) is in neither list: dOisAfterHeader checks it.
   function qcdExpect(api) {
     if (!api.hasLedger) return null;
-    const body = (s) => String(s || "").split("\n").slice(1).filter((l) => l.trim());
+    const body = (s) => String(s || "").split("\n").slice(1).filter((l) => l.trim() && !isDOis(l));
     return api.inProcess(() => withEnv({ AGENTS_MAIN_ROOT: CFG }, () => {
       const q = load("hooks/lib/qcd-kpi/inject.js");
       const full = body(q.renderQcdKpiBlock(new Date()));
@@ -193,6 +195,12 @@ function make(ctx) {
       assert.deepStrictEqual(shownIds(min.join("\n")), ids, "the minimal form shows or names every broken row");
       return { full, hard, ids };
     }));
+  }
+  // dOisAfterHeader(text) — every PM, whatever its level, ledger and route, reads the D-OIS line right after the header.
+  function dOisAfterHeader(text) {
+    const lines = text.split("\n");
+    const next = lines[lines.findIndex((l) => /^\[qcd-kpi[ \]]/.test(l)) + 1];
+    assert.ok(isDOis(next), `minimal form: the line after the QCD-KPI header is not the D-OIS line: ${next}`);
   }
   const outputs = (res) => [res.first].concat(res.slots || [], res.rest || []);
   const sizes = (res) => { for (const o of outputs(res)) assert.ok(B.bytes(o) <= B.LIMIT, `an output of ${B.bytes(o)} bytes > ${B.LIMIT}`); };
@@ -222,6 +230,7 @@ function make(ctx) {
       assert.match(res.first, HEADER_RE, "the first output has no PM header (minimal form)");
       if (res.level === "pml2") for (const l of DELTA) assert.ok(res.first.includes(l), `minimal form: the first output lacks a delta line: ${l.slice(0, 100)}`);
       assert.ok(/\[qcd-kpi[ \]]/.test(res.first), "minimal form: the first output lacks the QCD-KPI header");
+      dOisAfterHeader(res.first);
       if (q) {
         for (const l of q.hard) assert.ok(res.first.includes(l), `minimal form: the first output lacks the HARD line ${l.slice(0, 100)}`);
         assert.deepStrictEqual(shownIds(res.first), q.ids, "minimal form: a broken row is neither shown nor in the first output's omitted line");

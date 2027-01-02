@@ -29,6 +29,11 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 - **Definition**: reviewer が出した全指摘を、収束した分も threat boundary の外とした分も含めて消さずに残す append-only の記録 (`<fmt>-concern-journal.tsv`)。各行に boundary version を持つ。
 - **Related**: [skills/_shared/concern-ledger.md](../../skills/_shared/concern-ledger.md)
 
+### cron jobs install marker
+- **Definition**: The file that shows the cron jobs timer is registered on this PC, one per PC whatever the kinds of job; written when the timer is registered and removed when it is unregistered.
+  The QCD-KPI injection reads it to tell "not installed" from "installed".
+- **Related**: [cron-jobs.md](../architecture/claude-code/cron-jobs.md#files-on-the-pc)
+
 ### delivery operation
 
 - **Definition**: The hard-to-undo act of landing the change on the default branch — a PR merge or a direct commit and push — performed by `/merge-to-main` right after the USER_VERIFIED confirmation.
@@ -74,10 +79,6 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 
 - **Definition**: The 6-character bracket ListAgents appends after a name when it shows a session; unlike the session-name suffix it is not part of the session id, and it must never be copied into a title.
 - **Related**: [architecture/cross-session-messaging.md](../architecture/cross-session-messaging.md)
-
-### nightly install marker
-- **Definition**: The file the nightly jobs installer writes when it registers the task successfully. The QCD-KPI injection reads it to tell "not installed" from "installed".
-- **Related**: [qcd-kpi.md](../architecture/claude-code/qcd-kpi.md#nightly-runner)
 
 ### peer address record
 

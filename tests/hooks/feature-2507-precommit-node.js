@@ -1,17 +1,16 @@
 "use strict";
 // Tests: hooks/pre-commit.d/registry.js, hooks/pre-commit.d/orchestrator.js, hooks/pre-commit.d/output.js, hooks/pre-commit.d/snapshot.js, hooks/pre-commit.d/context.js, hooks/pre-commit.d/main.js, hooks/pre-commit.d/checks/enforce-worktree.js, hooks/pre-commit.d/checks/settings-effort-unstage.js, hooks/pre-commit.d/checks/code-lang.js, hooks/pre-commit.d/checks/sh-exec-bit.js, hooks/pre-commit.d/checks/env-file-block.js, hooks/pre-commit.d/checks/agents-repo-gates.js, hooks/pre-commit.d/checks/comment-block-size.js, hooks/pre-commit.d/checks/prompt-extraction.js, hooks/pre-commit.d/checks/repo-visibility.js
-// Tags: TL1, pre-commit, pre-commit-node, registry, orchestrator, snapshot, repo-identity, real-git, commit-wiring, section-markers, scope:issue-specific, fail-closed
+// Tags: TL1, pre-commit, pre-commit-node, registry, orchestrator, snapshot, repo-identity, real-git, section-markers, scope:issue-specific, fail-closed
 // #2507: the pre-commit body moves from bash into one Node process (hooks/pre-commit.d). These
 // cases pin the registry declarations (D2), the orchestrator contract, the snapshot, the repo
 // identity (D3) and each ported check's verdict and wording against the current bash hook.
-// Each case's tests live in tests/hooks/feature-2507-precommit-node/*.js; F is their fixture surface,
-// X the commit template whose cases make a real `git commit` through a copy of hooks/ and bin/.
+// Each case's tests live in tests/hooks/feature-2507-precommit-node/*.js; F is their fixture surface.
+// The cases that make a real `git commit` are in feature-2507-precommit-commit-flow.js.
 // TL3 gap: the enforce-worktree TTY exemption and the warn-only "[y/N]" prompt read from /dev/tty
 // need a real terminal; only the isTTY flag reaches them here, so a human `git commit` run is the
 // one end-to-end check.
 const { caseBegin, caseEnd, isolate, gitInit } = require("../lib/harness");
 const { makeFixtures } = require("./feature-2507-precommit-node/fixtures");
-const { makeTemplate } = require("./feature-2507-precommit-node/commit-template");
 
 const fs = require("node:fs");
 const os = require("node:os");
@@ -37,8 +36,6 @@ const gateStaged = require("./feature-2507-precommit-node/gate-staged-cases");
 const cp = require("./feature-2507-precommit-node/comment-prompt-cases");
 const vm = require("./feature-2507-precommit-node/visibility-main-cases");
 const mn = require("./feature-2507-precommit-node/merge-narrow-cases");
-const X = makeTemplate(TMP, gitInit);
-const flow = require("./feature-2507-precommit-node/commit-flow-cases");
 
 caseBegin("registry-required-declarations", "hooks/pre-commit.d/registry.js");
 reg.requiredDeclarations(F);
@@ -150,24 +147,4 @@ caseEnd();
 
 caseBegin("main-rc-and-entry-contract", "hooks/pre-commit.d/main.js");
 vm.mainEntry(F);
-caseEnd();
-
-caseBegin("commit-clean-marker-sequence", "hooks/pre-commit.d/registry.js");
-flow.cleanSequence(X);
-caseEnd();
-
-caseBegin("commit-blocking-section-wording-and-stop-point", "hooks/pre-commit.d/orchestrator.js");
-flow.blockingSections(X);
-caseEnd();
-
-caseBegin("commit-test-file-gates-case-marker-and-language-match", "hooks/pre-commit.d/orchestrator.js");
-flow.testFileGates(X);
-caseEnd();
-
-caseBegin("commit-foreign-repo-global-hooks-path", "hooks/pre-commit.d/main.js");
-flow.foreignRepo(X);
-caseEnd();
-
-caseBegin("commit-non-github-origin-ends-at-repo-visibility", "hooks/pre-commit.d/main.js");
-flow.nonGithubOrigin(X);
 caseEnd();

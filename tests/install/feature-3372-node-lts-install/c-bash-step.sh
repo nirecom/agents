@@ -123,7 +123,7 @@ for os in Darwin Linux; do
   rc_is "bash step fails on $os" "$SB" 1
   ck "bash step fails on $os: the install was tried" "$(pm_call_for "$os")" "$(pm_calls "$SB")"
   ck "bash step fails on $os: the only entry under Failed" "Installing bash|" "$(failed_list "$SB")"
-  ck "bash step fails on $os: shellcheck and the last step still ran" "yes yes" "$(called "$SB" shellcheck) $(called "$SB" audit-test-debt)"
+  ck "bash step fails on $os: shellcheck and the last step still ran" "yes yes" "$(called "$SB" shellcheck) $(called "$SB" cron-jobs)"
 done
 case_end
 

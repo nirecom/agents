@@ -8,6 +8,10 @@ const os = require("node:os");
 const path = require("node:path");
 const { gitInit } = require("../../lib/harness");
 
+// Without a run id bin/audit-test-debt ends by reading the real OS timers and may start a real reconcile (#3383).
+// Every env these tests hand it derives from process.env, so the id is set here once.
+process.env.CRON_JOBS_RUN_ID = process.env.CRON_JOBS_RUN_ID || "fixture-run";
+
 const ROOT = path.resolve(__dirname, "..", "..", "..");
 const lib = (name) => require(path.join(ROOT, "bin", "lib", "audit-test-debt", `${name}.js`));
 const CLI = path.join(ROOT, "bin", "audit-test-debt");

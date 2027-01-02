@@ -6,7 +6,7 @@
 // run. promoted when day(since) + 7 <= day(measured_at) in local calendar days. measure writes that object as the
 // row's `warn`; display shows a promoted row as `HARD (WARN since <date>)` and keepHard keeps it.
 // Times are local noon (new Date(y, m, d, 12)) so the local calendar day is the same in every host timezone.
-// TL3 gap: a real nightly run promoting a live KPI is not exercised.
+// TL3 gap: a real cron jobs run promoting a live KPI is not exercised.
 
 const { caseBegin, caseEnd, isolate } = require("../lib/harness");
 const { after, beforeEach, test } = require("node:test");

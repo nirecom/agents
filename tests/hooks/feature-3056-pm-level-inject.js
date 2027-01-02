@@ -119,8 +119,10 @@ test("I5 every bullet of the real md's PML2 delta is injected, and the delta is 
 });
 
 // #3228 p3-9: the hook faces pass the level to the QCD-KPI block, so a PML2 PM gets the KPI list line right after the
-// block header (no ledger here, so the block is header + list + no-ledger line); PML1 gets no list line. With the KPI
-// set unreadable (sets-stub.js through NODE_OPTIONS) the list line is left out and the hook still ends 0.
+// header and the D-OIS line of #3383 (no ledger here: header, D-OIS, list, no-ledger line); PML1 gets no list line. With
+// the KPI set unreadable (sets-stub.js through NODE_OPTIONS) the list line is left out and the hook still ends 0.
+const { ON, expectHere, isDOis } = require("./feature-3228-qcd-kpi/expected-seed");
+expectHere(S.home);
 const LATEST = require(path.join(W8.ROOT, "bin", "lib", "qcd-kpi", "set")).shippedSets().pop();
 const LIST = `KPIs (v${LATEST.version}): ${LATEST.kpis.map((k) => k.id).join(" ")} — read with \`bin/qcd-kpi show\``;
 const STUB = path.join(__dirname, "feature-3228-qcd-kpi", "sets-stub.js");
@@ -133,16 +135,17 @@ const UNKNOWN_HEADER = "[qcd-kpi qcd_max_fixer_sessions=unknown max=7]";
 const CFG_ENV = path.join(S.cfg, ".env");
 const BASE_CFG_ENV = "MAX_SESSIONS_PER_HOST=7\n";
 fs.writeFileSync(CFG_ENV, BASE_CFG_ENV);
-const qcd = (extra) => Object.assign({}, md, { AGENTS_STATE_DIR: NO_LEDGER_STATE, QCD_TEST_SETS_MODE: null, QCD_TEST_SETS_DIR: null, MAX_SESSIONS_PER_HOST: null }, extra || {});
+const qcd = (extra) => Object.assign({}, md, ON, { AGENTS_STATE_DIR: NO_LEDGER_STATE, QCD_TEST_SETS_MODE: null, QCD_TEST_SETS_DIR: null, MAX_SESSIONS_PER_HOST: null }, extra || {});
 const qcdLines = (text) => { const s = String(text); const i = s.search(QCD_HEADER_RE); return i < 0 ? [] : s.slice(i).split("\n"); };
 for (const name of ["session-start.js", "post-compact.js"]) {
-  test(`I6 ${name}: a PML2 PM's QCD-KPI block has the KPI list line right after its header (#3228 p3-9)`, () => {
+  test(`I6 ${name}: a PML2 PM's QCD-KPI block has the KPI list line right after its header and D-OIS line (#3228 p3-9)`, () => {
     const r = CALLERS[name](SID.two, qcd());
     assert.strictEqual(r.code, 0, brief(r));
     const q = qcdLines(r.ctx);
     assert.ok(q.length > 0, `no QCD-KPI block: ${brief(r)}`);
     assert.strictEqual(q[0], UNKNOWN_HEADER, q.slice(0, 3).join("\n"));
-    assert.strictEqual(q[1], LIST, q.slice(0, 3).join("\n"));
+    assert.ok(isDOis(q[1]), q.slice(0, 3).join("\n"));
+    assert.strictEqual(q[2], LIST, q.slice(0, 3).join("\n"));
     assert.strictEqual(r.ctx.split(LIST).length - 1, 1, "the list line is not there exactly once");
   });
   test(`I6 ${name}: a PML1 PM gets no KPI list line (#3228 p3-9 counterpart)`, () => {
@@ -150,6 +153,7 @@ for (const name of ["session-start.js", "post-compact.js"]) {
     assert.strictEqual(r.code, 0, brief(r));
     assert.ok(qcdLines(r.ctx).length > 0, `no QCD-KPI block: ${brief(r)}`);
     assert.strictEqual(qcdLines(r.ctx)[0], "[qcd-kpi]", "a PML1 header carries census fields");
+    assert.ok(isDOis(qcdLines(r.ctx)[1]), qcdLines(r.ctx).slice(0, 3).join("\n"));
     assert.ok(!r.ctx.includes("KPIs ("), qcdLines(r.ctx).slice(0, 3).join("\n"));
   });
   test(`I6 ${name}: an unreadable KPI set drops the list line only; the hook ends 0 with the PML2 block (#3228 p3-9)`, () => {
@@ -157,7 +161,7 @@ for (const name of ["session-start.js", "post-compact.js"]) {
     assert.strictEqual(r.code, 0, brief(r));
     assert.ok(block(r.ctx).startsWith(H("pml2")), brief(r));
     assert.ok(!r.ctx.includes("KPIs ("), "a list line from an unreadable set");
-    assert.ok(qcdLines(r.ctx).includes("no QCD-KPI ledger (nightly jobs not installed)"), qcdLines(r.ctx).join("\n"));
+    assert.ok(qcdLines(r.ctx).includes("no QCD-KPI ledger (cron jobs not installed)"), qcdLines(r.ctx).join("\n"));
   });
 }
 // #3228 C4: the census reads MAX_SESSIONS_PER_HOST from the global AGENTS_MAIN_ROOT/.env (readDefaultEnvFile), never

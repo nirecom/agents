@@ -1,0 +1,9 @@
+#!/usr/bin/env node
+"use strict";
+// bin/cron-jobs — the entry the OS timer and the installers start; subcommands: bin/lib/cron-jobs/cli.js.
+const { main } = require("./lib/cron-jobs/cli");
+
+// The explicit exit ends a finish that ran over its limit; the empty writes wait until the output is out.
+main(process.argv.slice(2)).then((code) => {
+  process.stdout.write("", () => process.stderr.write("", () => process.exit(code)));
+});

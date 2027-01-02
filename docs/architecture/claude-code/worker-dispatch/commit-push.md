@@ -18,6 +18,7 @@ child-process contract (`envScope`, `input`, anchors) lives in
 | `commit-push/gate.js` | the D1 gate seam, gate env resolution, child-process helpers |
 | `commit-push/push.js` | step 7 — push attempts and the rebase ladder |
 | `commit-push/pr.js` | step 9 — the idempotent PR step and the outbound scan |
+| `commit-push/pr/body.js` | the issue lines and markers of the PR body, and the `refs_issues` conflict check |
 | `commit-push/commit-timeout.js` | step 4 — the commit timeout limit and the `commit_timeout` report |
 | `commit-push/this-pr-gate.js` | before step 5 — the `this_pr_open` hold on push and PR |
 
@@ -47,6 +48,14 @@ commit and push THIS worktree's staged changes under another branch's name, or
 claim a safe name while the checkout is on `main` and walk past
 `isProtectedBranch()` entirely. A probe that cannot answer is a mismatch, not a
 pass — this runs before the first mutation, so failing closed costs nothing.
+
+Right after step 0 the worker checks `refs_issues`, the issues this PR works on
+but must leave open because a later PR continues them. Each gets a `Refs` line
+and the `issue-close-pr-of` marker, never `Closes`, so
+`find-pr-by-marker.sh --all` can later list every PR of the issue. An issue that
+is also in `closes_issues`, or that the PR body or commit message closes with a
+closing keyword, would be closed by the merge against the caller's intent: the
+worker reports `staging_check_failed` naming the issue, before any commit.
 
 Between steps 4 and 5 the worker holds the push, and so the PR, while
 `WORKTREE_NOTES.md` at `worktree_path` carries an unsettled this-pr finding

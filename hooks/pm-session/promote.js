@@ -10,6 +10,7 @@ const scan = require("./scan");
 const C = require("./writer-common");
 const R = require("./pml2");
 const N = require("./pml2-notify");
+const host = require("./host-requests");
 const { ROUTES } = require("./routes");
 
 const { refuse, writePml2, WriteStop } = C;
@@ -147,7 +148,9 @@ function promote(sid, args, now, ctx) {
       if (dropped) tellPml1(p.session_id);
     }
     const raised = before === "pml1" && after === "pml2";
+    host.ask(ctx.hostSlot, { op: "promote", pm_id: me.id, level: "pml2", at: now }, () => host.targetOfPromote(want));
     writePml2(sid, me.id, ownRec, ctx, { route: raised ? ROUTES.promotePml2 : ROUTES.promoteOnPml2 });
+    host.confirm(ctx.hostSlot);
   } catch (e) {
     if (e instanceof C.Refusal) throw e;
     return stopped("pm-promote", args, e, stripped);

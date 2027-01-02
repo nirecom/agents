@@ -50,7 +50,7 @@ module.exports = { points: {
         step("Resolve ENFORCE_WORKTREE, then dispatch the commit-push worker per skills/_shared/worker-dispatch.md."),
         step("Payload keys: commit_message, branch, worktree_path = `git rev-parse --show-toplevel`, session_id, artifact_dir = PLANS_DIR; optional ones: payloadSpec in hooks/lib/worker-dispatch-registry.js."),
         step(wip ? "Set wip_mode: true." : "Leave wip_mode out."),
-        step("Pass closes_issues as the hooks/lib/parse-closes-issues.js records verbatim (`{number, repo?}` objects), never as bare numbers; never write the run_tests completion note in pr_body_template, the worker appends it."),
+        step("Pass closes_issues as the hooks/lib/parse-closes-issues.js records verbatim (`{number, repo?}` objects), never as bare numbers. An issue this PR advances but must not close goes in refs_issues instead, as the same records; the worker writes its Refs line, and refuses to commit when commit_message or pr_body_template would close it. Never write the run_tests completion note in pr_body_template, the worker appends it."),
       ]);
     },
   },

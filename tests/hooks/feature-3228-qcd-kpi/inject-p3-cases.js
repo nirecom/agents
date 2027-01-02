@@ -5,8 +5,8 @@
 //   p3-6 one line per KPI, chosen non-reference HARD > WARN > reference HARD; keepHard keeps only non-reference
 //        HARD lines and the drop order is reference HARD -> WARN -> non-reference HARD.
 //   p3-7 a space between the value and its unit.
-//   p3-9 opts.level "pml2": the KPI list line right after the header, outside fit, even with no ledger or an empty
-//        block; with the list unreadable the old output (null included) comes back; other levels unchanged.
+//   p3-9 opts.level "pml2": the KPI list line right after the header and the D-OIS line (#3383), outside fit, even with
+//        no ledger; with the list unreadable only the list line is missing; other levels never have it.
 //   census/display/jev: the pml2 census header, rounded numbers and the ` jev=unmeasured` mark (#3228 detail).
 const { test } = require("node:test");
 const assert = require("node:assert");
@@ -16,6 +16,7 @@ const path = require("node:path");
 const F = require("../../bin/feature-3228-qcd-kpi/fixture");
 const P = require("../../lib/pm-state-fixture");
 const OL = require("./omitted-line");
+const { ON, expectHere, isDOis, restOf } = require("./expected-seed");
 
 const PROBE = path.join(__dirname, "render-probe.js");
 const STUB = path.join(__dirname, "sets-stub.js");
@@ -24,7 +25,7 @@ const HEADER = "[qcd-kpi]";
 // #3228: a pml2 block's header is the census header; block() points CLAUDE_CONFIG_DIR at a dir with no sessions/, so
 // unless a case passes its own Claude config dir the census is unknown.
 const PML2_HEADER = "[qcd-kpi qcd_max_fixer_sessions=unknown max=7]";
-const NO_LEDGER = "no QCD-KPI ledger (nightly jobs not installed)";
+const NO_LEDGER = "no QCD-KPI ledger (cron jobs not installed)";
 const broke = (terms, reference = false) => ({ breached: true, terms, reference });
 const NOT_JUDGED = { breached: false, terms: [], reference: false };
 const fresh = "2026-12-05T02:00:00.000Z";
@@ -43,9 +44,10 @@ function omittedLast(lines) {
 // cases({TMP, CFG, NOW, stateWith}) -> one function per case; block(rows, opts, env) runs renderQcdKpiBlock(NOW, opts)
 // in a child (opts undefined -> no opts argument); env QCD_TEST_SETS_MODE breaks the KPI set dir via sets-stub.js.
 module.exports = function cases({ TMP, CFG, NOW, stateWith }) {
+  const HOME = expectHere(path.join(TMP, "p3-home"));
   function block(rows, opts, env = {}) {
     // HOME / USERPROFILE: the census reads <os.homedir()>/.agents/session-reservations; never the developer's real one.
-    const e = Object.assign({}, process.env, { AGENTS_STATE_DIR: stateWith(rows), AGENTS_MAIN_ROOT: CFG, CONV_LANG: "english", CLAUDE_CONFIG_DIR: path.join(TMP, "p3-no-sessions", ".claude"), HOME: path.join(TMP, "p3-home"), USERPROFILE: path.join(TMP, "p3-home"), QCD_TEST_SETS_MODE: "", QCD_TEST_SETS_DIR: "" }, env);
+    const e = Object.assign({}, process.env, { AGENTS_STATE_DIR: stateWith(rows), AGENTS_MAIN_ROOT: CFG, CONV_LANG: "english", CLAUDE_CONFIG_DIR: path.join(TMP, "p3-no-sessions", ".claude"), HOME, USERPROFILE: HOME, QCD_TEST_SETS_MODE: "", QCD_TEST_SETS_DIR: "" }, ON, env);
     delete e.CLAUDE_CODE_SESSION_ID;
     if (!("MAX_SESSIONS_PER_HOST" in env)) delete e.MAX_SESSIONS_PER_HOST;
     const args = ["--require", STUB, PROBE, NOW, ...(opts === undefined ? [] : [JSON.stringify(opts)])];
@@ -57,8 +59,8 @@ module.exports = function cases({ TMP, CFG, NOW, stateWith }) {
   const QUIET = [row({ kpi_id: "C-RTR" })];
 
   function emptyRows() {
-    test("3228 p3-5: a fresh empty row alone -> null (nothing to say)", () => {
-      assert.strictEqual(block([empty({ kpi_id: "D-TTR", cadence: "weekly" })]), null);
+    test("3228 p3-5: a fresh empty row alone -> the header and the D-OIS line only (nothing else to say)", () => {
+      assert.deepStrictEqual(restOf(block([empty({ kpi_id: "D-TTR", cadence: "weekly" })])), [HEADER]);
     });
     test("3228 p3-5: a fresh empty row is not on the `unmeasured:` line next to a real unmeasured row", () => {
       const out = block([empty({ kpi_id: "D-TTR", cadence: "weekly" }), row({ kpi_id: "Q-CFR", status: "unmeasured", value: null, reason: "gh failed" })]);
@@ -68,7 +70,7 @@ module.exports = function cases({ TMP, CFG, NOW, stateWith }) {
     });
     test("3228 p3-5: an empty row carrying jev_part unmeasured is not shown as unmeasured (Jev)", () => {
       const out = block([empty({ kpi_id: "D-TTR", cadence: "weekly", jev_part: "unmeasured" })]);
-      assert.ok(out === null || !/\bD-TTR\(/.test(out), String(out));
+      assert.ok(!/\bD-TTR\(/.test(out), String(out));
     });
     test("3228 p3-5: a stale empty row -> `<id>(stale)`", () => {
       const out = block([empty({ kpi_id: "D-TTR", cadence: "daily", measured_at: "2026-12-01T03:00:00.000Z" })]);
@@ -104,8 +106,9 @@ module.exports = function cases({ TMP, CFG, NOW, stateWith }) {
         row({ kpi_id: "R1", priority: 2, hard: broke(["abs"], true) }),
       ];
       const lines = linesOf(block(rows, { maxBytes: 0, keepHard: true }));
+      assert.ok(isDOis(lines[1]), `the D-OIS line is not kept: ${lines.join("\n")}`);
       assert.ok(lines.some((l) => /^H1 HARD /.test(l)), lines.join("\n"));
-      assert.ok(!lines.some((l) => /^R1 /.test(l)), `the reference HARD stayed: ${lines.join("\n")}`);
+      assert.ok(!lines.some((l) => /^R1/.test(l)), `the reference HARD stayed: ${lines.join("\n")}`);
       assert.ok(!lines.some((l) => /^S1 /.test(l)), lines.join("\n"));
       assert.deepStrictEqual(omittedLast(lines), [dropped("R1", "HARD"), dropped("S1", "WARN")]);
     });
@@ -117,7 +120,8 @@ module.exports = function cases({ TMP, CFG, NOW, stateWith }) {
       ];
       const full = linesOf(block(rows));
       const keep = full.filter((l) => !/^R1 /.test(l));
-      assert.strictEqual(keep.length, 3, full.join("\n"));
+      assert.strictEqual(keep.length, 4, full.join("\n"));
+      assert.ok(isDOis(keep[1]), full.join("\n"));
       const cut = [...keep, `omitted: R1 HARD owner=pm-ownerp3001 at=${fresh}`];
       const max = Buffer.byteLength(cut.join("\n"), "utf8");
       const one = linesOf(block(rows, { maxBytes: max }));
@@ -145,48 +149,48 @@ module.exports = function cases({ TMP, CFG, NOW, stateWith }) {
   }
 
   function levelPml2() {
-    test("3228 p3-9: pml2 with no ledger -> header, the list line, the no-ledger line", () => {
-      assert.deepStrictEqual(linesOf(block(null, { level: "pml2" })), [PML2_HEADER, LIST, NO_LEDGER]);
+    test("3228 p3-9: pml2 with no ledger -> header, D-OIS line, the list line, the no-ledger line", () => {
+      assert.deepStrictEqual(restOf(block(null, { level: "pml2" })), [PML2_HEADER, LIST, NO_LEDGER]);
     });
-    test("3228 p3-9: pml2 with nothing broken -> header and the list line, not null", () => {
-      assert.strictEqual(block(QUIET, { level: "pml2" }), `${PML2_HEADER}\n${LIST}`);
+    test("3228 p3-9: pml2 with nothing broken -> header, D-OIS line and the list line, not null", () => {
+      assert.deepStrictEqual(restOf(block(QUIET, { level: "pml2" })), [PML2_HEADER, LIST]);
     });
-    test("3228 p3-9: pml2 with only a fresh empty row -> header and the list line", () => {
-      assert.strictEqual(block([empty({ kpi_id: "D-TTR", cadence: "weekly" })], { level: "pml2" }), `${PML2_HEADER}\n${LIST}`);
+    test("3228 p3-9: pml2 with only a fresh empty row -> header, D-OIS line and the list line", () => {
+      assert.deepStrictEqual(restOf(block([empty({ kpi_id: "D-TTR", cadence: "weekly" })], { level: "pml2" })), [PML2_HEADER, LIST]);
     });
-    test("3228 p3-9: pml2 with a broken line -> the list line right after the header, then the broken line", () => {
-      const lines = linesOf(block(BROKEN, { level: "pml2" }));
+    test("3228 p3-9: pml2 with a broken line -> header, D-OIS line, the list line, then the broken line", () => {
+      const lines = restOf(block(BROKEN, { level: "pml2" }));
       assert.deepStrictEqual(lines.slice(0, 2), [PML2_HEADER, LIST]);
       assert.match(lines[2] || "", /^D-TTR HARD value=200 h /);
     });
-    test("3228 p3-9: pml2 keeps the census header and the list line under maxBytes 0 + keepHard (outside fit)", () => {
-      const lines = linesOf(block(BROKEN, { level: "pml2", maxBytes: 0, keepHard: true }));
+    test("3228 p3-9: pml2 keeps the census header, the D-OIS line and the list line under maxBytes 0 + keepHard (outside fit)", () => {
+      const lines = restOf(block(BROKEN, { level: "pml2", maxBytes: 0, keepHard: true }));
       assert.deepStrictEqual(lines.slice(0, 2), [PML2_HEADER, LIST]);
       assert.ok(lines.some((l) => /^D-TTR HARD /.test(l)), lines.join("\n"));
     });
     test("3228 p3-9: pml2 with a WARN line under maxBytes 0 keeps the list line and names the dropped WARN", () => {
-      const lines = linesOf(block([row({ kpi_id: "S1", warn:broke(["ratio"]) })], { level: "pml2", maxBytes: 0, keepHard: true }));
+      const lines = restOf(block([row({ kpi_id: "S1", warn:broke(["ratio"]) })], { level: "pml2", maxBytes: 0, keepHard: true }));
       assert.deepStrictEqual(lines, [PML2_HEADER, LIST, `omitted: S1 WARN owner=pm-ownerp3001 at=${fresh}`]);
     });
     test("3228 p3-9: counterpart — no level, pml1 and pm give byte-identical output with no list line", () => {
       for (const rows of [null, QUIET, BROKEN]) {
         const plain = block(rows);
         for (const level of ["pml1", "pm"]) assert.strictEqual(block(rows, { level }), plain, `level=${level}`);
-        assert.ok(plain === null || !plain.includes("KPIs ("), String(plain));
+        assert.ok(!restOf(plain).some((l) => l.includes("KPIs (")), String(plain));
       }
-      assert.strictEqual(block(QUIET, { level: "pml1" }), null);
+      assert.deepStrictEqual(restOf(block(QUIET, { level: "pml1" })), [HEADER]);
     });
   }
 
   function levelPml2ListUnreadable() {
-    test("3228 p3-9: pml2 with the KPI set unreadable and nothing broken -> null, as before", () => {
-      assert.strictEqual(block(QUIET, { level: "pml2" }, { QCD_TEST_SETS_MODE: "throw" }), null);
+    test("3228 p3-9: pml2 with the KPI set unreadable and nothing broken -> header and the D-OIS line only", () => {
+      assert.deepStrictEqual(restOf(block(QUIET, { level: "pml2" }, { QCD_TEST_SETS_MODE: "throw" })), [PML2_HEADER]);
     });
-    test("3228 p3-9: pml2 with the KPI set unreadable and no ledger -> header + no-ledger line, as before", () => {
-      assert.deepStrictEqual(linesOf(block(null, { level: "pml2" }, { QCD_TEST_SETS_MODE: "throw" })), [PML2_HEADER, NO_LEDGER]);
+    test("3228 p3-9: pml2 with the KPI set unreadable and no ledger -> header, D-OIS line, no-ledger line", () => {
+      assert.deepStrictEqual(restOf(block(null, { level: "pml2" }, { QCD_TEST_SETS_MODE: "throw" })), [PML2_HEADER, NO_LEDGER]);
     });
     test("3228 p3-9: pml2 with no shipped set and a broken line -> the block without a list line", () => {
-      const lines = linesOf(block(BROKEN, { level: "pml2" }, { QCD_TEST_SETS_MODE: "empty" }));
+      const lines = restOf(block(BROKEN, { level: "pml2" }, { QCD_TEST_SETS_MODE: "empty" }));
       assert.strictEqual(lines[0], PML2_HEADER);
       assert.match(lines[1] || "", /^D-TTR HARD /);
       assert.ok(!lines.some((l) => l.startsWith("KPIs (")), lines.join("\n"));

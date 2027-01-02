@@ -107,6 +107,31 @@ else
 fi
 teardown_tmp
 
+# ============================================================================
+# T3 (#2581): empty History Notes with issues to close fail, except under --changelog
+# ============================================================================
+# Rows: name|flag|changelog bullet|want rc|text the output must have|text it must not have
+while IFS='|' read -r name flag bullet want has hasnt; do
+    setup_tmp
+    printf '## History Notes\n- (none)\n\n## Changelog Notes\n- %s\n' "$bullet" > "$NOTES"
+    # shellcheck disable=SC2086
+    OUT3=$(run_with_timeout 30 bash "$COMPOSE" \
+        --notes "$NOTES" --branch "$BRANCH" --pr "$PR" --merge-commit "$MERGE" \
+        --closes-issues-count 1 $flag --dry-run </dev/null 2>&1)
+    RC3=$?
+    if [ "$RC3" -eq "$want" ] && [[ "$OUT3" == *"$has"* ]] && { [ -z "$hasnt" ] || [[ "$OUT3" != *"$hasnt"* ]]; }; then
+        pass "T3: $name"
+    else
+        fail "T3: $name: rc=$RC3 want=$want out='$OUT3'"
+    fi
+    teardown_tmp
+done <<'EOF'
+--changelog with a bullet plans the changelog only|--changelog|Added a thing|0|would append to CHANGELOG.md|docs/history.md
+--changelog with no bullet has nothing to do|--changelog|(none)|0||Error
+--history still fails|--history|Added a thing|1|History Notes has no bullets|would append
+both targets still fail||Added a thing|1|History Notes has no bullets|would append
+EOF
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

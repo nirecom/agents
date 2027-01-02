@@ -13,6 +13,7 @@ setup_tmp_gl() {
     mkdir -p "$FAKE_SCRIPT_CHECKOUT_ROOT/bin/github-issues" "$TMP/glmockbin"
     GL_FIND_SCRIPT="$FAKE_SCRIPT_CHECKOUT_ROOT/bin/github-issues/find-pr-by-marker.sh"
     cp "$FIND_SCRIPT" "$GL_FIND_SCRIPT"
+    if [ -d "${FIND_SCRIPT%/*}/lib" ]; then cp -R "${FIND_SCRIPT%/*}/lib" "${GL_FIND_SCRIPT%/*}/lib"; fi
     cat > "$FAKE_SCRIPT_CHECKOUT_ROOT/bin/detect-forge-type" <<'NODE'
 "use strict";
 const argv = process.argv;

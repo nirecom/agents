@@ -1,10 +1,10 @@
 # Test Debt Audit
 
-The test debt audit (`bin/audit-test-debt`, modules in `bin/lib/audit-test-debt/`, #2488) runs the tests of the default branch on one test compute node — each night the ones the changes since the last audit touch, and the whole suite once every 7 calendar days (#3291) — finds the tests that fail, run too long or are too long, ties each to the change that brought it in, and proposes the result as a pull request against the test debt ledger (`tests/test-debt-ledger.tsv`).
+The test debt audit (`bin/audit-test-debt`, modules in `bin/lib/audit-test-debt/`, #2488) runs the tests of the default branch on one test compute node — each day the ones the changes since the last audit touch, and the whole suite once every 7 calendar days (#3291) — finds the tests that fail, run too long or are too long, ties each to the change that brought it in, and proposes the result as a pull request against the test debt ledger (`tests/test-debt-ledger.tsv`).
 Without it a test that already fails on the default branch blocks every session's `run_tests` until someone notices, and nobody can tell which PR broke it. The ledger's pinned failures are what lets a session's run report them as `XFAIL` ([test-result-contract.md](test-result-contract.md) "Pins from the test debt ledger").
 
-It is meant to run unattended once a day as an entry of the nightly job list that `bin/nightly-jobs` runs (runner and its installers: [qcd-kpi.md](qcd-kpi.md#nightly-runner)). The installer registers that task by default (`install/linux/audit-test-debt.sh`, `install/win/audit-test-debt.ps1`); `AUDIT_TEST_DEBT_SCHEDULE=off` makes it unregister the task, and any other value than `on` / `off` fails the step without touching the task. The task always runs the main checkout (`AGENTS_MAIN_ROOT`, else the parent of git's common dir), so an install from a linked worktree never registers the worktree's path.
-The #2488 scheduled task `audit-test-debt` that ran this command alone is replaced by that runner; rerunning the installer moves an existing host over.
+It is meant to run unattended once a day as one of the cron jobs, on the `repo primary host` only ([cron-jobs.md](cron-jobs.md)). `RUN_AUDIT_TEST_DEBT=auto`, the default, runs it when the test duration ledger adds up to more than 60 minutes; `off` stops only the audit, and with `RUN_QCD_KPI=off` as well the timer is removed. The timer always runs the main checkout (`AGENTS_MAIN_ROOT`, else the parent of git's common dir), so an install from a linked worktree never registers the worktree's path.
+The #2488 scheduled task `audit-test-debt` that ran this command alone is replaced by that timer, either when the installer runs again or when an audit the old task started ends.
 
 ## Command
 
@@ -31,7 +31,7 @@ A run that a scheduler starts has no ssh-agent and no terminal, so an SSH origin
 
 The forge lookups for pull requests keep the unwrapped git. Before any fetch, `bin/lib/audit-test-debt/preflight.js` checks, in order, and exits 1 on the first failure with its ways out:
 
-1. When `AGENTS_BASH_PATH` is set, that bash runs `uname -s` (a Git Bash on Windows) — else it names `NIGHTLY_JOBS_BASH` ([qcd-kpi.md](qcd-kpi.md#nightly-runner)).
+1. When `AGENTS_BASH_PATH` is set, that bash runs `uname -s` (a Git Bash on Windows) — else it names `CRON_JOBS_BASH` ([cron-jobs.md](cron-jobs.md#which-bash)).
 2. In forge-https, the wrapped git reads the expected HTTPS URL for both fetch and push, and `remote get-url --push --all` must return that URL alone (an older git that cannot reset a multi-value `pushurl` stops here, before any push). A global `insteadOf` keyed by the same whole URL is read first and wins, so a mismatch names that rule and `AUDIT_TEST_DEBT_FORGE_HTTPS=off`.
 3. `git ls-remote -q origin HEAD` answers within 60 s — else it names `gh auth login` / `glab auth login` and the off switch (forge-https), or the ssh-agent pass-through (as-is), and the installer re-run.
 

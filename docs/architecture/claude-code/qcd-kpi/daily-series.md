@@ -8,7 +8,7 @@ The daily series keeps one value per day since the repository began, finds a QCD
 
 | Stage | Command | Writes |
 |---|---|---|
-| Backfill | `bin/qcd-kpi backfill`, run nightly | daily store, spike file |
+| Backfill | `bin/qcd-kpi backfill`, run by the cron jobs | daily store, spike file |
 | Deliver | PM injection, reading the spike file only | nothing |
 | Draw | `bin/qcd-kpi trend` | one HTML file |
 

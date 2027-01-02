@@ -389,14 +389,25 @@ The template documents every setting inline; the sections below cover only what 
   whose per-repo divergence would break the framework's own contract — `AGENTS_MAIN_ROOT`,
   `ENFORCE_WORKTREE`, `WORKFLOW_PLANS_DIR`, and similar — so those always resolve from the global `.env`.
 
-### Scheduled nightly jobs
+### Cron jobs
 
-The installer registers one nightly task (03:00) that runs the test debt audit and measures the QCD-KPI;
-set `AUDIT_TEST_DEBT_SCHEDULE=off` in `.env` and re-run the installer to remove it.
-The installer resolves `node` for the task at install time; set `NIGHTLY_JOBS_NODE` to an absolute path when it picks the wrong one (a relative path is refused).
-It resolves the bash the jobs run the same way (Git Bash on Windows); set `NIGHTLY_JOBS_BASH` to an absolute path when it picks the wrong one
-([details](docs/architecture/claude-code/qcd-kpi.md#nightly-runner)).
-The same job keeps a day-by-day series of the QCD-KPI, which `bin/qcd-kpi trend` draws as a long-term trend with sudden rises and falls marked
+An OS timer measures the QCD-KPI and runs the test debt audit at the times in `CRON_JOBS_SCHEDULE` (`3:00; 15:00` by default).
+However many PCs you use, only one per repo does this: the `repo primary host`, a PC that has a PM session of the repo.
+The installer registers the timer on that PC and removes it from the others; to move the work to another PC, run `/pm-promote` there.
+
+| Setting in `.env` | `auto` (default) | `on` / `off` |
+|---|---|---|
+| `RUN_QCD_KPI` | measures when the PC has the repo's top-level PM (PML2) | always / never |
+| `RUN_AUDIT_TEST_DEBT` | audits when the whole test suite takes more than 60 minutes | always / never |
+
+- Fast-moving QCD-KPI are measured at every scheduled time, the others once a day or once a week.
+- To stop the jobs, set both keys to `off` and re-run the installer. Disabling the timer in the OS is not enough: it is enabled again.
+- To remove the timer from a PC, run `uninstall.ps1` (Windows) or `./uninstall.sh` (macOS / Linux). It covers only the cron jobs so far.
+- When the installer picks the wrong `node` or bash, set `CRON_JOBS_NODE` or `CRON_JOBS_BASH` to an absolute path.
+- The choice of the PC is stored in the repo's `origin`. This is checked on GitHub, not yet on GitLab.
+
+How it works: [cron-jobs.md](docs/architecture/claude-code/cron-jobs.md).
+The cron jobs also keep a day-by-day series of the QCD-KPI, which `bin/qcd-kpi trend` draws as a long-term trend with sudden rises and falls marked
 ([details](docs/architecture/claude-code/qcd-kpi/daily-series.md)).
 
 ## Contributing
