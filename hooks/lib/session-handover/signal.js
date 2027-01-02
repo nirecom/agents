@@ -7,7 +7,7 @@ const { VALID_STEPS, TERMINAL_STEPS, isSettledStatus, readRawState, readState } 
 const local = require("./local-record");
 const { openTickets, inTime, pendingTicketOf, pendingAsDownstream } = require("./pending");
 
-const DEFAULT_THRESHOLD = 6;
+const DEFAULT_THRESHOLD = 10;
 const OFFER_MS = 15 * 60 * 1000;
 const NONE_LEFT = "none-left";
 const NO_SIGNAL = Object.freeze({ signal: null, both: false, offeredAt: null, nextStep: null, sessionType: null });
@@ -73,15 +73,24 @@ function reviewJustCompleted(raw) {
   return Boolean(last) && last.status === "complete" && last.seq > copied;
 }
 
+// startedByLaunch(sid) -> whether a launch started the session and the user does not have it open by hand; false when
+// that cannot be told.
+function startedByLaunch(sid) {
+  if (!require("../session-reservations/stage").launchOfSession(sid)) return false;
+  const list = require("./stop-check").sessions();
+  return Array.isArray(list) && !list.some((e) => e.sessionId === sid && e.kind === "interactive");
+}
+
 // candidateOf(sid, raw, o) -> {signal, both, nextStep, sessionType} | null, without looking at the time of the offer.
 function candidateOf(sid, raw, o) {
   const rec = local.read(sid);
   const due = compactionsDue(rec, o.threshold === undefined ? configuredThreshold() : o.threshold);
   if (require("../../pm-session/schema").isActivePm(raw)) {
-    return due ? { signal: "compactions", both: false, nextStep: null, sessionType: "pm" } : null;
+    return due && startedByLaunch(sid) ? { signal: "compactions", both: false, nextStep: null, sessionType: "pm" } : null;
   }
   const maybeReviewed = reviewJustCompleted(raw);
   if (!due && !maybeReviewed) return null;
+  if (!startedByLaunch(sid)) return null;
   const state = readState(sid);
   const current = state && currentStepOf(sid, state);
   if (!current) return null;

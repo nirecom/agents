@@ -61,8 +61,8 @@ const handover = (verb, sid) => `node "$AGENTS_MAIN_ROOT/bin/session-handover" $
 
 caseBegin("handover-approval-upstream", "bin/session-handover");
 test("the offered session runs ready and none without a prompt", async () => {
-  const sid = F.workflowAt("run_tests", { skipped: ["review_tests"] });
-  F.putControl(sid, { compactions: 6, armed_step: "write_code", offered_at: F.iso(F.T0) });
+  const sid = F.background(F.workflowAt("run_tests", { skipped: ["review_tests"] }));
+  F.putControl(sid, { compactions: F.DUE, armed_step: "write_code", offered_at: F.iso(F.T0) });
   for (const verb of ["ready", "none"]) await approved(sid, handover(verb, sid));
 });
 test("session-handover is on the allow list, so the self-script allow answers for it", () => {

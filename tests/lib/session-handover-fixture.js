@@ -103,24 +103,29 @@ function putSession(sid, o = {}) {
 }
 const dropSessions = () => fs.rmSync(path.join(CFG, "sessions"), { recursive: true, force: true });
 const putJob = (attachId, state, ...sids) => putJson(path.join(CFG, "jobs", attachId, "state.json"), { state, sessionId: sids[0], resumeSessionId: sids[1] || sids[0] });
-const spawnFile = (launchId, ext) => path.join(HOME, ".agents", "session-spawn", `${launchId}${ext}`);
-function putLaunch(launchId, attachId, env = {}) {
-  putJson(spawnFile(launchId, ".settings.json"), { env });
-  fs.writeFileSync(spawnFile(launchId, ".id"), `${attachId}\n`);
+const spawnFile = (launchId, ext, home = HOME) => path.join(home, ".agents", "session-spawn", `${launchId}${ext}`);
+function putLaunch(launchId, attachId, env = {}, home = HOME) {
+  putJson(spawnFile(launchId, ".settings.json", home), { env });
+  fs.writeFileSync(spawnFile(launchId, ".id", home), `${attachId}\n`);
   return launchId;
 }
 // launched(sid, o) -> a live background session with its job and launch records; the sid does not share the 8 digits.
+// o.home: the home directory of the process under test, when it is not HOME.
 function launched(sid, o = {}) {
   const attachId = o.attachId || crypto.randomBytes(4).toString("hex");
-  const launchId = putLaunch(o.launchId || crypto.randomUUID(), attachId, o.env);
+  const launchId = putLaunch(o.launchId || crypto.randomUUID(), attachId, o.env, o.home);
   putSession(sid, { status: o.status || "idle" });
   putJob(attachId, o.job || "running", sid);
   return { sid, attachId, launchId };
 }
+// background(sid, o) -> sid, launched: only such a session can be offered a handover.
+const background = (sid, o) => launched(sid, o).sid;
 
 // --- workflow sessions ---
 const { VALID_STEPS } = require(path.join(P.ROOT, "hooks", "workflow-state", "state-io"));
 const { buildSessionState } = require("./session-state-fixture");
+// The compaction count that is due when nothing is configured. Its value is pinned in feature-3334-handover-signal.js.
+const DUE = P.load("hooks/lib/session-handover/signal.js").parseThreshold("").value;
 // workflowAt(step, o) -> sid of a workflow session whose steps before `step` are settled; "none-left" settles all.
 function workflowAt(step, o = {}) {
   const sid = o.sid || nextSid();
@@ -165,5 +170,5 @@ function nextStep(sid, ...args) {
 module.exports = {
   P, load: P.load, TMP, HOME, CFG, REPO, TICKETS, SEC, MIN, DAY, T0, iso, git, under, cleanup, nextSid,
   putTicket, getTicket, isOpen, ticketIds, ticketFile, markerFile, clearTickets, getControl, putControl,
-  deadPid, putSession, dropSessions, sessionFile, putJob, putLaunch, launched, spawnFile, putJson, VALID_STEPS, workflowAt, mark, node, cli, nextStep,
+  deadPid, putSession, dropSessions, sessionFile, putJob, putLaunch, launched, background, spawnFile, putJson, DUE, VALID_STEPS, workflowAt, mark, node, cli, nextStep,
 };

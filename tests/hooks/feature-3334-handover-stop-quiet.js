@@ -38,7 +38,7 @@ function stop(rel, sid) {
   const r = F.node(rel, [], { input: { session_id: sid, cwd: F.REPO, hook_event_name: "Stop", transcript_path: turn(sid), last_assistant_message: TEXT, background_tasks: [] } });
   return Object.assign(r, { blocked: Boolean(r.json && r.json.decision === "block") });
 }
-const offer = (sid, armed) => F.putControl(sid, { compactions: 6, armed_step: armed, offered_at: F.iso(Date.now()) });
+const offer = (sid, armed, o) => F.putControl(F.background(sid, o), { compactions: F.DUE, armed_step: armed, offered_at: F.iso(Date.now()) });
 const ticketOf = (sid, status, issuedAt = Date.now()) => F.putTicket({ status, downstream: { sid } }, { issuedAt });
 
 // Each scene: a session at `step` in which the hook blocks a plain Stop.
@@ -84,7 +84,7 @@ for (const [hook, scene, armed] of SCENES) {
     offer(sid, armed);
     const r = await stopped(hook, sid);
     assert.deepStrictEqual([r.code, r.blocked], [0, false], r.out);
-    F.putControl(sid, { compactions: 6, hold_until: 7 });
+    F.putControl(sid, { compactions: F.DUE, hold_until: F.DUE + 1 });
     assert.ok((await stopped(hook, sid)).blocked, "never came back");
   });
   test(`${hook}: silent in a downstream that has not taken over, and only there`, async () => {
@@ -96,7 +96,7 @@ for (const [hook, scene, armed] of SCENES) {
   });
 }
 test("a broken control file silences nothing", () => {
-  const sid = at("run_tests")();
+  const sid = F.background(at("run_tests")());
   F.putControl(sid, "x");
   assert.ok(stop(C4, sid).blocked);
 });
@@ -118,7 +118,7 @@ caseEnd();
 caseBegin("handover-quiet-unshown-text", "hooks/stop-confirm-plan-guard.js");
 test("a text the user has not seen is still asked for during a handover", () => {
   const sid = V.newSession("handover");
-  offer(sid, "merge_to_main");
+  offer(sid, "merge_to_main", { home: V.base().home });
   V.placeEntry(sid, V.REPORT, "## Final Report\n- alpha");
   V.say(sid, "The close is done.");
   assert.ok(V.stop(sid, V.DISPLAY).block);
@@ -136,7 +136,7 @@ test("the progress request of a Stop is held, not lost; the one after a tool cal
   offer(sid, "review_tests");
   assert.strictEqual(go(sid, "Stop"), null);
   assert.ok(!(PF.readPressure(sid) || {}).event_cursor, "the steps count as asked for");
-  F.putControl(sid, { compactions: 6, hold_until: 7 });
+  F.putControl(sid, { compactions: F.DUE, hold_until: F.DUE + 1 });
   assert.ok(go(sid, "Stop"), "the request was lost");
   const tool = fresh();
   offer(tool, "review_tests");

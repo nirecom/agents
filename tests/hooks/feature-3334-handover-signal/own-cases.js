@@ -17,7 +17,7 @@ function due(o = {}) {
   const sid = F.nextSid();
   if (o.pm) P.seedPm(sid, P.pm({ id: `pm-${sid.slice(0, 8)}`, name: "Ops" }), {});
   else F.workflowAt("run_tests", { sid });
-  F.putControl(sid, Object.assign({ compactions: 6, offered_at: F.iso(F.T0) }, o.pm ? {} : { armed_step: "write_code" }, o.ready === false ? {} : { ready_at: F.iso(F.T0) }));
+  F.putControl(sid, Object.assign({ compactions: F.DUE, offered_at: F.iso(F.T0) }, o.pm ? {} : { armed_step: "write_code" }, o.ready === false ? {} : { ready_at: F.iso(F.T0) }));
   const s = F.launched(sid);
   let clock = F.T0 + F.SEC;
   const relays = [];
@@ -29,7 +29,7 @@ function due(o = {}) {
   const stop = (input = { background_tasks: [] }) => hook.run(Object.assign({ session_id: sid, cwd: F.REPO, hook_event_name: "Stop" }, input), deps);
   return Object.assign(s, { stop, relays, control: () => F.getControl(sid) });
 }
-const given = (s) => assert.deepStrictEqual([F.ticketIds(), s.control().hold_until, s.control().armed_step], [[], 7, undefined], "not put off to the next compaction");
+const given = (s) => assert.deepStrictEqual([F.ticketIds(), s.control().hold_until, s.control().armed_step], [[], F.DUE + 1, undefined], "not put off to the next compaction");
 const text = (out) => `${(out && out.reason) || ""}${(out && out.systemMessage) || ""}`;
 
 function stop() {
@@ -104,13 +104,27 @@ function stop() {
       assert.strictEqual(F.ticketIds().length, 1, `${name}: not tried again`);
     }
   });
-  test("an upstream that could not be stopped or restarted later is not handed over, and is told so", async () => {
+  for (const [name, spoil] of [
+    ["opened by hand", (s) => F.putSession(s.sid, { kind: "interactive" })],
+    ["no launch record", (s) => fs.rmSync(F.spawnFile(s.launchId, ".id"))],
+    ["no job record", (s) => fs.rmSync(path.join(F.CFG, "jobs", s.attachId), { recursive: true })],
+    ["an unreadable session list", () => fs.writeFileSync(F.sessionFile("broken"), "{")],
+  ]) {
+    test(`a session no handover is for ends its turn without a word: ${name}`, async (t) => {
+      t.after(() => fs.rmSync(F.sessionFile("broken"), { force: true }));
+      for (const o of [{}, { ready: false }, { pm: true }, { pm: true, ready: false }]) {
+        const s = due(o);
+        spoil(s);
+        const before = s.control();
+        assert.ok(!text(await s.stop()), JSON.stringify(o));
+        assert.deepStrictEqual([F.ticketIds(), s.relays, s.control()], [[], [], before], JSON.stringify(o));
+      }
+    });
+  }
+  test("a launched upstream that could not be stopped or restarted later is not handed over, and is told so", async () => {
     for (const [name, spoil, input] of [
-      ["opened in a terminal", (s) => F.putSession(s.sid, { kind: "interactive" })],
-      ["no launch record", (s) => fs.rmSync(F.spawnFile(s.launchId, ".id"))],
       ["no settings file", (s) => fs.rmSync(F.spawnFile(s.launchId, ".settings.json"))],
       ["a settings file of a wrong form", (s) => fs.writeFileSync(F.spawnFile(s.launchId, ".settings.json"), "[")],
-      ["no job record", (s) => fs.rmSync(path.join(F.CFG, "jobs", s.attachId), { recursive: true })],
       ["a Stop that names no background tasks", () => {}, {}],
     ]) {
       const s = due();
@@ -121,7 +135,7 @@ function stop() {
   });
   test("the next Stop of an upstream that went on by itself shows the failure and closes the ticket", async () => {
     const s = due();
-    F.putControl(s.sid, { compactions: 6, hold_until: 7 });
+    F.putControl(s.sid, { compactions: F.DUE, hold_until: F.DUE + 1 });
     const t = F.putTicket({ status: "cancelled", reason: "deadline-passed", hook_pid: F.deadPid(), upstream: { sid: s.sid, attach_id: s.attachId, launch_id: s.launchId } });
     const out = await s.stop();
     assert.ok(out.systemMessage);
@@ -150,7 +164,7 @@ function commands() {
     const s = due({ ready: false });
     assert.strictEqual(F.cli("ready", "--session", s.sid).code, 0);
     assert.ok(s.control().ready_at);
-    const idle = F.workflowAt("run_tests");
+    const idle = F.background(F.workflowAt("run_tests"));
     assert.notStrictEqual(F.cli("ready", "--session", idle).code, 0);
     assert.strictEqual(F.getControl(idle).ready_at, undefined);
     assert.deepStrictEqual(F.ticketIds(), []);
@@ -160,12 +174,12 @@ function commands() {
       assert.notStrictEqual(F.cli("none", "--session", s.sid).code, 0);
       assert.strictEqual(s.control().hold_until, undefined);
     }
-    const done = F.workflowAt("none-left");
-    F.putControl(done, { compactions: 6, armed_step: "none-left" });
+    const done = F.background(F.workflowAt("none-left"));
+    F.putControl(done, { compactions: F.DUE, armed_step: "none-left" });
     assert.strictEqual(F.nextStep(done).reason, "session-handover");
     const r = F.cli("none", "--session", done);
     assert.strictEqual(r.code, 0, r.err);
-    assert.strictEqual(F.getControl(done).hold_until, 7);
+    assert.strictEqual(F.getControl(done).hold_until, F.DUE + 1);
     assert.strictEqual(F.nextStep(done).action, "done");
   });
   test("a bad command line changes nothing and exits non-zero", () => {

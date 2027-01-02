@@ -20,11 +20,13 @@ A handover waits while background work other than the session watch is running. 
 
 | `.env` key | Default | Meaning |
 |---|---|---|
-| `SESSION_HANDOVER_COMPACTIONS` | `6` | `0` turns the compaction signal off. A value that is not a whole number counts as `6`. |
+| `SESSION_HANDOVER_COMPACTIONS` | `10` | `0` turns the compaction signal off. A value that is not a whole number counts as `10`. |
 
 ## Which sessions are handed over
 
 Only a Claude CLI background session that was started by [`/wf-spawn` or `/pm-spawn`](session-spawn.md), or by an earlier handover, is handed over automatically. The session-downstream is always a Claude CLI background session.
+
+Every other session gets neither signal, so no step is held and no message is shown. The same applies when it cannot be told how a session was started or opened.
 
 | Session-upstream | How to continue in a session-downstream |
 |---|---|
@@ -57,7 +59,7 @@ The session-upstream stays the owner. It goes on with the work, and is restarted
 | the user wrote to the session-upstream | Your message cancelled the handover. |
 | the user chose not to hand over | You approved the skip dialog. |
 
-A message starting with "This session is not handed over to a new session" means that nothing was started: for example the session was opened in a terminal, its launch record is missing, or the list of running sessions cannot be read.
+A message starting with "This session is not handed over to a new one" means that nothing was started: for example the launch settings of the session cannot be read, or Claude Code did not say whether background work is running.
 
 ### Restarting by hand
 

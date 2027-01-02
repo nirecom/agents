@@ -29,11 +29,12 @@ const decide = async (sid, [tool_name, tool_input], at = F.T0) => {
 };
 const denied = async (sid, call, at) => { const why = await decide(sid, call, at); assert.ok(why && why.includes(SKIP), `${JSON.stringify(call)}: ${why}`); return why; };
 const passes = async (sid, call, at) => assert.strictEqual(await decide(sid, call, at), null, JSON.stringify(call));
-// offered(step, armed) -> a session whose next step is `step` and whose signal holds.
+// offered(step, armed) -> a session whose next step is `step` and whose signal holds. It is at work: of an idle one the
+// settler that the exit starts would wait for the end, in the temp dir, longer than this file runs.
 function offered(step = "run_tests", armed = "write_code") {
   const sid = F.workflowAt(step, { skipped: ["review_tests"] });
-  F.putControl(sid, { compactions: 6, armed_step: armed, offered_at: F.iso(F.T0) });
-  return sid;
+  F.putControl(sid, { compactions: F.DUE, armed_step: armed, offered_at: F.iso(F.T0) });
+  return F.background(sid, { status: "busy" });
 }
 
 caseBegin("handover-gate-upstream", "hooks/gate-session-handover/upstream.js");
@@ -63,10 +64,10 @@ test("every way of recording the step is seen, and only for that step", async ()
 test("no signal, a PM session, a finished session and a broken control file hold nothing", async () => {
   const pm = F.nextSid();
   P.seedPm(pm, P.pm({ id: "pm-gate", name: "Gate" }), {});
-  F.putControl(pm, { compactions: 6 });
+  F.putControl(pm, { compactions: F.DUE });
   const broken = F.workflowAt("run_tests", { skipped: ["review_tests"] });
   F.putControl(broken, "x");
-  for (const sid of [F.workflowAt("run_tests", { skipped: ["review_tests"] }), pm, offered("none-left", "none-left"), broken, F.nextSid()]) await passes(sid, skill("run-tests"));
+  for (const sid of [F.workflowAt("run_tests", { skipped: ["review_tests"] }), pm, offered("none-left", "none-left"), broken, F.nextSid()]) await passes(F.background(sid), skill("run-tests"));
 });
 test("the hold ends 15 minutes after the offer, and with the deadline of an issued ticket", async () => {
   const sid = offered();
@@ -145,7 +146,7 @@ test("an offer is put off to the next compaction", () => {
   const sid = offered();
   skipped(sid);
   const c = F.getControl(sid);
-  assert.deepStrictEqual([c.hold_until, c.armed_step, c.offered_at], [7, undefined, undefined]);
+  assert.deepStrictEqual([c.hold_until, c.armed_step, c.offered_at], [F.DUE + 1, undefined, undefined]);
   assert.strictEqual(F.nextStep(sid).reason, "run_tests");
 });
 test("a ticket is cancelled until the stop was asked for, and not after", () => {
@@ -201,7 +202,7 @@ test("what cannot be applied is said so", () => {
     [`echo "<<${SKIP}>>"`, "x", /a reason is required/],
     [`echo "<<${SKIP}: none>>"`, "x", /placeholder/],
     [sentinel, null, /NOT recorded/],
-    [sentinel, F.workflowAt("run_tests", { skipped: ["review_tests"] }), /no handover is due/],
+    [sentinel, F.background(F.workflowAt("run_tests", { skipped: ["review_tests"] })), /no handover is due/],
   ]) {
     const [handled, message, ...more] = said(command, sid);
     assert.deepStrictEqual([handled, more], [true, []], command);
