@@ -1,5 +1,5 @@
 "use strict";
-// enforce-worktree part of tests/hooks/feature-2507-precommit-node.js (#2507). The expected
+// enforce-worktree part of tests/hooks/feature-2507-precommit-checks.js (#2507). The expected
 // wording is the current hooks/pre-commit text. The session marker modules and the exclude-check
 // module are stubbed in a temp cfgDir (resolved from context.cfgDir, as the bash hook does).
 const assert = require("node:assert");

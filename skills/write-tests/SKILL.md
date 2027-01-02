@@ -45,6 +45,7 @@ WT-8. The user's review of the written tests, per `skills/_shared/confirm-plan.m
 ## Completion
 
 - The driver asks by AskUserQuestion with `metadata.source=write-tests.gate-high` when the `/review-tests` gate holds a HIGH row; the user fixes the test or accepts the gap.
+- When the early pre-commit check stops the completion or `/review-tests`, follow the per-owner guidance of its notice.
 - A change that needs no test ends with `<<WORKFLOW_WRITE_TESTS_NOT_NEEDED: {reason}>>`, printed by `--at not-needed`.
 - Run the tests for validation only: only `tests/run-all.sh` or the `test-runner` worker is run_tests evidence.
 

@@ -32,7 +32,9 @@ non-deleted paths, narrowed at merge time (below). A check returns a verdict and
 
 The registry declares, per check: `failMode`, `agentsRepoOnly` (the check runs only in the agents
 repository), `mergeNarrowable`, `visibilityGated` (it must come after `repo-visibility`),
-`readSource` and `mutatesIndex`. `validate()` in the registry refuses a declaration that breaks
+`readSource`, `mutatesIndex` and `earlyRun` (the full report runs the check; false for one that judges
+the commit itself). Each agents-repo gate also declares `mainCheckoutDependent`: its verdict depends on
+files of the main checkout too. `validate()` in the registry refuses a declaration that breaks
 these rules, and `main.js` calls it before any check runs.
 
 ## Fail mode
@@ -140,6 +142,71 @@ An unset `CODE_LANG` loads nothing. `CODE_LANG_EXCLUDE` is a repository-root opt
 `isCoveredByEntryList()` of `hooks/lib/path-coverage-match.js` — not the basename-aware matcher of
 `shared-cmd-utils`, which a root comparison does not want; glob entries must be OS-native absolute
 paths. Without `files` / `read`, `check()` lists and reads the index through git itself.
+
+## Full report
+
+`main.js --full-report <file>` runs every `earlyRun` check to the end instead of stopping at the first
+block, and writes the result to `<file>` as JSON (`hooks/pre-commit.d/full-report.js`). The file is
+rewritten after each check, so a run cut short still leaves what it found, marked incomplete. A check
+passes its rows through the existing `details` of its verdict; without the flag nothing reads them, and
+the output and the exit code of a commit stay the same.
+
+**Hidden values.** Every line passes the outbound scanner before it leaves the process
+(`hooks/pre-commit.d/full-report/mask.js`). A hit keeps at most the leading `path:line`; when the
+private-info lists cannot be read, only the check name and a count remain. The terminal output of a
+commit is not masked.
+
+**When adding a check:** never cut a line short in a violation. The scanner cannot recognize half of a
+value, so the other half would be shown. Report `path:line` and a kind instead, as `code-lang` does.
+
+**Stale base advice.** When a `mainCheckoutDependent` gate reports a violation and the branch is
+provably behind the origin default branch, one advice line says so (`hooks/pre-commit.d/stale-base.js`).
+It reads local refs only and appears both at commit time and in the early run.
+
+## Early run
+
+The checks used to speak only at commit time, after the reviews, so a violation re-opened finished
+steps (#3085). `hooks/early-precommit-gate.js` now runs the full report where a step ends, and denies
+the call while the commit would be blocked:
+
+| Boundary | Trigger | Runs |
+|---|---|---|
+| `write_tests` | The step's completion, by `next-step` or its sentinel | Always |
+| `write_tests` | `Skill` `review-tests` | Only when this round has no recorded passage of the boundary |
+| `write_code` | The step's completion, by `next-step` or its sentinel | Always |
+| `docs` | `Skill` `review-docs` | Always |
+
+`hooks/lib/early-precommit/run.js` copies the index of the session's worktree to a temporary directory,
+runs `git add -A` on the copy and starts `main.js` on it, so untracked files are judged and the real
+index never changes. Unreferenced blobs stay in the object database until git's own cleanup. The child's
+terminal output is discarded; only the masked JSON is read.
+
+What could not be checked (a timeout, a failed check, no worktree) is told and let through: the commit
+still checks it. `WORKFLOW_OFF` skips the early run.
+
+One run on the worktree of #3085 took 8.3 s (one Windows PC, one sample, the load from other
+sessions not controlled). The hook `timeout` is 120 s, and the run gets 105 s of it.
+
+### Approval of shown violations
+
+The notice ends with the sentinel
+`<<WORKFLOW_EARLY_CHECK_ACCEPTED: step=<boundary> key=<8 hex> <reason>>>`. It is an ask-protected
+sentinel, so the user's Allow is the approval. The key comes from the boundary and the hash of the
+violation set; the handler refuses one that is not what was shown last.
+
+An approval holds only while all of these are true; otherwise it is dropped and the call stops again:
+
+- the boundary is the same;
+- the violation set is the same (line numbers do not count; the number of equal violations does);
+- the boundary has not been passed, and its step not re-opened, since the approval.
+
+**Passed** means that the call went on after the hook let it through: a complete event of the step was
+recorded, or the `Skill` started (recorded by the same hook on PostToolUse). For a step that is already
+complete, letting the call through counts at once. A run that could not be confirmed is never a
+passage that lets `review-tests` skip the checks.
+
+The commit never reads this record: an accepted violation still blocks it until it is fixed or takes
+the check's own exit.
 
 ## Section markers
 

@@ -16,7 +16,7 @@ function esc(s) {
   return out;
 }
 
-function createReport() {
+function createReport(detailLimit = DETAIL_LIMIT) {
   const body = [];
   const counts = { warn: 0, error: 0, scanned: 0, tooBig: 0 };
   return {
@@ -24,10 +24,10 @@ function createReport() {
     add(line) {
       body.push(line);
     },
-    // details(runs) — up to DETAIL_LIMIT run lines, then the remainder count.
+    // details(runs) — up to detailLimit run lines, then the remainder count.
     details(runs) {
-      runs.slice(0, DETAIL_LIMIT).forEach((r) => body.push(`  L${r.start}-L${r.end} (${r.len} comment lines)`));
-      if (runs.length > DETAIL_LIMIT) body.push(`  ... and ${runs.length - DETAIL_LIMIT} more`);
+      runs.slice(0, detailLimit).forEach((r) => body.push(`  L${r.start}-L${r.end} (${r.len} comment lines)`));
+      if (runs.length > detailLimit) body.push(`  ... and ${runs.length - detailLimit} more`);
     },
     body: () => body,
   };

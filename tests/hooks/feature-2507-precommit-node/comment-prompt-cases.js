@@ -1,5 +1,5 @@
 "use strict";
-// comment-block-size and prompt-extraction part of tests/hooks/feature-2507-precommit-node.js
+// comment-block-size and prompt-extraction part of tests/hooks/feature-2507-precommit-checks.js
 // (#2507). The comment-block CLI module, the prompt-extraction CLI module and the session marker
 // modules are stubbed in a temp cfgDir; expected text is the current hooks/pre-commit wording.
 const assert = require("node:assert");

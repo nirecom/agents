@@ -25,14 +25,15 @@ function parseMode(argv) {
   return { mode: staged ? "staged" : "all" };
 }
 
-// run({ argv, cwd, env, stdout, stderr, cfgDir, only }) -> rc; pre-commit passes its own cfgDir
-// and the staged paths it may review (only), a standalone run resolves cfgDir like the bash CLI did.
-function run({ argv = [], cwd = process.cwd(), env = process.env, stdout = process.stdout, stderr = process.stderr, cfgDir, only } = {}) {
+// run({ argv, cwd, env, stdout, stderr, cfgDir, only, detailLimit }) -> rc; pre-commit passes its own cfgDir,
+// the staged paths it may review (only) and, for a full report, how many blocks per file to list
+// (detailLimit); a standalone run resolves cfgDir like the bash CLI did.
+function run({ argv = [], cwd = process.cwd(), env = process.env, stdout = process.stdout, stderr = process.stderr, cfgDir, only, detailLimit } = {}) {
   const m = parseMode(argv);
   const dir = cfgDir || cliCfgDir(env, CFG_DIR);
   const { lines, rc } = m.skip
     ? { lines: [`${HDR}: SKIPPED — ${m.skip}`], rc: 0 }
-    : review({ mode: m.mode, cwd, env, cfgDir: dir, stderr, only });
+    : review({ mode: m.mode, cwd, env, cfgDir: dir, stderr, only, detailLimit });
   stdout.write(lines.map((l) => `${l}\n`).join(""));
   return rc;
 }

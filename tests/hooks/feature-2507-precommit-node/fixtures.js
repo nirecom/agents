@@ -1,5 +1,6 @@
 "use strict";
-// Shared fixtures of tests/hooks/feature-2507-precommit-node.js (#2507). Holds no case markers.
+// Shared fixtures of tests/hooks/feature-2507-precommit-node.js and the siblings its header names
+// (#2507). Holds no case markers.
 // Every pre-commit.d module is loaded fresh inside a test, so a missing module fails that test
 // alone; external modules (session markers, exclude-check, gate checkers) resolve from cfgDir.
 const assert = require("node:assert");
