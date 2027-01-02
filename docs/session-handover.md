@@ -71,5 +71,8 @@ Until you run it, no session is working on that task. Two sessions never work on
 ## Known limits
 
 - An alert of the session watch that is raised just as a handover of a PM session starts may be lost.
+- A race between reading the compaction signal and putting it off can delay the next offer of a handover by one compaction.
+- A stale half-closed state, where `pre_final_report_gate` is the only closing step complete, still raises the compaction signal, and the handover gate does not stop `/session-close`. The session may be handed over while it is closing.
 - Checked on Claude Code 2.1.358: restarting a stopped session under the same session ID, including one that works in a worktree, and recognizing sessions opened in a terminal.
-- Not yet checked on a real session: a complete automatic handover from start to finish, the wait of up to 360 seconds in the Stop hook, the takeover of a PM on the first prompt, and continuing after a failure that follows the stop.
+- Checked with Claude CLI background sessions and a mock model: a complete automatic handover on both signals, a PM handover twice in a row and while the session watch runs, no permission prompt in `manual` mode, and continuing after a failure that follows the stop.
+- Not checked: a handover with a real model on a real issue, and any failure after the stop other than a failed transfer of ownership. A Stop hook wait of 352 seconds was checked with a separate test hook, not with the handover hook itself.
