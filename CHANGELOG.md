@@ -752,3 +752,7 @@ Changes: #3085: What would block a commit is now reported earlier: when writing 
 ### FEATURE: PR #3413 (2027-01-02)
 Background: fix(#3326): refresh session titles composed by the hook
 Changes: #3326: The session title now follows a later change of the PM name or issue even when the model had set the same title again. To go back to an earlier automatic title and keep it, type it with `/rename`; a title equal to the current automatic one always stays automatic.
+
+### FEATURE: PR #3412 (2027-01-02)
+Background: feat(#2101): measure worker loops and shorten the writers' reading
+Changes: The test-writing and code-writing subagents now read only the parts of files they need and are told the edit limits when they start, to keep their loops shorter.;New command `bin/measure-worker-loop` reports how long subagent loops are, why, and the token consumption per merged PR.
