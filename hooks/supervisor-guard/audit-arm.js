@@ -16,6 +16,8 @@ const {
   consumeTransitions,
   inputKeyForSubCheck,
 } = require("../lib/supervisor-state-writer/audit-run");
+const { readState } = require("../lib/supervisor-state-writer");
+const { pmWaitRun } = require("../lib/pm-audit-wait");
 const { isSubCheckSettled, unshownRun } = require("../lib/audit-ledger");
 const { subCheckCovered } = require("../lib/audit-cover");
 const { inPostAlertSuppression } = require("./audit-bundle");
@@ -185,8 +187,15 @@ function formatAuditArmReason(armInfo, meta) {
   ].join("\n"));
 }
 
+// #3309: true when the run now in the slot waits for its PM, so no launch is shown for it.
+function slotWaitsForPm(sessionId) {
+  const st = readState(sessionId);
+  return pmWaitRun(st && st.audit) !== null;
+}
+
 // Shows the unshown run as-is (#2698 3-C / bundling): marks it shown, then returns its launch.
 function showUnshownRun(sessionId, unshown, meta) {
+  if (slotWaitsForPm(sessionId)) return null;
   if (!markAuditLaunchShown(sessionId, unshown.run_id)) return null;
   const armInfo = { action: "arm", ok: true, ...unshown };
   return { reason: formatAuditArmReason(armInfo, meta), armInfo };
@@ -274,7 +283,7 @@ function evaluatePhaseA(sessionId, state, ctx) {
     return unshown && !suppressed ? showUnshownRun(sessionId, unshown, meta) : null;
   }
   // Inside the window the run stays armed but unshown; 3-C shows it later.
-  if (suppressed) return null;
+  if (suppressed || slotWaitsForPm(sessionId)) return null;
   return { reason: formatAuditArmReason(armInfo, meta), armInfo };
 }
 

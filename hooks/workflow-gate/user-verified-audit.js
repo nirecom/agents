@@ -35,6 +35,7 @@ const {
 } = require("../lib/null-freshness");
 const { formatAgentModelLine } = require("../lib/role-model");
 const { withConvLang } = require("../lib/conv-lang");
+const { pmWaitRun, describePmWait } = require("../lib/pm-audit-wait");
 
 const TR_RANK = { TR1: 1, TR2: 2, TR3: 3, TR4: 4, TR5: 5, TR6: 6 };
 
@@ -131,13 +132,17 @@ function unreadableArtifactsReason(description) {
   return withConvLang(`[EM Supervisor] user_verification (TR5) audit gate: ${description}`);
 }
 
+function pmWaitReason(wait) {
+  return withConvLang(`[EM Supervisor] user_verification (TR5) audit gate: ${describePmWait(wait)}`);
+}
+
 function gateFailedReason() {
   return withConvLang("[EM Supervisor] user_verification (TR5) audit gate failed to evaluate — blocked (fail-closed).");
 }
 
 // judgeUserVerifiedAudit(sessionId, cwd) -> {action, ...}, with no side effect. action: approve |
-// arm (with what launching the run needs) | hold | unreadable (both with reason) | none (no
-// supervisor state) | error. openRun is the audit run that has not finished yet, or null.
+// arm (with what launching the run needs) | pm-wait (an arm would replace its PM's run) | hold | unreadable
+// (these three with reason) | none (no supervisor state) | error. openRun is the unfinished audit run, or null.
 function judgeUserVerifiedAudit(sessionId, hookCwd) {
   // Defense layer (#2319): a null CWD reaches computeFreshnessKey → freshness_key:null
   // → infinite TR5 arm. The primary fix is workflow-gate.js Step 1; this is
@@ -188,9 +193,11 @@ function judgeUserVerifiedAudit(sessionId, hookCwd) {
     const nullKey = !currentFk;
     const overrides = audit.block_overrides;
     const unsettled = unsettledAuditRun(audit);
-
     const openRun = unsettled || null;
-    const arm = (subChecks, narrowed, why = {}) => ({
+    const wait = pmWaitRun(audit);
+    const arm = (subChecks, narrowed, why = {}) => (wait ? {
+      action: "pm-wait", openRun, reason: pmWaitReason(wait),
+    } : {
       action: "arm", effectiveSid, plansDir, planSessionId, cwd, subChecks, narrowed,
       unsettled: why.unsettled, tr5Run, nullKey, openRun,
     });
@@ -293,5 +300,6 @@ module.exports = {
   holdReason,
   armReason,
   unreadableArtifactsReason,
+  pmWaitReason,
   gateFailedReason,
 };

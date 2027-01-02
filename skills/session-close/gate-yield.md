@@ -11,6 +11,7 @@ Read the worker's `summary`, then launch every matching agent with the Agent too
 - Do not launch an agent that is already running for this session.
 - Get `<wsid>`, the file name before `-intent.md`, by the command below; on a non-zero exit use `UNAVAILABLE`.
   - `node "$AGENTS_MAIN_ROOT/bin/plan-artifact-path" --step clarify_intent --session "<session-id>"`
+- When the gate JSON (`artifact_path`) has `audit_wait`, do not launch `supervisor-audit`; follow that text instead.
 - Put these three lines into the prompt:
   - `Session ID: <session-id>`
   - `Workflow session ID: <wsid>`

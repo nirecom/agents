@@ -51,7 +51,8 @@ const WAIT_REASONS = ["lookup-failed", "pm-id-missing", "owner-undecidable"];
 // askHint(step, reason, pms, failure?) -> the audit-wait hint of the ask route: nothing is armed; the user picks.
 // The PM and the audit method are separate questions, so choosing the conventional audit does not lose the PM.
 // Only the forge time-out classes carry a next action; any other failure shows its reason code alone.
-function askHint(step, reason, pms, failure) {
+// leftoverRunId names a run that is still open (leftover-run.js), so the hint does not say that none is armed.
+function askHint(step, reason, pms, failure, leftoverRunId) {
   const action = failure && FORGE_CLASSES().includes(failure) ? ` ${FF().nextActionOf(failure)}` : "";
   const cands = pms || [];
   const once = reason === "record-write-failed";
@@ -69,15 +70,18 @@ function askHint(step, reason, pms, failure) {
     parts.push(`Ask the user whether this one audit is the conventional supervisor audit; if yes, ${echo}.`);
   }
   if (failure || WAIT_REASONS.includes(reason)) parts.push("Waiting and rerunning next-step --gate later is also a choice.");
-  return `The destination of the plan stage audit is not decided (${safe(reason)}), so no audit is armed yet.${action} ` +
-    `${parts.join(" ")} Do not ask for plan approval and do not emit the completion sentinel yet.`;
+  const status = leftoverRunId ? `, and run ${safe(leftoverRunId)} is still open and waits for its verdict.` : ", so no audit is armed yet.";
+  const exit = leftoverRunId
+    ? ` ${require(path.join(ROOT, "hooks", "lib", "null-freshness", "acceptance")).describeAcceptanceCommand(leftoverRunId)}` : "";
+  return `The destination of the plan stage audit is not decided (${safe(reason)})${status}${action} ` +
+    `${parts.join(" ")} Do not ask for plan approval and do not emit the completion sentinel yet.${exit}`;
 }
 
 // `pm` applies the table without a choice; the other forms name a current candidate, pm-once for this run only.
 const REQUEST_RE = /^(?:(pm)|(pm|pm-once):([A-Za-z0-9_.-]+)|pm-session:([A-Za-z0-9_-]+))$/;
 
-// pickRequested(sid, value) -> {pm, once, recorded} | {subagent} | {refused, pms, failure}: the one place the gate
-// records the user's choice. once marks a choice no record holds, so the run itself has to carry it.
+// pickRequested(sid, value) -> {pm, once, recorded, pms} | {subagent, pms} | {refused, pms, failure}: the one place
+// the gate records the user's choice. once marks a choice no record holds, so the run itself has to carry it.
 function pickRequested(sid, value) {
   const m = REQUEST_RE.exec(value);
   if (!m) return { refused: "audit-route-invalid", pms: [], failure: null };
@@ -86,9 +90,10 @@ function pickRequested(sid, value) {
   else if (m[4]) explicit = { pmSession: m[4] };
   const onceAsked = m[2] === "pm-once";
   const d = PD().resolve(sid, { explicit, once: onceAsked, mayWrite: true, timeoutMs: GATE_OWNER_TIMEOUT_MS });
-  if (d.dest === "none") return { subagent: true };
-  if (d.dest === "pm") return { pm: d.pm, once: explicit !== null && (onceAsked || d.row === 1), recorded: d.recorded };
-  return { refused: d.failure || d.reason, pms: d.pms, failure: d.failure };
+  const pms = d.pms || [];
+  if (d.dest === "none") return { subagent: true, pms };
+  if (d.dest === "pm") return { pm: d.pm, once: explicit !== null && (onceAsked || d.row === 1), recorded: d.recorded, pms };
+  return { refused: d.failure || d.reason, pms, failure: d.failure };
 }
 
 // decideArm(sid, step, ctx, j) -> {route, arm, pm} | {route:"ask", reason, pms, failure} | {released}: the arm
@@ -122,5 +127,6 @@ function decideArm(sid, step, ctx, j) {
 }
 
 module.exports = {
-  routeOf, decideArm, pickRequested, askHint, setRequestedRoute, requestedRoute, GATE_OWNER_TIMEOUT_MS,
+  routeOf, decideArm, pickRequested, askHint, setRequestedRoute, requestedRoute, findingsOf, readDestination,
+  GATE_OWNER_TIMEOUT_MS,
 };

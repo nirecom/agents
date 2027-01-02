@@ -12,6 +12,7 @@ const { run: spawnRun } = require("../spawn");
 const { tryWriteLog } = require("../worker-log");
 const { controlPath } = require("../../../hooks/workflow-state/state-io/control-dir");
 const { auditLaunchLines } = require("../../../hooks/lib/audit-launch-lines");
+const { pmWaitRun, describePmWait } = require("../../../hooks/lib/pm-audit-wait");
 const { isValidOutcomeEntry, normalizeHome, outcomeLabel } = require("../../../hooks/lib/issue-identity");
 
 const REPORT_TIMEOUT_MS = 30000;
@@ -264,6 +265,7 @@ function run(payload, ctx) {
   let alertPhase = null;
   let auditPhase = null;
   let auditLines = [];
+  let auditWait = null;
 
   if (stateRead.kind === "corrupt") {
     // Fail closed: the gate exists to withhold the Final Report while a
@@ -281,7 +283,10 @@ function run(payload, ctx) {
     auditPhase = audit.phase;
     findings.push(...alert.findings, ...audit.findings);
     gateAction = audit.gateAction === "yield" ? "yield" : alert.gateAction;
-    if (audit.gateAction === "yield") auditLines = auditLaunchLines(sessionId, state);
+    if (audit.gateAction === "yield") {
+      auditWait = pmWaitRun(state.audit);
+      auditLines = auditLaunchLines(sessionId, state);
+    }
     const auditRunId =state.audit && typeof state.audit === "object" ? state.audit.audit_run_id : null;
     for (const [which, repair] of [["alert", alert.repair], ["audit", audit.repair]]) {
       if (repair === null) continue;
@@ -296,7 +301,11 @@ function run(payload, ctx) {
   try {
     const gatePath = controlPath(sessionId, "session-close-gate.json", { forWrite: true });
     // The launch lines go here, not into `summary`: the dispatcher cuts that at 300 characters.
-    const gate = { gate_action: gateAction, ...(auditLines.length > 0 ? { audit_launch: auditLines } : {}) };
+    const gate = {
+      gate_action: gateAction,
+      ...(auditLines.length > 0 ? { audit_launch: auditLines } : {}),
+      ...(auditWait ? { audit_wait: describePmWait(auditWait) } : {}),
+    };
     written = fsguard.writeFile(gatePath, `${JSON.stringify(gate, null, 2)}\n`);
   } catch (e) {
     return {

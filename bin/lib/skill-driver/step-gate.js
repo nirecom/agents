@@ -22,9 +22,10 @@ function stepGate(c, stepName) {
   const shown = relay(r.out);
   const action = oneLine(kv.GATE_ACTION);
   if (r.code !== 0) halt("blocked", shown, whyOf(NEXT_STEP, r));
+  // An open run of an earlier plan stage is about that stage, so the audit answers come before the owner check.
+  if (AUDITS.includes(action)) halt(action, shown, `${stepName} waits for an audit; follow GATE_HINT. ${UNTRUSTED}`);
   const owner = (/^["']?([a-z_]+)(?=:|["']?$)/.exec(kv.REASON || "") || [])[1];
   if (owner && owner !== stepName) halt("stop", shown, `the gate is about ${owner}, not ${stepName}`);
-  if (AUDITS.includes(action)) halt(action, shown, `${stepName} waits for its audit; follow GATE_HINT. ${UNTRUSTED}`);
   if (action === "none") halt("stop", shown, `next-step --gate has no gate for ${stepName}`);
   if (action !== "proceed" && action !== "ask") halt("blocked", shown, `next-step --gate answered ${action || "no GATE_ACTION"}, which ${stepName} has no branch for`);
   return { action, shown };

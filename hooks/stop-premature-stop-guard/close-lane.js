@@ -3,6 +3,7 @@
 
 const { auditLaunchLines } = require("../lib/audit-launch-lines");
 const { openAgentLaunches } = require("../lib/background-wait");
+const { pmWaitRun, describePmWait } = require("../lib/pm-audit-wait");
 const { readSince } = require("../lib/verbatim-display/query");
 const { readSupervisor } = require("../lib/verbatim-display/findings-state");
 
@@ -25,13 +26,17 @@ function isRunning({ agent, armedAt }, input) {
 }
 
 // closeLane(sid, input) -> {pass: true} while every unfinished review runs in the background, {note} when a review
-// has to be launched first, {} when only /session-close is left.
+// has to be launched first, {} when only /session-close is left. An audit run that waits for its PM (#3309) is
+// never launched: it adds `notice` to the pass, or its text to the note of the other review.
 function closeLane(sid, input) {
   const state = readSupervisor(sid);
   if (state === null) return { note: `The review state is broken. ${launchNote(["supervisor"])}` };
-  const pending = REVIEWS.map((r) => ({ agent: r.agent, ...pick(state[r.section], r) })).filter((r) => IN_FLIGHT.has(r.phase));
-  if (pending.length === 0) return {};
+  const wait = pmWaitRun(state.audit);
+  const pending = REVIEWS.map((r) => ({ agent: r.agent, ...pick(state[r.section], r) }))
+    .filter((r) => IN_FLIGHT.has(r.phase) && !(wait && r.agent === "supervisor-audit"));
+  if (pending.length === 0 && !wait) return {};
   const idle = pending.filter((r) => !isRunning(r, input)).map((r) => r.agent);
+  if (wait) return idle.length === 0 ? { pass: true, notice: describePmWait(wait) } : { note: `${launchNote(idle)}\n${describePmWait(wait)}` };
   if (idle.length === 0) return { pass: true };
   return { note: launchNote(idle, idle.includes("supervisor-audit") ? auditLaunchLines(sid, state) : []) };
 }

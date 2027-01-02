@@ -8,6 +8,7 @@
 const { ARTIFACT_NAMES } = require("./diff-fingerprint");
 const { NON_BLOCK_TERMINAL_VERDICTS, UNSETTLED_AUDIT_PHASES } = require("./supervisor-state-schema");
 const A = require("./null-freshness/acceptance");
+const { pmWaitRun, describePmWait } = require("./pm-audit-wait");
 
 const { isNonEmptyString, isPlainObject, storedTriggerKey, safeRunId, safeVerdict, safePhase } = A;
 
@@ -80,7 +81,9 @@ function hasArtifactComparand(tr5Run, currentArtifactKeys) {
 function unsettledAuditRun(audit) {
   if (!audit || typeof audit !== "object") return null;
   if (!UNSETTLED_AUDIT_PHASES.includes(audit.audit_phase)) return null;
-  return { id: isNonEmptyString(audit.audit_run_id) ? audit.audit_run_id : null, phase: audit.audit_phase };
+  const run = { id: isNonEmptyString(audit.audit_run_id) ? audit.audit_run_id : null, phase: audit.audit_phase };
+  const pmWait = pmWaitRun(audit);
+  return pmWait ? { ...run, pmWait } : run;
 }
 
 function unreadableArtifacts(freshness) {
@@ -146,6 +149,7 @@ function describeUnsettled(unsettled) {
   const phase = safePhase(u.phase);
   const head = `a newer audit run (${id || "unknown"}, ${phase}) has no verdict yet, ` +
     "so changes since the TR5 verdict cannot be ruled out (fail-closed).";
+  if (u.pmWait) return `${head} ${describePmWait(u.pmWait)}`;
   if (phase === "frozen") return `${head} Run bin/pr-link again to arm a fresh audit.`;
   return `${head} Run agents/supervisor-audit.md for ${id || "that run"}, then retry.`;
 }

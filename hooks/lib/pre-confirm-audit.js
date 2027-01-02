@@ -249,5 +249,5 @@ function formatPmRequest(runId, step, pm) {
 
 module.exports = {
   AUDIT_RUN_CAP, CAP_CONFIRM_VERDICTS, triggerForPlanStep, judgeStage, armStage, acceptedOnError, formatLaunch, formatPmRequest,
-  lastStageRun, isCapConfirmAcceptable, auditAdmits,
+  lastStageRun, isCapConfirmAcceptable, auditAdmits, countOf,
 };

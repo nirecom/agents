@@ -100,8 +100,11 @@ order; the approval hash is untouched. `hooks/lib/pre-confirm-audit.js` owns the
   cap, an acceptance counts only while its `trigger_key` equals the stage's current
   key. After the cap, the acceptance of the stage's last run counts whatever the
   key, because past the cap the user takes over the judgment: a plan edited after
-  that acceptance passes the gate with no further audit. TR4 / TR5 runs are never
-  accepted as `UNSETTLED`, and the TR5 release rules below are unchanged. Past the cap the
+  that acceptance passes the gate with no further audit. A run whose cause is
+  `pre-confirm:` is accepted as `UNSETTLED` even when it inherited TR4–TR6 from a deferred run:
+  the acceptance pins only the plan stage's key, so the inherited range stays unjudged and the next
+  TR5 audit covers it (#3309). A run that TR4–TR6 started is never accepted as `UNSETTLED`, and the
+  TR5 release rules below are unchanged. Past the cap the
   sentinel also takes the stage name in place of a run id ([stage form](supervisor-audit-input-key.md#stage-form-acceptance)).
 - **CONFIRM Allow acceptance.** Past the cap, with the stage's CONFIRM gate ON, the
   CONFIRM Allow records the acceptance of the stage's last run when it is a terminal
@@ -129,6 +132,8 @@ order; the approval hash is untouched. `hooks/lib/pre-confirm-audit.js` owns the
   The owners of every closed issue are asked in one batched lookup, so the issue count does not eat into the time bound. The gate runs outside the hook budget and waits longer (`GATE_OWNER_TIMEOUT_MS`) than the write judgment (`OWNER_TIMEOUT_MS`): on a slow forge a PM write can be refused after the gate routed to that PM, and a rerun settles it (accepted asymmetry, fail-closed).
   The arm records the destination as a `route:pm-dest` finding, and `WORKFLOW_CONVENTIONAL_AUDIT_CHOSEN` arms a new counted run with a `user:pm-review-fallback` finding, both in the arm's own commit, so no run exists without its route.
   The PM writes from its own session with `--audit-run-id`; `hooks/lib/pm-review-writer.js` accepts it only for the run's recorded destination, when that PM is still a decided owner candidate (an owner lookup that fails for some issues keeps the candidates it decided; a PM outside them is refused), and never on a fallback run. The CLI stamps its findings with reporter `pm:<PM sid>`, and those reporters are reserved: a subagent's finding that claims one is restamped `supervisor-audit`.
+  A plan audit run still open after its stage (#3309) has one decider of the next operation, `next-step --gate` (`bin/workflow/lib/next-step/leftover-run.js`); every other route only shows the wait and points there. It answers in this order: an undecided `--audit-route` choice asks; a destination that still holds the run waits; an undecided owner asks; a stage another run already judged, or one at its cap, offers only the acceptance; otherwise the run is replaced for the current PM or the subagent.
+  While a run waits for its PM the TR5 gate does not arm: an arm would replace that run, so the PM could no longer write its verdict and the run would end without one.
 
 ### Declared-files snapshot (#2448)
 
