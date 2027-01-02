@@ -58,9 +58,11 @@ What holds for every session started this way:
 - It starts in the main worktree of the repository, even when the command runs in a linked worktree.
 - It always starts in the `manual` permission mode, so it waits for you at every permission request.
 - Its first command is `/wf-init` with the issues, or `/pm-init` with the name, the issues and the theme.
+- A [session handover](session-handover.md) starts its session with `/resume-session --from` instead. A session started
+  with `/wf-init` or `/pm-init` cannot use `--from`: it already has workflow steps or a PM of its own.
 
 Only you can start a PM session. The model can run `/wf-spawn` after a permission dialog, but it can start neither a PM
-session nor `claude --bg` itself.
+session nor `claude --bg` itself. A session handover only moves a PM session that already runs to a session-downstream.
 
 ### PM names and themes
 
@@ -121,7 +123,8 @@ Set these in the global `.env` of the main worktree of this repository. The comm
   `WORKFLOW_SESSION_MODEL` applies from the next turn.
 - After the start, `/effort` and `/model` change the values for that session. `/effort` also saves the value as your
   default for new sessions; sessions started by these commands still use the value in `.env`.
-- One workflow session takes 1 of `MAX_SESSIONS_PER_HOST`, and one PM session takes 0.25.
+- One workflow session takes 1 of `MAX_SESSIONS_PER_HOST`, and one PM session takes 0.25. A session handover is not
+  refused for this limit, because its session replaces a running one.
 
 ### Local LLM
 
@@ -177,8 +180,9 @@ Each start writes a settings file to `~/.agents/session-spawn/<launch id>.settin
 the same name. It gives the session its environment, and `claude respawn` reads it again. With `--local-llm` it can hold
 credentials, so never share it.
 
-The files are deleted automatically: a later start removes them once the session has been seen ended for 120 hours. To
-delete them earlier by hand, both of these must hold:
+The files are deleted automatically: a later start removes them once the session has been seen ended for 120 hours.
+Files that a handover may still need to restart its session-upstream are kept. To delete them earlier by hand, both of these
+must hold:
 
 - `claude agents` shows that the session has ended.
 - You will not run `claude respawn` on it. Without the file, start a new session with `wf-spawn` or `pm-spawn` instead.

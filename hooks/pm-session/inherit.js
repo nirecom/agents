@@ -50,6 +50,10 @@ function upstreamOf(sid, args) {
 // wantsInherit(sid, args) -> whether the writer takes the PM lock for this /resume-session at all.
 const wantsInherit = (sid, args) => upstreamOf(sid, args) !== null;
 
+// namesTicket(args) -> whether an automatic handover runs (#3334): its own command inherits the PM once the
+// session-upstream has stopped, so the typed prompt writes nothing.
+const namesTicket = (args) => /(?:^|\s)--ticket(?=\s|=|$)/.test(String(args || ""));
+
 // Carried to the new generation as they are (#2942, #3205): the PM id and name, and the notify-side bookkeeping;
 // the PM level record keeps its at values (#3056), so the new generation holds the old one's rank.
 const CARRIED_KEYS = ["id", "name", "repo","legacy_tags", "meta_children", "seen_notifications", "pml2", "pml2_notices"];
@@ -123,4 +127,21 @@ function inherit(sid, args, nowMs, input, deps, opts) {
   return { pm, context: C.note("inherit", pm, lines, home), notice, via, delivery: { route, handoverFrom: upSid } };
 }
 
-module.exports = { inherit, wantsInherit };
+// undoInherit({from, to}) -> whether `to` held the PM it inherited from `from`: `from` becomes the current generation
+// again. Both keys go: with the successor key alone, the later current_since of `to` would still win. The caller holds
+// the PM lock. Running it again changes nothing.
+function undoInherit({ from, to }) {
+  const pmOf = (rec) => (rec && rec.pm && typeof rec.pm === "object" ? rec.pm : null);
+  const down = pmOf(io.readRawState(to));
+  const held = !!down && down.upstream_session_id === from;
+  if (held) {
+    io.updateTopLevel(to, (rec) => { if (pmOf(rec) && rec.pm.upstream_session_id === from) delete rec.pm; });
+  }
+  const up = pmOf(io.readRawState(from));
+  if (up && up.successor_session_id === to && !pmOf(io.readRawState(to))) {
+    io.updateTopLevel(from, (rec) => { if (pmOf(rec) && rec.pm.successor_session_id === to) delete rec.pm.successor_session_id; });
+  }
+  return held;
+}
+
+module.exports = { inherit, wantsInherit, namesTicket, undoInherit };

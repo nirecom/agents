@@ -10,11 +10,15 @@ const path = require("path");
 const NEXT_STEP_PATH = path.join(__dirname, "..", "..", "bin", "workflow", "next-step");
 const CACHE_ONLY_FLAG = "--jev-cache-only";
 
-// spawnNextStep(args, {timeout, stderr}) -> the spawnSync result, or null when next-step is missing.
-// stderr: "pipe" keeps next-step's stderr; the default discards it.
+// spawnNextStep(args, {timeout, stderr, repoDir}) -> the spawnSync result, or null when next-step is missing.
+// stderr: "pipe" keeps next-step's stderr; the default discards it. repoDir: the checkout whose evidence next-step
+// reads, when it is not the caller's own.
 function spawnNextStep(args, opts = {}) {
   if (!fs.existsSync(NEXT_STEP_PATH)) return null;
+  const where = opts.repoDir
+    ? { cwd: opts.repoDir, env: Object.assign({}, process.env, { CLAUDE_PROJECT_DIR: opts.repoDir }) } : {};
   return require("child_process").spawnSync(process.execPath, [NEXT_STEP_PATH, ...args, CACHE_ONLY_FLAG], {
+    ...where,
     timeout: opts.timeout,
     encoding: "utf8",
     stdio: ["ignore", "pipe", opts.stderr === "pipe" ? "pipe" : "ignore"], windowsHide: true,

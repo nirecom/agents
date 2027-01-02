@@ -20,6 +20,8 @@ const L = require(path.join(HOOKS, "lib", "session-wait", "list"));
 const { resolveOwnerRepoFromOrigin } = require("../forge-issue-links");
 const store = require("./store");
 const { judge, lastActivityOf } = require("./judge");
+const { WATCH_COMMAND } = require("./hint");
+const { pendingTicketOf } = require(path.join(HOOKS, "lib", "session-handover", "pending"));
 
 const MIN_MS = 60000;
 const SLICE_MS = MIN_MS;
@@ -156,7 +158,7 @@ function alertText(found, { homeRepo, badFile }) {
     ...found.stalled.map((s) => `STALLED session=${s.sid} name=${word(s.name)} issue=${issue(s.issue)} idle_min=${Math.floor(s.idleMs / MIN_MS)} transcript=${oneLine(s.path)}`),
     ...found.closed.map((w) => `WAIT_CLOSED session=${w.sid} name=${word(w.name)} issue=${issue(w.own)} on=${w.on.map(issue).join(",")}`),
     ...(badFile ? [`The watch record was broken and was moved to ${oneLine(badFile)}; an alert already given may come again.`] : []),
-    'NEXT_COMMAND=node "$AGENTS_MAIN_ROOT/bin/pm-watch" run',
+    `NEXT_COMMAND=${WATCH_COMMAND}`,
     "First run NEXT_COMMAND with the Bash tool's run_in_background: true, then handle this alert.",
     "",
   ].join("\n");
@@ -195,6 +197,11 @@ async function watchLoop(watch, nextAt, { sid, pmId, homeRepo, d }) {
     const judged = held.failed ? held : attempt("judgment skipped until the next one", () => look(sid, held.value, homeRepo, d));
     const found = judged.value;
     const alert = Boolean(found) && found.stalled.length + found.closed.length > 0;
+    // An alert given while the session waits to be handed over would be lost with it (#3334).
+    if (pendingTicketOf(sid, d.now())) {
+      nextAt = now + SLICE_MS;
+      continue;
+    }
     // The marks, the next time and the release are one write before the output: an alert is never given twice or lost.
     const patch = { next_at: now + d.intervalMs };
     if (alert) Object.assign(patch, { registration: null, stalls: found.stalls, waits: found.waits });

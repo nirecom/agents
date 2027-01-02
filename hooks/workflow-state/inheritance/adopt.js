@@ -8,7 +8,7 @@ const { readState, readRawState, normalizeStateVersion, VALID_STEPS } = require(
 const { projectState } = require("../state-io/projection");
 const { isEffectivelyPendingStep, LOOKAHEAD_ORIGIN } = require("../lifecycle");
 const { listRecentContextCandidates } = require("./candidates");
-const { applyInheritance, INHERIT_ORIGIN, GRANULARITY_CONTEXT_INDEPENDENT_ONLY, CARRIED_DOWNSTREAM_KINDS } = require("./apply");
+const { applyInheritance, INHERIT_ORIGIN, GRANULARITY_FULL, GRANULARITY_CONTEXT_INDEPENDENT_ONLY, CARRIED_DOWNSTREAM_KINDS } = require("./apply");
 const { abortUpstreamsFor } = require("../workflow-abort");
 const { judgeInheritanceGranularity } = require("./granularity");
 const repoIdentity = require("../../lib/repo-identity");
@@ -19,6 +19,10 @@ const repoIdentity = require("../../lib/repo-identity");
 // is reported, not fatal) while `all-pending` and `delivered` — statements
 // about the WORK itself — stay hard refusals.
 const DEGRADABLE_RESUMABILITY_REASONS = Object.freeze(["intent-artifact-missing"]);
+
+// A handover continues work that is running, so neither says the record must not be reused.
+const HANDOVER_IGNORED_REASONS = Object.freeze(["delivered", "intent-artifact-missing"]);
+const FINAL_REPORT_ENV = "final-report-env.json";
 
 // Records a re-adopt may replace: where the process runs and on which model are
 // re-carried by the copy, and a pending or lookahead-only mark claims no finished work.
@@ -149,7 +153,9 @@ function readRawOrNull(sid) {
   }
 }
 
-// adoptState({ downstreamSid, upstreamSid }) → { ok: true, ... } | { ok: false, error }
+// adoptState({ downstreamSid, upstreamSid, handover? }) → { ok: true, ... } | { ok: false, error }
+// handover: { checkout } of an automatic handover ticket (#3334). Only a full copy is accepted, judged against that
+// checkout; a delivered session-upstream is accepted, and it is neither aborted nor are its notes rewritten.
 //
 // Being named on a command line is not evidence: overwrite protection and
 // resumability are re-checked here, and the granularity is decided from where
@@ -176,7 +182,11 @@ function adoptState(opts) {
   }
 
   const { evaluateResumability } = require("../effective-state");
-  const verdict = evaluateResumability(upstreamState);
+  const handover = (opts && opts.handover) || null;
+  const evaluated = evaluateResumability(upstreamState);
+  const verdict = handover && evaluated && HANDOVER_IGNORED_REASONS.includes(evaluated.reason)
+    ? { eligible: true, reason: null }
+    : evaluated;
   const degradedReason = verdict && !verdict.eligible
     && DEGRADABLE_RESUMABILITY_REASONS.indexOf(verdict.reason) !== -1
     ? verdict.reason
@@ -190,15 +200,21 @@ function adoptState(opts) {
   }
 
   const downstreamCtx = downstreamContextOf(downstreamState);
-  const judged = judgeInheritanceGranularity(downstreamCtx && downstreamCtx.cwd, upstreamState, repoIdentity);
+  const judged = judgeInheritanceGranularity(
+    downstreamCtx && downstreamCtx.cwd, handover ? { cwd: handover.checkout } : upstreamState, repoIdentity);
   // Evidence accepted only through the degradation path is unproven, so it never
   // travels at full granularity wherever the session-downstream runs.
   const granularity = degradedReason !== null ? GRANULARITY_CONTEXT_INDEPENDENT_ONLY : judged.granularity;
+  if (handover && granularity !== GRANULARITY_FULL) {
+    return { ok: false, error: `this session does not run in the checkout of the handover (${judged.repo_verdict})` };
+  }
+  const notesWorktree = handover ? null : worktreeOf(upstreamSid);
 
   let result;
   try {
     result = applyInheritance(downstreamSid, downstreamState.created_at, upstreamSid, {
       granularity,
+      keepCleanup: !!handover,
       // Re-checked under the lock: a record landing between the two reads must still refuse.
       precheck: (precheckDownstreamState) => {
         const v = checkOverwriteAllowed(precheckDownstreamState, upstreamSid);
@@ -209,6 +225,10 @@ function adoptState(opts) {
     if (e instanceof AdoptionRefusedError) return { ok: false, error: e.message };
     return { ok: false, error: `adoption failed: ${(e && e.message) || String(e)}` };
   }
+  if (handover && !copyFinalReportEnv(upstreamSid, downstreamSid)) {
+    return { ok: false, error: `${FINAL_REPORT_ENV} could not be copied from session-upstream ${upstreamSid}` };
+  }
+  if (notesWorktree) reassignNotes(downstreamSid, notesWorktree);
   return {
     ok: true,
     error: null,
@@ -217,8 +237,32 @@ function adoptState(opts) {
     repo_verdict: judged.repo_verdict,
     degraded_reason: degradedReason,
     inheritance: result || null,
-    session_upstream_aborts: abortAdoptedUpstreams(downstreamSid),
+    session_upstream_aborts: handover ? [] : abortAdoptedUpstreams(downstreamSid),
   };
+}
+
+function worktreeOf(sid) {
+  try {
+    return require("../resolve-worktree-path").resolveSessionWorktreePath(sid);
+  } catch (_) {
+    return null;
+  }
+}
+
+// Fail-open: the ancestor check of every reader still resolves a line left behind.
+function reassignNotes(sid, worktreePath) {
+  try {
+    require("../../lib/notes-session-owner").reassignNotesSession({ sid, worktreePath });
+  } catch (_) { /* fail-open */ }
+}
+
+// /session-close needs the file while final_report is open and cannot make it again. Returns false only on a failed write.
+function copyFinalReportEnv(upstreamSid, downstreamSid) {
+  const entry = readState(downstreamSid).steps.final_report;
+  if (entry && ["complete", "skipped"].includes(entry.status)) return true;
+  const { readSidecar, writeSidecar } = require("../../lib/control-sidecar");
+  const env = readSidecar(upstreamSid, FINAL_REPORT_ENV);
+  return env === null || writeSidecar(downstreamSid, FINAL_REPORT_ENV, env);
 }
 
 // The session-downstream now owns the work, so every live session-upstream in its chain is aborted and every

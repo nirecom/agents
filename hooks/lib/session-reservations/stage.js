@@ -38,6 +38,20 @@ const idOf = (record, boundId) => { const id = record.spawn.short_id || boundId;
 const isLaunched = (id, backgroundRecord, sessionId) => sessionId.slice(0, 8).toLowerCase() === id
   || (!!backgroundRecord && backgroundRecord.ids.includes(sessionId));
 
+// launchOfSession(sessionId) -> {launch_id, attach_id} of the launch that started the session, or null (#3334). The
+// background record must exist: the first 8 digits of a session ID alone may belong to another launch.
+function launchOfSession(sessionId) {
+  let names;
+  try { names = fs.readdirSync(path.dirname(launchIdFile("x"))); } catch { return null; }
+  for (const name of names.filter((n) => n.endsWith(".id"))) {
+    const launchId = name.slice(0, -".id".length);
+    const id = readBoundId(launchId);
+    const record = id && readBackgroundRecord(claudeConfigDir(), id);
+    if (record && isLaunched(id, record, sessionId)) return { launch_id: launchId, attach_id: id };
+  }
+  return null;
+}
+
 // stageOf(record, {live, boundId, backgroundRecord, nowMs, currentDir}) -> {stage, id, sessionId}. live: sid -> kindOf of
 // hooks/lib/session-census.js. currentDir false: the launch used another Claude dir, so live cannot show its session.
 // stage: launching (no ID yet) | expired (no ID by the deadline) | held (ID, end not confirmed) | ended |
@@ -73,4 +87,4 @@ function isLaunchOf(record, sessionId) {
   return isLaunched(id, readBackgroundRecord(toWindowsPath(spawn.claude_dir), id), sessionId);
 }
 
-module.exports = { stageOf, stageNow, isLaunchOf, launchIdFile, isLaunched, isCurrentDir, ENDED };
+module.exports = { stageOf, stageNow, isLaunchOf, launchOfSession, launchIdFile, isLaunched, isCurrentDir, ENDED };

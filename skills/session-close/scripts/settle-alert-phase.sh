@@ -26,16 +26,28 @@ run_or_report() {
 run_or_report "alert close" node "$SCRIPT_CHECKOUT_ROOT/bin/supervisor-write-alert" \
     --session-id "$SESSION_ID" --set-alert-phase closed
 
-# The notes backup carries the session id the WORKTREE recorded, which differs
-# from the closing session's own id whenever the work spanned two sessions.
+# The work of this session ran under every ancestor's id too (#3197).
+ANCESTORS="$(node -e 'const [root, sid] = process.argv.slice(1);
+const { readState } = require(root + "/hooks/workflow-state/state-io");
+const { stateAncestors } = require(root + "/hooks/workflow-state/state-ancestry");
+process.stdout.write(stateAncestors(readState(sid)).filter((v) => v !== sid).join("\n"));' \
+    "$SCRIPT_CHECKOUT_ROOT" "$SESSION_ID" 2>/dev/null || true)"
+close_worktree_session() {
+    run_or_report "worktree-session alert close" node "$SCRIPT_CHECKOUT_ROOT/bin/supervisor-write-alert" \
+        --session-id "$1" --set-alert-phase closed --clear-alert-armed-at
+}
+while IFS= read -r ancestor; do
+    [[ -z "$ancestor" ]] || close_worktree_session "$ancestor"
+done <<< "$ANCESTORS"
+
+# A notes backup that names no ancestor still names the session the WORKTREE recorded.
 WSID=""
 if [[ -n "$NOTES_BACKUP" && -f "$NOTES_BACKUP" ]]; then
     WSID="$(awk '/^Session-ID:/{sub(/^Session-ID:[[:space:]]*/,""); sub(/\r/,""); print; exit}' \
         "$NOTES_BACKUP" 2>/dev/null || true)"
 fi
-if [[ -n "$WSID" && "$WSID" != "$SESSION_ID" ]]; then
-    run_or_report "worktree-session alert close" node "$SCRIPT_CHECKOUT_ROOT/bin/supervisor-write-alert" \
-        --session-id "$WSID" --set-alert-phase closed --clear-alert-armed-at
+if [[ -n "$WSID" && "$WSID" != "$SESSION_ID" && $'\n'"$ANCESTORS"$'\n' != *$'\n'"$WSID"$'\n'* ]]; then
+    close_worktree_session "$WSID"
 fi
 
 run_or_report "audit clear" node "$SCRIPT_CHECKOUT_ROOT/bin/supervisor-write-audit" \

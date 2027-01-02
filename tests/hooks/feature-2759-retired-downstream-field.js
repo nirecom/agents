@@ -210,6 +210,15 @@ const SAMPLE = {
   step_reentry: { step: "research", cause: "reset", trigger_id: "f2759:1" },
   reentry_ask: { target: "research", steps: ["research"], tool_use_id: "toolu_f2759" },
   reentry_approval: { step: "research", reason: "approved by user" },
+  upstream_b_choice: { dialog_id: "codex-review-loop.upstream-inconsistency", format: "detail-plan", review_run: { cycle: 1, reentry: 0, round: 1 }, concern: { kind: "reviewer", id: "c1" }, return_step: "outline", tool_use_id: "toolu_f2759" },
+  upstream_b_ask_skip: { target: "outline", upstream_b_seq: 1, tool_use_id: "toolu_f2759" },
+  review_residual_accept: { step: "review_tests", formats: ["test-review"], reason: "residual accepted" },
+  reentry_note: { step: "research", cause: "reset", searched: ["docs/x.md"] },
+  session_wait_set: { refs: [{ repo: "o/r", number: 1 }], by: "user" },
+  session_wait_clear: { by: "user" },
+  plan_confirmed: { step: "outline", artifact_sha256: "a".repeat(64) },
+  plan_impact_verdict: { key: "0a1b2c3d", versions: { clarify_intent: null, outline: null, detail: null }, by: "agent", result: "none", return_step: null, reason: "nothing to fix", fixes: [] },
+  session_handover: { signal: "review_tests", outcome: "established", ticket_id: "c0000000-0000-4000-8000-000000000001" },
 };
 const eventOf = (kind, over) => Object.assign({ kind, provenance: "observed", origin: "f2759" }, SAMPLE[kind], over);
 const FORMS = Object.keys(SAMPLE).map((kind) => [kind, eventOf(kind)]).concat([

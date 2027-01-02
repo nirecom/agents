@@ -23,12 +23,13 @@ function recordedStatusLines(sessionId) {
   ];
 }
 
-// derivedStatusLines(state, sessionId) -> one line per step the gates see differently from the record (#1681).
-function derivedStatusLines(state, sessionId) {
+// derivedStatusLines(state, sessionId, worktree) -> one line per step the gates see differently from the record (#1681).
+// worktree: the checkout of the session, or null for CLAUDE_PROJECT_DIR.
+function derivedStatusLines(state, sessionId, worktree) {
   if (!state || !state.steps) return [];
   let snapshot;
   try {
-    const repoDir = process.env.CLAUDE_PROJECT_DIR;
+    const repoDir = worktree || process.env.CLAUDE_PROJECT_DIR;
     const { resolveSessionProfile } = require("../workflow-state/session-profile");
     snapshot = reconcileEffectiveState(state, sessionId, {
       resolveAll: true, repoDir, profile: resolveSessionProfile(state, sessionId, { repoDir }),

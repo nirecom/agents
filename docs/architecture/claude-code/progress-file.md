@@ -52,6 +52,12 @@ Before #2748 a session-downstream could write its own `<sid>-session-progress.md
 
 Subagents never write the file: only the main conversation holds the context the file preserves.
 
+### Stocktaking around a handover
+
+Right before a session handover and right after a resume, the model takes stock of the whole file: stale facts go, and facts no other file holds are added. A [session handover](../../session-handover.md) asks for this before it starts.
+
+The file speaks of earlier sessions, and a resumed session may read a dismissal there that concerns another one (#3125). The `/resume-session --from` view therefore carries `standing`, a text built from the state files alone that says which session this is, its role and what it took over. Where the two differ, `standing` holds.
+
 ## Sync and recovery
 
 `session-progress.md` is a synced artifact of plan-sync (`syncedArtifactNames()` in the registry), like the plan files. `hooks/show-plan-link.js` records its project host and syncs it silently on every Edit/Write — no plan link, no turn marker, nothing shown — inside the same sync budget as the plans of that call ([plan-sync.md](plan-sync.md)).
@@ -144,6 +150,8 @@ Measured over 98 sessions (21 days, transcripts over 200KB): active transcript g
 
 - The time joins `compactions_at` (the last 20 kept).
 - `compaction_pending` is set only on the first compaction since `last_update_at`; later ones are left to the volume limits, already halved by the compaction risk signal.
+
+Outside the active period too, the hook counts each compaction of the main conversation toward a [session handover](../../session-handover.md).
 
 ### Compaction burst
 

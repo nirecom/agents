@@ -5,7 +5,6 @@
 //   --at remove --result removed|failed | leftover --result removed|refused | orphan --result not-empty | pull --result failed
 // No deletion is printed before the backup pass has ended well; the cleanup itself is in worktree-end-driver/cascade.js.
 
-const fs = require("node:fs");
 const F = require("../../../bin/lib/skill-driver/frame");
 const R = require("../../../bin/lib/skill-driver/release");
 const { printedDispatch } = require("../../../bin/lib/skill-driver/worker-payload");
@@ -110,17 +109,6 @@ function rescue(c) {
   return stop("the user keeps the worktree; nothing is removed");
 }
 
-// The worktree notes may name an earlier session than the one that ends here.
-function sessionOfNotes(c, wt) {
-  let text = "";
-  try {
-    text = fs.readFileSync(`${wt}/WORKTREE_NOTES.md`, "utf8");
-  } catch (e) {
-    need(e.code === "ENOENT", `WORKTREE_NOTES.md cannot be read: ${e.message}`);
-  }
-  return (/^Session-ID:[ \t]*([\w-]+)[ \t]*\r?$/m.exec(text) || [])[1] || c.sid;
-}
-
 function capture(s, sid) {
   const command = tool(`${SCRIPTS}/capture-env.sh`, s.wt, R.ownerRepo(s.wt), `${s.main}/.worktree-backup/${s.branch}`, sid);
   return [
@@ -131,7 +119,7 @@ function capture(s, sid) {
 }
 
 function leave(c, s, notice) {
-  const sid = sessionOfNotes(c, s.wt);
+  const { sid } = c;
   const body = [
     notice,
     step(`Append every outstanding finding to ${s.wt}/WORKTREE_NOTES.md per rules/mid-workflow-findings.md; append nothing after this.`),

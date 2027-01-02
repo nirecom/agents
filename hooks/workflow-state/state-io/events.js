@@ -35,7 +35,12 @@ const EVENT_KINDS = [
   "session_wait_clear",
   "plan_confirmed",
   "plan_impact_verdict",
+  "session_handover",
 ];
+
+// session_handover (#3334): carried by the copy, so the `review_tests` signal works once in a session chain.
+const HANDOVER_SIGNALS = ["review_tests", "compactions"];
+const HANDOVER_OUTCOMES = ["established", "failed", "skipped"];
 
 const SESSION_WAIT_REFS_MAX = 10;
 const WAIT_REPO_RE = /^[^/\s]+\/[^/\s]+$/;
@@ -145,6 +150,7 @@ const REQUIRED_FIELDS = {
   session_wait_clear: ["by"],
   plan_confirmed: ["step", "artifact_sha256"],
   plan_impact_verdict: ["key", "versions", "by", "result", "return_step", "reason", "fixes"],
+  session_handover: ["signal", "outcome", "ticket_id"],
 };
 
 function validateWaitRefs(refs) {
@@ -198,6 +204,20 @@ function validateWorkflowAbortHandover(event) {
     throw new InvalidEventError("event.origin must be adopt-auto or abort-cli (kind=workflow_abort_handover)");
   }
   validateDownstreamSessionId(event);
+}
+
+// ticket_id is null when the handover was skipped before a ticket was issued.
+function validateSessionHandover(event) {
+  if (!HANDOVER_SIGNALS.includes(event.signal)) {
+    throw new InvalidEventError("event.signal must be one of: " + HANDOVER_SIGNALS.join(", "));
+  }
+  if (!HANDOVER_OUTCOMES.includes(event.outcome)) {
+    throw new InvalidEventError("event.outcome must be one of: " + HANDOVER_OUTCOMES.join(", "));
+  }
+  const unissued = event.ticket_id === null && event.outcome === "skipped";
+  if (!unissued && !require("../../lib/session-handover/ticket").isTicketId(event.ticket_id)) {
+    throw new InvalidEventError("event.ticket_id must be a ticket id, or null when outcome=skipped");
+  }
 }
 
 // Throws InvalidEventError when `event` is not a well-formed stream record.
@@ -272,6 +292,7 @@ function validateEvent(event) {
   if (event.kind === "workflow_aborted") validateWorkflowAborted(event);
   if (event.kind === "workflow_abort_handover") validateWorkflowAbortHandover(event);
   if (event.kind === "session_wait_set") validateWaitRefs(event.refs);
+  if (event.kind === "session_handover") validateSessionHandover(event);
   if (event.kind === "worktree") {
     if (!WORKTREE_TRANSITIONS.includes(event.transition)) {
       throw new InvalidEventError("event.transition must be one of: " + WORKTREE_TRANSITIONS.join(", "));

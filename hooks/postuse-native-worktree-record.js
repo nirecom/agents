@@ -14,6 +14,16 @@ const fs = require("fs");
 
 const { readHookInput, readFailOpenDiagnostic } = require("./lib/read-stdin");
 
+// `noted` comes only with a line left unconfirmed; it is agent-written, so an invalid id is never echoed.
+function reportKeptLine({ noted }, input) {
+  const { isValidSid } = require("./workflow-state/state-ancestry");
+  if (!isValidSid(noted)) return;
+  const text = `[worktree-notes] The Session-ID line of WORKTREE_NOTES.md was left unchanged because session ${noted} could not be confirmed as an ended predecessor of this session; to take over its work, type \`/resume-session --from ${noted}\`.`;
+  const { withConvLangForToolCall } = require("./lib/conv-lang-tool-call");
+  const hookSpecificOutput = { hookEventName: "PostToolUse", additionalContext: withConvLangForToolCall(text, input) };
+  fs.writeSync(1, `${JSON.stringify({ hookSpecificOutput })}\n`);
+}
+
 if (require.main === module) {
   const r = readHookInput();
   if (r.kind !== "ok") {
@@ -52,6 +62,10 @@ if (require.main === module) {
       appendEvents(sid, [
         Object.assign({}, base, { worktree_path: ctx.worktree_path, path_source: ctx.path_source }),
       ]);
+      if (transition === "entered") {
+        const { reassignNotesSession } = require("./lib/notes-session-owner");
+        reportKeptLine(reassignNotesSession({ sid, worktreePath: ctx.worktree_path, claimEnded: true }), input);
+      }
     } else {
       // An exit with no usable path of its own: the hook process is not standing in
       // the worktree that was left, so the path recorded on the most recent entry is

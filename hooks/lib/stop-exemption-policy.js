@@ -9,6 +9,8 @@
 const EXEMPTION_MATRIX = Object.freeze({
   "workflow-off":      { c4: true,  c2: false, nextStep: true,  promptNotify: false },
   "next-step-paused":  { c4: true,  c2: false, nextStep: true,  promptNotify: false },
+  // #3334: the session hands over to a fresh one, and its own Stop hook asks for what comes next.
+  "session-handover":  { c4: true,  c2: true,  nextStep: true,  promptNotify: false },
   // #2935 S8: a presentation awaits its sentinel (hooks/lib/stop-block-priority.js); the confirm
   // guard's continue outranks C4 (and Jev under it) and supervisor-guard. nextStep/promptNotify:false
   // — the recommendation and the notifier are unchanged; only the Stop blockers yield.

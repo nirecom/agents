@@ -98,8 +98,10 @@ try {
 const state = waitForState();
 if (state) {
   add(() => adoptLines(state));
-  add(() => derivedStatusLines(state, sessionId));
-  add(() => ["", nextActionLine(sessionId, dl, TAIL_RESERVE_MS)]);
+  // A session brought back after a failed handover starts in the main worktree (#3334), whose evidence is not its own.
+  const worktree = require("./workflow-state/resolve-worktree-path").resolveSessionWorktreePath(sessionId);
+  add(() => derivedStatusLines(state, sessionId, worktree));
+  add(() => ["", nextActionLine(sessionId, dl, TAIL_RESERVE_MS, worktree)]);
   add(() => resumeHintLines(dl, TAIL_RESERVE_MS));
   add(() => require("./session-start/cron-jobs-requests").run({ sessionId, cwd: hookCwd, deadline: dl, reserveMs: TAIL_RESERVE_MS }));
 }

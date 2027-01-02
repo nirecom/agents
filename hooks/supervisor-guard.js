@@ -93,6 +93,10 @@ if (require.main === module) {
   try {
     if (require("./lib/stop-block-priority").yieldsToPresentation(sessionId, input.cwd)) process.exit(0);
   } catch (_) { /* fail-open */ }
+  // #3334: a session handing over is asked only by the handover's own Stop hook.
+  try {
+    if (require("./lib/session-handover/signal").isHandingOver(sessionId)) process.exit(0);
+  } catch (_) { /* fail-open */ }
 
   let state = null;
   try {

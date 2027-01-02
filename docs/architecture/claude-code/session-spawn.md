@@ -23,9 +23,23 @@ The launcher closes them with a reservation taken under one lock, and a settings
 | `bin/wf-spawn` | terminal, or the `/wf-spawn` skill through a permission dialog | user and model |
 | `bin/pm-spawn` | terminal | user |
 | `hooks/user-prompt-submit-pm-spawn.js` | a typed `/pm-spawn` | user |
+| `bin/session-handover` | a [session handover](../../session-handover.md) ticket | the handover program |
 
-All three call `spawnSession()` of `bin/lib/session-spawn/index.js`, the one place that holds the order of a launch.
+All four call `spawnSession()` of `bin/lib/session-spawn/index.js`, the one place that holds the order of a launch.
 `refusal.js` owns every reason code, its exit code and its way out.
+
+### Handover start
+
+A handover replaces a running session, so it goes through the same launcher with a ticket instead of arguments. Kind,
+name and issues come from the ticket and the state of the session-upstream (`handover.js`). The checked ticket changes
+four judgments:
+
+- **`pm-origin` is skipped.** The user started the PM session-upstream; the session-downstream only continues it.
+- **`pm-name-taken` ignores the session-upstream's own PM.** Any other holder of the name still refuses.
+- **Room is not checked** (`MAX_SESSIONS_PER_HOST`, `no-capacity`), and the duplicate check ignores the
+  session-upstream and the fixer reservations it claimed. It stops once the session-downstream takes over.
+- **The local LLM choice is copied** from the launch settings of the session-upstream. When they cannot be read, the
+  start is refused as `handover-launch-record`.
 
 A typed prompt reaches only a UserPromptSubmit hook, so it proves that the user asked. A command cannot prove that. For
 this reason `bin/pm-spawn` requires a TTY on stdin and no `CLAUDECODE` or `CLAUDE_CODE_SESSION_ID`, and two hooks stop
@@ -138,7 +152,9 @@ folder is readable by the user only on POSIX, since a local LLM file can carry c
 
 `claude respawn` reads the settings file again, so it must outlive the session. Every launch sweeps: it notes in
 `.ended` when a session is first seen ended, and deletes the files when it is still ended 120 hours later. A session
-seen alive again loses its `.ended`. When the session list cannot be read, nothing is deleted.
+seen alive again loses its `.ended`. When the session list cannot be read, nothing is deleted. A failed handover restarts
+the session-upstream with these files, so the sweep keeps every launch named by an open handover ticket, and deletes
+nothing when such a ticket cannot be read.
 
 ## Dependence on formats that are not public
 

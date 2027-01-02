@@ -47,6 +47,8 @@ const CODES = {
   "main-root-unknown": [4, () => ["The main worktree of the agents checkout cannot be found.", RETRY_DIRECT]],
   "no-repository": [4, (d) => [`The main worktree of ${d.cwd} cannot be found.`, "Run the command inside a git repository."]],
   "claude-config-dir": [4, () => ["CLAUDE_CONFIG_DIR is not the absolute path of an existing folder.", "Fix or unset CLAUDE_CONFIG_DIR, then retry."]],
+  "handover-ticket": [3, (d) => [`The session handover cannot start a session: ${d.problem}.`]],
+  "handover-launch-record": [4, () => ["The settings file the session-upstream was launched with cannot be read, so its model choice is unknown."]],
   "pm-origin": [3, () => [
     "A PM session is started only by the user.",
     "Type /pm-spawn in a Claude Code session, or run pm-spawn directly in a terminal.",

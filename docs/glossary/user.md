@@ -156,7 +156,7 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 - **Related**: [workflow.md](../architecture/claude-code/workflow.md)
 
 ### QCD fixer session
-- **Definition**: A workflow session that PML2 assigns to fix a QCD-KPI that broke its QCD-KPI threshold.
+- **Definition**: A workflow session that PML2 assigns to fix a QCD-KPI that crossed its QCD-KPI threshold.
 - **Related**: [architecture/claude-code/qcd-kpi.md](../architecture/claude-code/qcd-kpi.md#fixer-reservations)
 
 ### QCD max fixer sessions
@@ -166,7 +166,7 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 ### QCD-KPI
 
 - **Definition**: An indicator of the quality, cost or delivery of the agents workflow, defined in a QCD-KPI set and measured by the cron jobs; more are added over time, and aggregates such as `bin/step-durations` output count as QCD-KPI too.
-  A PM session sees the broken ones in its injected QCD-KPI block.
+  A PM session sees the ones that crossed their QCD-KPI threshold in its injected QCD-KPI block.
 - **Related**: [architecture/claude-code/qcd-kpi.md](../architecture/claude-code/qcd-kpi.md)
 
 ### QCD-KPI backfill
@@ -195,7 +195,7 @@ Entry criteria and form: [rules/docs/glossary.md](../../rules/docs/glossary.md).
 
 ### QCD-KPI threshold
 
-- **Definition**: The two lines of one QCD-KPI: WARN asks for action (Actions to take) and HARD makes the countermeasure the top priority. A line breaks when any one of its terms breaks, and `.env` can override it.
+- **Definition**: The two lines of one QCD-KPI: WARN asks for action (Actions to take) and HARD makes the countermeasure the top priority. A line is crossed when any one of its terms is crossed, and `.env` can override it.
 - **Related**: [architecture/claude-code/qcd-kpi.md](../architecture/claude-code/qcd-kpi.md#judgment)
 
 ### real-Claude test

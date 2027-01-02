@@ -45,6 +45,14 @@ try {
   }, "compaction");
 } catch (_e) { /* fail-open */ }
 
+// #3334: counted outside the workflow active period too, since a PM session hands over as well.
+// A subagent's compaction says nothing about the session's own context.
+if (!hookInput.input.agent_id) {
+  try {
+    require("./lib/session-handover/signal").noteCompaction(sessionId);
+  } catch (_e) { /* fail-open */ }
+}
+
 // #2594: point at session-progress.md (path only — never created here) and leave the compaction's
 // pending state for hooks/progress-nudge.js. Outside the workflow active period: nothing.
 let progressLine = null;

@@ -1,8 +1,9 @@
 "use strict";
-// spawnSession({kind, argv, text, origin, cwd, deadline}) -> Promise<{ok: true, attachId, name, searchKey, warnings} |
+// spawnSession({kind, argv, text, origin, cwd, deadline, handover}) -> Promise<{ok: true, attachId, name, searchKey, warnings} |
 // {ok: false, exitCode, reason, lines, name}> (#3380): the one place that holds the order of a launch.
 // Everything that can refuse comes before the reservation, and .id is written before the lock of confirmSpawn is taken,
-// so a stop in between leaves nothing that counts as free. origin: "terminal" (argv) | "hook" (text typed by the user).
+// so a stop in between leaves nothing that counts as free. origin: "terminal" (argv) | "hook" (text typed by the user) |
+// "handover" (handover: {ticketId}, #3334; the ticket stands in for the user, the capacity and its own session-upstream).
 // deadline: the process.uptime() in ms by which all must have ended, or null; its reserves are taken off first.
 
 const fs = require("fs");
@@ -25,6 +26,7 @@ const { childEnv, sessionEnv } = require("./env");
 const settingsFile = require("./settings-file");
 const { launch, resolveClaude } = require("./launch");
 const { refuse } = require("./refusal");
+const { handoverOf } = require("./handover");
 
 const WAIT_MS = Object.freeze({ origin: 2000, gateway: 1000, census: 5000, lock: 15000, claude: 30000, settle: 15000 });
 const HOOK_RESERVE_MS = Object.freeze({ claude: 4000, settle: 1000, output: 700 });
@@ -49,13 +51,13 @@ function clockOf(deadline) {
   };
 }
 
-function checkPm(parsed, origin) {
+function checkPm(parsed, origin, exceptKey) {
   // session-id-ssot: waived (presence check) — an inferred id would refuse the user's own terminal
-  if (origin !== "hook" && (process.env.CLAUDECODE || process.env.CLAUDE_CODE_SESSION_ID || process.stdin.isTTY !== true)) stop("pm-origin");
+  if (origin !== "hook" && !parsed.handover && (process.env.CLAUDECODE || process.env.CLAUDE_CODE_SESSION_ID || process.stdin.isTTY !== true)) stop("pm-origin");
   let entries;
   try { entries = readablePmEntries(); } catch (e) { stop("pm-state-unreadable", { problem: e.message }); }
   try {
-    return assertNameFree(parsed.name, entries, { done: migrationDone() });
+    return assertNameFree(parsed.name, entries, { done: migrationDone(), exceptKey });
   } catch (e) {
     return stop("pm-name-taken", { problem: e.message });
   }
@@ -99,9 +101,11 @@ function sweepOld(clock) {
 
 function reserve(plan, launchId, clock) {
   const where = { reservationsFile: reservationsFile(), sessionsDir: path.join(plan.claudeDir, "sessions") };
+  const { handover } = plan.parsed;
   let r;
   try {
     r = reserveSpawn({
+      handover: handover && { upstreamSid: handover.fromSid },
       kind: plan.parsed.kind, issues: plan.issues, name: plan.parsed.name, launchId, claudeDir: plan.claudeDir, nowMs: Date.now(), maxWaitMs: clock.before("lock"),
       census: () => takeCensusDetail({ strictList: true, atMs: Date.now(), budgetMs: clock.before("census") }),
     });
@@ -148,25 +152,40 @@ async function start(plan, launchId, id, clock) {
   return { ok: true, attachId: run.attachId, name, searchKey, warnings: [...plan.warnings, ...warnings] };
 }
 
+const shownRefs = (parsed) => parsed.shown || parsed.refs;
+// Only a handover can start a workflow session with no issue.
+const isNameless = (parsed) => parsed.kind === "workflow" && shownRefs(parsed).length === 0;
+const upstreamTag = (parsed) => parsed.handover.fromSid.slice(0, 8);
+
 function nameOf(parsed) {
-  return fitName([parsed.kind === "pm" ? `pm ${parsed.name}` : "wf", ...parsed.refs.map(refLabel)].join(" "));
+  const subject = isNameless(parsed) ? [upstreamTag(parsed)] : shownRefs(parsed).map(refLabel);
+  return fitName([parsed.kind === "pm" ? `pm ${parsed.name}` : "wf", ...subject].join(" "));
 }
 
 // searchKeyOf(parsed) -> the part of the name that stays when the title hook replaces it. A later issue may be cut there.
-const searchKeyOf = (parsed) => (parsed.kind === "pm" ? parsed.name : `#${parsed.refs[0].number}`);
+function searchKeyOf(parsed) {
+  if (parsed.kind === "pm") return parsed.name;
+  return isNameless(parsed) ? upstreamTag(parsed) : `#${shownRefs(parsed)[0].number}`;
+}
+
+function parsedOf(o) {
+  if (o.origin === "handover") return handoverOf(o);
+  const parsed = o.origin === "hook" ? args.parsePmText(o.text) : args[o.kind === "pm" ? "parsePmTerminal" : "parseWf"](o.argv);
+  return parsed.ok ? { ok: true, parsed } : parsed;
+}
 
 // planOf(o, clock) -> everything the launch needs, with nothing written yet.
 async function planOf(o, clock) {
-  const parsed = orStop(o.origin === "hook" ? args.parsePmText(o.text) : args[o.kind === "pm" ? "parsePmTerminal" : "parseWf"](o.argv));
+  const { parsed, exceptKey } = orStop(parsedOf(o));
   const root = config.pinMainRoot();
   if (!root) stop("main-root-unknown");
-  const warnings = parsed.kind === "pm" ? checkPm(parsed, o.origin) : [];
+  const warnings = parsed.kind === "pm" ? checkPm(parsed, o.origin, exceptKey) : [];
   const cwd = toWindowsPath(o.cwd);
   const folder = config.mainRootOf(cwd, clock.before("origin"));
   if (!folder) stop("no-repository", { cwd });
   const issues = keysOf(parsed.refs, folder, clock);
   const values = orStop(config.readSpawnConfig(parsed.kind, parsed.localLlm));
-  checkMax();
+  if (!parsed.handover) checkMax();
   const { claudeDir, claudeJson } = orStop(config.resolveClaudeDir());
   const claude = resolveClaude(process.env);
   if (!claude) stop("no-claude");

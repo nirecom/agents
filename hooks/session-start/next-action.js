@@ -20,12 +20,13 @@ function parseNextStep(stdout) {
   return out;
 }
 
-function nextActionLine(sessionId, dl, reserveMs) {
+// repoDir: the worktree of the session, or null to keep the hook's own.
+function nextActionLine(sessionId, dl, reserveMs, repoDir) {
   let action = DEFAULT_ACTION;
   try {
     const timeout = dl.sliceMs(CHILD_CAP_MS, reserveMs);
     if (timeout > 0) {
-      const r = require("../lib/next-step-spawn").spawnNextStep(["--session", sessionId], { timeout });
+      const r = require("../lib/next-step-spawn").spawnNextStep(["--session", sessionId], { timeout, repoDir });
       if (r && r.status === 0 && r.stdout) {
         const kv = parseNextStep(r.stdout);
         if (kv.ACTION === "done") action = "All steps complete. Run /session-close.";

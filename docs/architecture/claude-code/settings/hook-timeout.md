@@ -98,6 +98,7 @@ Traced by running each hook on a deny-side and a permitted-side input with every
 | `gate-reset-from-sentinel` | allow-deny hook | あり (with limit) | git, through the workflow session id resolver and the evidence probes that reconcile the current step; past the limit it asks instead of allowing |
 | `check-japanese-in-docs` | allow-deny hook | あり (with limit) | git (and a forge query) to tell a private repo |
 | `gate-worktree-notes-lang` | allow-deny hook | あり (with limit) | git (and a forge query) to tell a private repo |
+| `gate-session-handover` | allow-deny hook | あり (with limit) | git, through the evidence probes that reconcile the session-upstream's current step for the handover signal; past the limit it asks instead of allowing |
 | `enforce-system-ops`、`block-main-audit-verdict` | allow-deny hook | なし (none) | Pattern match over the command text; no child process, no file scan |
 | `block-memory-direct`、`block-history-direct`、`block-shell-config`、`block-tests-direct`、`block-send-user-file`、`block-pm-state-write` | allow-deny hook | なし (none) | Path and command-text checks plus the session state file; no child process, no file scan |
 | `enforce-issue-create` | allow-deny hook | あり (with limit) | Command-text classification plus a read of the named final artifact and its claim record; no child process |

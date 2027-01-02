@@ -45,6 +45,10 @@ When the request also says to tell the user something, say only that one sentenc
 
 Run the same check when the context window is nearly full or the session is being handed to another agent.
 
+Take stock of the whole file right before a session handover and right after a resume, automatic or manual alike:
+- Remove what is no longer true or needed.
+- Add what the next session needs and no other file holds.
+
 ## Who writes
 
 Only the main conversation writes session-progress.md.

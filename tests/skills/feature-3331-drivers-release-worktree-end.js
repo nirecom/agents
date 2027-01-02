@@ -150,14 +150,26 @@ test("worktree-end: files that were not preserved are the user's decision", () =
 caseEnd();
 
 caseBegin("worktree-end: the environment is captured for the right session and commit", "skills/worktree-end/scripts/worktree-end-driver.js");
-test("worktree-end: the session of the worktree notes is used", () => {
-  const notes = path.join(X.repo.wt, "WORKTREE_NOTES.md");
-  fs.writeFileSync(notes, "# Notes\r\nSession-ID: sid-other\r\n");
-  expectList(backedUp().r, [...captured("sid-other"), ...toRemove("sid-other")]);
-  fs.writeFileSync(notes, "# Notes\nSession-ID:\n");
-  expectList(backedUp().r, [...captured("<sid>"), ...toRemove("<sid>")]);
-  fs.rmSync(notes);
-});
+// #3197: the driver is always given --session, so the session of the notes never replaces it.
+for (const c of [
+  { name: "name its session-upstream", line: "Session-ID: sid-other\r", ancestors: ["sid-other"] },
+  { name: "name an unrelated session", line: "Session-ID: sid-other\r", ancestors: [] },
+  { name: "name no session", line: "Session-ID:", ancestors: [] },
+]) {
+  test(`worktree-end: the session it was called with is used when the worktree notes ${c.name}`, () => {
+    const notes = path.join(X.repo.wt, "WORKTREE_NOTES.md");
+    fs.writeFileSync(notes, `# Notes\n${c.line}\n`);
+    try {
+      const { sid } = begin();
+      const file = path.join(E.W.stateDir, `${sid}.json`);
+      fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), previous_session_ids: c.ancestors }));
+      call("backup", sid, { result: "dry_run_complete" });
+      expectList(call("backup", sid, { result: "copied" }), [...captured("<sid>"), ...toRemove("<sid>")]);
+    } finally {
+      fs.rmSync(notes);
+    }
+  });
+}
 test("worktree-end: only a bootstrap delivery passes its own commit", () => {
   const head = E.W.git(X.repo.wt, "rev-parse", "HEAD").trim();
   const argv = (sid) => [X.repo.wt, "example/widget", `${X.repo.main}/.worktree-backup/${X.repo.branch}`, sid].map(H.norm);

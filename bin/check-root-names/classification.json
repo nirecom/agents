@@ -350,6 +350,14 @@
     {"file":"bin/lib/pm-watch/run.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command a PM session runs, which names the tool of the agents main checkout"},
     {"file":"tests/lib/pm-watch-fixture.js","allow":[],"forms":["agents-root-subpath"],"reason":"holds the command line the watch prints, which names a tool of the agents main checkout"},
     {"file":"tests/hooks/feature-2944-dashboard-display.js","allow":[],"forms":["agents-root-subpath"],"reason":"feeds the Stop hook the command line the model runs, which names the tool of the agents main checkout"},
+    {"file":"bin/workflow/lib/next-step/handover-hold.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command the model runs, which names the tool of the agents main worktree"},
+    {"file":"hooks/gate-session-handover/upstream.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command the model runs, which names the tool of the agents main worktree"},
+    {"file":"hooks/session-handover-prompt.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command the model runs, which names the tool of the agents main worktree"},
+    {"file":"hooks/stop-session-handover/own-signal.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command the model runs, which names the tool of the agents main worktree"},
+    {"file":"tests/bin/feature-3334-handover-inherit.js","allow":[],"forms":["agents-root-subpath"],"reason":"asserts the watch command and feeds the approval hook the handover commands, which name tools of the agents main worktree"},
+    {"file":"tests/hooks/feature-3334-handover-approval.js","allow":[],"forms":["agents-root-subpath"],"reason":"compares settings.json hook commands and feeds the hooks the handover commands, which name the agents main worktree"},
+    {"file":"tests/hooks/feature-3334-handover-gate.js","allow":[],"forms":["agents-root-subpath"],"reason":"feeds the hook the command text a user types, which names a tool of the agents main worktree"},
+    {"file":"tests/hooks/feature-3334-handover-signal/own-cases.js","allow":[],"forms":["agents-root-subpath"],"reason":"feeds the Stop hook a background task running the watch command, which names a tool of the agents main worktree"},
     {"file":"bin/github-issues/sync-labels.sh","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"copied from the agents repository: reaches the forge detector of the agents main worktree","repo":"dotfiles"}
   ]
 }

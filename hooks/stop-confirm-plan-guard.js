@@ -69,6 +69,10 @@ function main() {
   const { resolveSessionId } = require("./workflow-state");
   const sid = resolveSessionId({ sessionIdFromInput: input.session_id, transcriptPath: input.transcript_path });
   if (!sid) process.exit(0);
+  // #3334: a session handing over is asked only by the handover's own Stop hook.
+  try {
+    if (require("./lib/session-handover/signal").isHandingOver(sid)) process.exit(0);
+  } catch (_) { /* fail-open */ }
 
   const pending = require("./lib/presentation-pending").pendingPresentation(sid, { cwd: input.cwd, deadline: judgeUntil });
   const followUp = followUpReason(sid, input, workUntil);

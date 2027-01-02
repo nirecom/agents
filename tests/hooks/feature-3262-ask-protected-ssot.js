@@ -59,7 +59,8 @@ test("settings.json ask <<WORKFLOW_ rows equal the SSOT askRow set both ways", (
   // #3314: GLOSSARY_ACCEPTED is retired (24 -> 23).
   // #2929: PLAN_IMPACT_USER_VERDICT adds one row (23 -> 24).
   // #3085: EARLY_CHECK_ACCEPTED adds one row (24 -> 25).
-  assert.strictEqual(ASK_ROWS.length, 25, `25 ask rows expected, saw ${ASK_ROWS.length}`);
+  // #3334: SESSION_HANDOVER_SKIPPED adds one row (25 -> 26).
+  assert.strictEqual(ASK_ROWS.length, 26, `26 ask rows expected, saw ${ASK_ROWS.length}`);
   assert.ok(!ASK_NAMES.includes("RUN_TESTS_BASELINE_UNOBSERVED_ACCEPTED"), "#3093: the retired sentinel has no ask row");
   const entries = entriesOf(need(SSOT, "ASK_PROTECTED"));
   const ssotRows = entries.map((e) => e.askRow).sort();

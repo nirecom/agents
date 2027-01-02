@@ -8,6 +8,7 @@ const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
 const { toWindowsPath } = require("../../../hooks/lib/branch-diff");
+const { childEnv } = require("./env");
 
 const PERMISSION_MODE = "manual";
 const STARTED_RE = /^\s*backgrounded\s+\S+\s+([0-9a-f]{8})(?![0-9a-z])/im;
@@ -46,10 +47,9 @@ function outcomeOf(output, { code, timedOut }) {
   return { status: !timedOut && code !== 0 ? "failed" : "unconfirmed", attachId: null, output };
 }
 
-// launch({claude, prompt, name, config, settingsPath, cwd, env, timeoutMs}) ->
+// runClaude(claude, args, {cwd, env, timeoutMs}) ->
 // Promise<{status: "started" | "failed" | "unconfirmed", attachId, output}>.
-function launch({ claude, prompt, name, config, settingsPath, cwd, env, timeoutMs }) {
-  const args = ["--bg", "-n", name, "--permission-mode", PERMISSION_MODE, "--model", config.model, "--effort", config.effort, "--settings", settingsPath, prompt];
+function runClaude(claude, args, { cwd, env, timeoutMs }) {
   return new Promise((resolve) => {
     const chunks = [];
     let size = 0;
@@ -83,4 +83,15 @@ function launch({ claude, prompt, name, config, settingsPath, cwd, env, timeoutM
   });
 }
 
-module.exports = { launch, resolveClaude };
+// launch({claude, prompt, name, config, settingsPath, cwd, env, timeoutMs}) -> the result of runClaude.
+function launch({ claude, prompt, name, config, settingsPath, ...where }) {
+  return runClaude(claude, ["--bg", "-n", name, "--permission-mode", PERMISSION_MODE, "--model", config.model, "--effort", config.effort, "--settings", settingsPath, prompt], where);
+}
+
+// resume({claude, sessionId, prompt, cwd, env, timeoutMs}) -> the result of runClaude (#3334). No other flag: the
+// session keeps its ID and reads its own launch settings only without them.
+function resume({ claude, sessionId, prompt, cwd, env, timeoutMs }) {
+  return runClaude(claude, ["--resume", sessionId, "--bg", prompt], { cwd, env: childEnv(env), timeoutMs });
+}
+
+module.exports = { launch, resume, resolveClaude };

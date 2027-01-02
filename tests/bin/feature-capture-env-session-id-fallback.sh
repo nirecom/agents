@@ -10,6 +10,9 @@
 
 set -u
 
+# capture-env.sh prefers the caller's session to the notes (#3197): without this the result depends on who runs the test.
+unset CLAUDE_CODE_SESSION_ID CLAUDE_SESSION_ID
+
 SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="$SCRIPT_CHECKOUT_ROOT/skills/worktree-end/scripts/capture-env.sh"
 

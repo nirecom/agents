@@ -21,6 +21,9 @@ const C4_EXEMPTIONS = [
   { id: "workflow-off",      phase: "session", test: (c, d) => d.isWorkflowOff(c.sid) },
   { id: "next-step-paused",  phase: "session",
     test: (c, d) => d.isNextStepPaused(c.sid, currentStepOf(c.sid)) },
+  // #3334: the handover's own Stop hook speaks for this turn; both lanes yield to it.
+  { id: "session-handover", phase: "session",
+    test: (c, d) => typeof d.isHandingOver === "function" && d.isHandingOver(c.sid) === true },
   // The next two rows yield to a Stop guard that is about to ask. They come before pre-workflow-init and
   // step-in-flight, whose lanes can still block (mechanism failure, Jev consult) in the same Stop.
   // #2935 S8: the confirm guard's continue outranks C4 and Jev while an approval is awaited.
@@ -86,10 +89,11 @@ function buildExemptionDeps() {
   const { isUserDialogTurn } = require("../lib/user-dialog-turn");
   const isPmSession = (sid) => require("../pm-session/schema").hasPmMark(require("../workflow-state/state-io").readRawState(sid));
   const { yieldsToPresentation, yieldsToVerbatimDisplay } = require("../lib/stop-block-priority");
+  const { isHandingOver } = require("../lib/session-handover/signal");
   return {
     isWorkflowOff, isNextStepPaused, isWorkflowStarted,
     anyStepInFlight, isLookaheadOnlyInFlight, isUserDialogTurn, isWorkflowAborted, isPmSession,
-    yieldsToPresentation, yieldsToVerbatimDisplay,
+    yieldsToPresentation, yieldsToVerbatimDisplay, isHandingOver,
   };
 }
 
