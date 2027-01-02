@@ -36,7 +36,9 @@ only the one that closed it. `run-initial.sh` therefore also prints
 `PR_LIST=<number>:<commit>[,…]`, every merged PR of the issue from
 `find-pr-by-marker.sh --all`, oldest first. The list only adds to the record, so a
 failed lookup leaves it empty with a line on stderr and never fails the pass; it is
-never partial. It is empty when the pass has no PR step, and it is not in the state file.
+never partial. It is empty when the pass has no PR step. The worker keeps it in the state
+file as `pr_list` and answers it on a `pr_list:` line; with two or more PRs the finalize
+driver asks for all of them in the record ([release parts](../release-parts.md)).
 
 `awaiting_recursion` is the one status that hands control back to the caller for
 a nested `/issue-close-finalize <parent>` run; the caller marks

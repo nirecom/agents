@@ -60,6 +60,7 @@ function renderUpstreamView(view) {
     lines.push(`No state was adopted (${r.reason}).`);
   } else if (r.ok === true) {
     lines.push(describeGranularInheritance(r.inheritance));
+    if (view.release_parts) lines.push(`Release part ${view.release_parts.current} of ${view.release_parts.total}.`);
     lines.push(...inheritanceSideLines(r.inheritance, view.upstream_session_id));
     lines.push(...upstreamAbortLines(r.session_upstream_aborts));
   } else {

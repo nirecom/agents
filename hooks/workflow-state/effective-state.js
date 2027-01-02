@@ -190,7 +190,7 @@ function evaluateResumability(state) {
 
     // S1: the session's change was delivered (#2527: approval alone no longer
     // finishes a session — merge_to_main is the step after it).
-    if (recordedStatusOf(state, "merge_to_main") === "complete") {
+    if (recordedStatusOf(state, "merge_to_main") === "complete" && !require("./release-parts").hasUnreleasedParts(state)) {
       return { eligible: false, reason: "delivered" };
     }
 

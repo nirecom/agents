@@ -38,8 +38,9 @@ const PJ = require("./hooks/workflow-state/state-io/projection");
 const WANT = ["steps", "plan_approvals", "worktree_entered_at", "worktree_exited_at",
               "git_branch", "cwd", "is_bugfix", "session_model",
               "complexity_evaluation", "skip_judgment", "workflow_aborted"];
-const missing = WANT.filter((k) => !PJ.PROJECTION_KEYS.includes(k));
-const extra = PJ.PROJECTION_KEYS.filter((k) => !WANT.includes(k));
+const WHEN_SET = ["session_wait", "release_parts"];
+const missing = [...WANT, ...WHEN_SET].filter((k) => !PJ.PROJECTION_KEYS.includes(k));
+const extra = PJ.PROJECTION_KEYS.filter((k) => ![...WANT, ...WHEN_SET].includes(k));
 S.markStep(sid, "run_tests", "complete");
 const st = S.readState(sid);
 const absent = WANT.filter((k) => !(k in st));

@@ -17,7 +17,7 @@ A started workflow can end without a deliverable (#2920). Before the abort exist
 
 - `readWorkflowAbort(sidOrState)` returns the projected value or null.
 - `isWorkflowAborted(sid)` is total: an invalid sid or a missing or unreadable state is "not aborted".
-- `recordWorkflowAborted(targetSid, {reason, origin, downstreamSid})` refuses `no-state` before taking the lock (so it never creates a state file), and `already-aborted` / `delivered` inside the state lock, so two concurrent triggers record at most one event.
+- `recordWorkflowAborted(targetSid, {reason, origin, downstreamSid})` refuses `no-state` before taking the lock (so it never creates a state file), and `already-aborted` / `delivered` inside the state lock, so two concurrent triggers record at most one event. A merged session with [release parts](release-parts.md) left is not `delivered`.
 - `selectAbortTargets(downstreamState)` walks the ancestors and returns every one neither aborted nor delivered. Delivered means `merge_to_main` recorded complete, the same test `evaluateResumability` uses.
 
 ## Two scenarios

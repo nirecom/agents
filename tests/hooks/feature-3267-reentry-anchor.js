@@ -88,7 +88,28 @@ test("reset-gate approval and an over-limit accept of each known kind are anchor
 });
 caseEnd();
 
-caseBegin("not-anchors", "hooks/workflow-state/reentry/anchor.js");
+// #2581: the boundary between release parts carries no step, so it is the anchor of every step.
+caseBegin("release-part-boundary-anchor", "hooks/workflow-state/reentry/anchor.js");
+test("a release-part cycle_boundary restarts the count of every step; the limit of 3 stays", () => {
+  const anchorOf = anchorFn("anchorOf");
+  const since = anchorFn("countSinceAnchor");
+  const held = countFn("isReentryHeld");
+  const RELEASE = (k) => Object.assign(F.cycleBoundary(k), { reason: "release-part" });
+  for (const step of [STEP, "write_code", "review_tests"]) {
+    const ev = stream([...three(step), RELEASE(1), RE(step)]);
+    const a = anchorOf(ev, step);
+    assert.ok(a && a.seq === 4, `${step}: the boundary is the anchor: ${JSON.stringify(a)}`);
+    assert.strictEqual(since(ev, step), 1, step);
+    assert.strictEqual(held(stream([...three(step), RELEASE(1)]), step), false, `${step}: the next part starts unheld`);
+    assert.strictEqual(held(stream([...three(step), RELEASE(1), ...three(step)]), step), true, `${step}: 3 in one part hold again`);
+  }
+  const later = stream([RELEASE(1), RE(), APPROVAL(), RE(), RELEASE(2), RE(), F.cycleBoundary(3), RE()]);
+  assert.strictEqual(anchorOf(later, STEP).seq, 5, "the latest anchor wins; a reinit boundary after it is none");
+  assert.strictEqual(since(later, STEP), 2);
+});
+caseEnd();
+
+caseBegin("not-anchors","hooks/workflow-state/reentry/anchor.js");
 test("cycle_boundary, init, inherit, under-limit accepts, a lone accept_answer, unknown kinds and other steps are not anchors", () => {
   const { INHERIT_ORIGIN } = F.mod("hooks/workflow-state/inheritance/apply.js");
   const anchorOf = anchorFn("anchorOf");

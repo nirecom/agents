@@ -497,3 +497,4 @@ Hook contracts: [settings/hooks.md](settings/hooks.md).
 `hooks/workflow-state/cycle-state.js` appends `cycle_boundary` (reason `reinit-entry` at init
 entry, `workflow-init-complete` at completion), resets every step to `pending`, archives control
 files under `cycle-archive/<N>/`, and the fold nulls the worktree fields (no carry-over).
+Reason `release-part` closes one release part and keeps the plans: [release-parts.md](release-parts.md).

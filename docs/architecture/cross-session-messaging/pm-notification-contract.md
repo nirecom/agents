@@ -72,6 +72,16 @@ One session can deliver several times, so the PM must not read one round's repor
 
 An unreadable round that could be the right one gives `record-unreadable`, not the next best round.
 
+### Release parts
+
+An issue released as several PRs ([release-parts.md](../claude-code/release-parts.md)) is one delivery.
+
+- While parts are left, `delivery` answers `hold` with `no-completion-report` and adds `PART=<n>/<total>`, whichever PR is asked for.
+- Afterwards the parts count as one round for `delivery`: no `--pr` means the last part, and `--pr` confirms any of them.
+- A session-downstream has no archive of its session-upstream, so the parts are read from the state events too.
+- `next-tasks` still needs `--pr` when the archive holds several parts, because each part left its own list.
+- A `merge` note holds the number of its part as `part`.
+
 ## `delivery`: which PR delivered the issue
 
 | Answer | Meaning |

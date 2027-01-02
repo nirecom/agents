@@ -140,9 +140,14 @@ function reportSegments(sessionId, inputs) {
   // #2501 D5-7: what run_tests left unproven is listed under the PR URL, one labelled line each.
   const note = typeof inputs.runTestsNote === "string" ? inputs.runTestsNote : "";
 
+  const url = fieldOrNone(env, "PR_URL");
+  // #2581: the PRs of the earlier release parts of the same issue, one line each.
+  const earlier = (inputs.releasePrs || []).filter((r) => r.env.PR_URL !== url)
+    .sort((a, b) => a.part - b.part).map((r) => `\n- ${r.env.PR_URL} (release part ${r.part})`).join("");
+
   const values = {
     "<PR_TITLE>": [sentence(fieldOrNone(env, "PR_TITLE"))],
-    "<PR_URL>": [fixed(fieldOrNone(env, "PR_URL")), ...(note === "" ? [] : [fixed("\n"), ...labelledSegments(note)])],
+    "<PR_URL>": [fixed(url + earlier), ...(note === "" ? [] : [fixed("\n"), ...labelledSegments(note)])],
     "<CLOSED_ISSUES_LIST>": closedIssuesList(outcome, homeRepo),
     "<CLOSED_ISSUE_OUTCOMES>": closedIssueOutcomeSegments(outcome, homeRepo),
     "<BUGS_FOUND>": blockSegments(notesSections.bugs),

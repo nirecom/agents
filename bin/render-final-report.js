@@ -72,6 +72,18 @@ function readNotesSections(backupPath) {
   }
 }
 
+// #2581: fail-open, like the notes: an unreadable state lists no earlier PR.
+function readReleasePrs() {
+  try {
+    const { readState } = require(path.resolve(__dirname, "../hooks/workflow-state/state-io"));
+    const { releasePartsOf } = require(path.resolve(__dirname, "../hooks/workflow-state/release-parts"));
+    const fold = releasePartsOf(readState(sessionId));
+    return fold ? fold.delivered : [];
+  } catch (_) {
+    return [];
+  }
+}
+
 function buildReport() {
   const env = readEnv();
   const outcome = readJson(outcomePath) || { issues: [] };
@@ -87,6 +99,7 @@ function buildReport() {
     notesSections: readNotesSections(env.NOTES_BACKUP_PATH),
     supervisorState: readJson(supervisorPath),
     runTestsNote: readCompletionNote(sessionId),
+    releasePrs: readReleasePrs(),
   });
 }
 

@@ -7,9 +7,10 @@ const { SESSION_ID_VALID_RE, readState, readRawState, appendEvents } = require("
 const { projectState } = require("./state-io/projection");
 const { stateAncestors } = require("./state-ancestry");
 const { recordedStatusOf } = require("./effective-state/post-delivery");
+const { hasUnreleasedParts } = require("./release-parts");
 
 const isValidSid = (v) => typeof v === "string" && SESSION_ID_VALID_RE.test(v);
-const isDelivered = (state) => recordedStatusOf(state, "merge_to_main") === "complete";
+const isDelivered = (state) => recordedStatusOf(state, "merge_to_main") === "complete" && !hasUnreleasedParts(state);
 
 function readStateOrNull(sid) {
   if (!isValidSid(sid)) return null;

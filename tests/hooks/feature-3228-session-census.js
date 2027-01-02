@@ -17,6 +17,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const P = require("../lib/pm-state-fixture");
+const RP = require("../lib/release-part-fixture");
 const { ON, expectHere } = require("./feature-3228-qcd-kpi/expected-seed");
 
 const restore = isolate();
@@ -60,7 +61,8 @@ let nDir = 0;
 // "done" (final_report complete), "paused" / "off" (active workflow with a next-step pause / WORKFLOW_OFF marker),
 // "pending" (workflow_init not complete), "merged" (merge_to_main complete), "aborted" (own workflow_aborted),
 // "copied-abort" (a workflow_aborted only inside the session-upstream copy, seq <= upstream_copy_seq),
-// "reinit" (merged, then a reinit-entry cycle_boundary) and "reopened" (reinit, then workflow_init complete again).
+// "reinit" (merged, then a reinit-entry cycle_boundary), "reopened" (reinit, then workflow_init complete again) and
+// "split" (release part 1 of 3 merged).
 const WS = () => P.load("hooks/workflow-state");
 function session(kind) {
   const sid = P.uuid(0x32282000 + ++nSid);
@@ -68,6 +70,7 @@ function session(kind) {
   if (kind === "pending") P.seedState(sid, {});
   if (kind === "done") WS().markStep(sid, "final_report", "complete");
   if (["merged", "reinit", "reopened"].includes(kind)) WS().markStep(sid, "merge_to_main", "complete");
+  if (kind === "split") { RP.session(sid, { step: "cleanup", parts: RP.PARTS }); RP.append(sid, RP.delivered(1)); }
   if (["reinit", "reopened"].includes(kind)) assert.ok(P.load("hooks/workflow-state/cycle-state.js").closeCycleIfFinished(sid, "reinit-entry"), "no cycle_boundary");
   if (kind === "reopened") WS().markStep(sid, "workflow_init", "complete");
   if (["aborted", "copied-abort"].includes(kind)) assert.deepStrictEqual(P.load("hooks/workflow-state/workflow-abort.js").recordWorkflowAborted(sid, { reason: "census fixture", origin: "abort-sentinel" }), { recorded: true, reason: null });

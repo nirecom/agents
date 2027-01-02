@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Derive the worktree task name and branch type deterministically.
-# Usage: derive-worktree-name.sh [--intent <path>] [--headless <label>] [--repo-dir <dir>]
+# Usage: derive-worktree-name.sh [--intent <path>] [--headless <label>] [--repo-dir <dir>] [--part <n>]
 # stdout: TASK_NAME=<name> / BRANCH_TYPE=<feature|fix|refactor|docs|chore> / REPO_NAME=<validated last path component>
 #   / WORKTREE_BASE=<resolver base> / WORKTREE_PATH=<base>/<TASK_NAME>/<REPO_NAME>
 # exit: 0 success / 1 no naming source or validation failure / 64 usage error
@@ -11,6 +11,7 @@ SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 INTENT_ARG=""
 HEADLESS_LABEL=""
 TARGET_CHECKOUT_ROOT=""
+PART=1
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -23,10 +24,16 @@ while [ $# -gt 0 ]; do
         --repo-dir)
             [ $# -ge 2 ] || { printf 'derive-worktree-name: --repo-dir requires a value\n' >&2; exit 64; }
             TARGET_CHECKOUT_ROOT="$2"; shift 2 ;;
+        --part)
+            [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || { printf 'derive-worktree-name: --part requires a release part number of 1 or more\n' >&2; exit 64; }
+            PART="$2"; shift 2 ;;
         *)
-            printf 'derive-worktree-name: unrecognized argument; accepted flags are --intent, --headless, --repo-dir\n' >&2; exit 64 ;;
+            printf 'derive-worktree-name: unrecognized argument; accepted flags are --intent, --headless, --repo-dir, --part\n' >&2; exit 64 ;;
     esac
 done
+# The first release part keeps the plain name, so an issue split after it began goes on under it.
+PART_SUFFIX=""
+[ "$PART" = "1" ] || PART_SUFFIX="-${PART}"
 
 # --- private-repo-name cache (one gh round-trip per run) --------------------
 # Resolved once; handed to scan_clean()'s consumer via stdin, never exported —
@@ -265,6 +272,7 @@ else
     printf 'derive-worktree-name: no readable intent.md and no --headless <label>; cannot derive a task name\n' >&2
     exit 1
 fi
+TASK_NAME="${TASK_NAME}${PART_SUFFIX}"
 
 # --- D4: branch-type inference ----------------------------------------------
 BRANCH_TYPE=""
@@ -348,9 +356,9 @@ if ! scan_clean "$TASK_NAME"; then
     [ -n "$DISAMBIG" ] || { printf 'derive-worktree-name: failed to generate a timestamp disambiguator\n' >&2; exit 1; }
     # Built only from a literal, an optional digit-validated issue number,
     # and a numeric UTC timestamp — always D5-valid.
-    TASK_NAME="${ISSUE:+${ISSUE}-}worktree-${DISAMBIG}"
+    TASK_NAME="${ISSUE:+${ISSUE}-}worktree-${DISAMBIG}${PART_SUFFIX}"
     if ! scan_clean "$TASK_NAME"; then
-        TASK_NAME="worktree-${DISAMBIG}"
+        TASK_NAME="worktree-${DISAMBIG}${PART_SUFFIX}"
         printf 'derive-worktree-name: the issue-prefixed fallback name also failed the outbound scan; dropping the issue prefix (task name no longer traceable to an issue)\n' >&2
         # This last tier is deliberately NOT scanned: it carries no caller-,
         # title-, or remote-derived text, so a match here would necessarily

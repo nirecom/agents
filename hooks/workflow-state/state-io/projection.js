@@ -14,6 +14,7 @@ const PROJECTION_KEYS = [
   "git_branch",
   "is_bugfix",
   "plan_approvals",
+  "release_parts",
   "session_model",
   "session_wait",
   "skip_judgment",
@@ -348,6 +349,8 @@ function projectState(state) {
   };
   const session_wait = require("./session-wait").foldSessionWait(events);
   if (session_wait) out.session_wait = session_wait;
+  const release_parts = require("./release-parts-fold").foldReleaseParts(events);
+  if (release_parts) out.release_parts = release_parts;
   return out;
 }
 
@@ -415,7 +418,7 @@ function stripProjection(state) {
 function composeStateView(state, projection) {
   const out = stripProjection(state);
   out.current = projection;
-  for (const key of PROJECTION_KEYS) if (key !== "session_wait" || hasOwn(projection, key)) out[key] = projection[key];
+  for (const key of PROJECTION_KEYS) if (!["release_parts", "session_wait"].includes(key) || hasOwn(projection, key)) out[key] = projection[key];
   return out;
 }
 

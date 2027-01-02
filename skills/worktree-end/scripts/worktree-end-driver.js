@@ -10,6 +10,7 @@ const F = require("../../../bin/lib/skill-driver/frame");
 const R = require("../../../bin/lib/skill-driver/release");
 const { printedDispatch } = require("../../../bin/lib/skill-driver/worker-payload");
 const { isWorkflowOff, isWorktreeOff } = require("../../../hooks/lib/session-markers");
+const { totalParts } = require("../../../hooks/workflow-state/release-parts");
 const cascade = require("./worktree-end-driver/cascade");
 
 const { step, run, cont, tool, q, need, stop, blocked } = F;
@@ -121,10 +122,11 @@ function sessionOfNotes(c, wt) {
   return (/^Session-ID:[ \t]*([\w-]+)[ \t]*\r?$/m.exec(text) || [])[1] || c.sid;
 }
 
-function capture(s, sid) {
+function capture(c, s, sid) {
   const command = tool(`${SCRIPTS}/capture-env.sh`, s.wt, R.ownerRepo(s.wt), `${s.main}/.worktree-backup/${s.branch}`, sid);
   return [
     run(s.bootstrap ? `BOOTSTRAP_MODE=1 BOOTSTRAP_COMMIT_SHA=${s.bootstrap} ${command}` : command),
+    totalParts(R.partsState(c)) > 0 && run(tool("bin/workflow/release-part", "deliver", "--session", c.sid, "--env-session", sid)),
     step("When it fails, stop: without it the removal loses the notes."),
     cont(tool("bin/supervisor-write-alert", "--session-id", sid, "--set-alert-eligible-phase", "post_final_report_window")),
   ];
@@ -137,7 +139,7 @@ function leave(c, s, notice) {
     step(`Append every outstanding finding to ${s.wt}/WORKTREE_NOTES.md per rules/mid-workflow-findings.md; append nothing after this.`),
     step(`Follow skills/_shared/notes-promotion.md from worktree-notes-triage.js resolve --caller worktree-end --worktree ${q(s.wt)}`
       + ", whatever the notes hold, leaving out History Notes and Changelog Notes; go on in every outcome."),
-    !s.abort && capture(s, sid),
+    !s.abort && capture(c, s, sid),
     run(`cd ${q(s.main)}`),
     step("Call ExitWorktree per skills/_shared/worktree-transition.md; go on when it is unavailable."),
     cont(tool(cascade.MARKER, "create", sid)),

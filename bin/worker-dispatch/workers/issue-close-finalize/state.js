@@ -30,6 +30,7 @@ const TRIAGE_FIXED = [
 ];
 const TRIAGE_STUCK_RE = /^stuck_[a-z0-9_]{1,32}$/;
 const MERGE_COMMIT_RE = /^[0-9a-f]{0,40}$/;
+const PR_LIST_RE = /^(?:[1-9][0-9]*:[0-9a-f]{40}(?:,[1-9][0-9]*:[0-9a-f]{40})*)?$/;
 
 // field -> capability spec. `required:false` fields may be absent but, when
 // present, are validated exactly like the required ones.
@@ -43,6 +44,7 @@ const STATE_FIELDS = {
   script_checkout_root: { type: "anchor-script-checkout-root", required: true },
   target_main_root: { type: "anchor-target-main-root", required: true },
   merge_commit: { type: "text", required: false, max: 64 },
+  pr_list: { type: "text", required: false, max: 8000 },
   phase: { type: "enum:init_done|awaiting_recursion|terminal", required: true },
   triage_action: { type: "text", required: true, max: 64 },
   g5_loop_iteration: { type: "int", required: true, min: 0, max: 1000 },
@@ -189,6 +191,7 @@ function validateState(state, anchors) {
     if (key === "merge_commit" && !MERGE_COMMIT_RE.test(v)) {
       return `state file field 'merge_commit' must be a lowercase hex SHA or empty`;
     }
+    if (key === "pr_list" && !PR_LIST_RE.test(v)) return `state file field 'pr_list' must be <PR>:<40 hex SHA>[,…] or empty`;
   }
   return null;
 }

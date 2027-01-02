@@ -31,6 +31,10 @@ function refuseCloseMark(sessionId, step) {
   };
 }
 
+const refuseUnreleasedPart = (step, why) => ({
+  ok: false, code: 2, kind: "no-release-evidence", detail: why, message: `record-step-verdict: ${step} NOT recorded — ${why}.`,
+});
+
 function readRecorded(sessionId) {
   try { return require("../state-io").readState(sessionId); } catch (_) { return null; }
 }
@@ -68,6 +72,11 @@ function unfinishedBeforeFinalReport(sessionId, opts) {
 
 // resolveTrusted: the advance gate's H2 repo resolver (never opts.repoDir there).
 function checkReleaseCompletion(sessionId, step, status, gate, opts, resolveTrusted) {
+  if (CLOSE_MARKS.includes(step) && ["complete", "skipped"].includes(status)) {
+    const state = readRecorded(sessionId);
+    const { hasUnreleasedParts, unreleasedMessage } = require("../release-parts");
+    if (hasUnreleasedParts(state)) return refuseUnreleasedPart(step, unreleasedMessage(state));
+  }
   if (CLOSE_MARKS.includes(step) && ["complete", "skipped"].includes(status) && RELEASE_GATES.includes(gate) &&
       !isWorkflowEnded(sessionId)) return refuseCloseMark(sessionId, step);
   // #3143: final_report closes the cycle (the next cycle_boundary opens a fresh round range;

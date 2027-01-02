@@ -14,6 +14,7 @@ const { captureTranscriptTail } = require("./transcript-fallback");
 const { readStateHandoff, renderStateHandoffForResume } = require("../../../hooks/lib/state-handoff-record");
 const { progressPathFor, isRegularFile, CURRENT_STATE_SECTION: PROGRESS_FIRST_SECTION } = require("../../../hooks/lib/progress-file");
 const { readWorkflowAbort } = require("../../../hooks/workflow-state/workflow-abort");
+const { currentPart, totalParts } = require("../../../hooks/workflow-state/release-parts");
 
 const AVAILABILITY = Object.freeze({
   STATE_AND_ARTIFACTS: "state-and-artifacts",
@@ -283,6 +284,8 @@ function buildUpstreamView(input) {
     artifacts,
     inherit_result: inherit,
     workflow_aborted: readWorkflowAbort(upstreamState),
+    ...(totalParts(upstreamState) > 0
+      ? { release_parts: { current: currentPart(upstreamState), total: totalParts(upstreamState) } } : {}),
     handoff_rendered: renderedHandoffFor(handoff.entries),
     state_handoff_errors: handoff.errors,
     ...progressFileFor(upstreamSid),

@@ -2,6 +2,7 @@
 // The completion report records of a sender session (#2944), read only: the current final-report-env.json and the
 // ones archived per finished cycle. Used by `pm-notify delivery`, `pm-notify next-tasks` and the session-close record.
 //   delivery --issue <ref> --session <sid> [--pr <PR>]  DELIVERY=confirmed PR= | hold REASON= | ask REASON= and CANDIDATE= lines
+//                                                      (hold adds PART=<n>/<total> while release parts are left, #2581)
 //   next-tasks --session <sid> [--pr <PR>]              NEXT_TASKS=found and item lines | none | unknown REASON=
 // Exit 0 = a verdict, 1 = the sender session has no readable state, 2 = a usage error. An unreadable record is
 // never taken for "none" or "confirmed".
@@ -16,6 +17,7 @@ const { compressNotesSections } = require("../../render-final-report/notes");
 const { getSessionControlDir, assertRealControlDir } = require(path.join(C.HOOKS, "workflow-state", "state-io", "control-dir"));
 const { ARCHIVE_DIRNAME } = require(path.join(C.HOOKS, "workflow-state", "cycle-state"));
 const { toWindowsPath } = require(path.join(C.HOOKS, "lib", "branch-diff"));
+const P = require(path.join(C.HOOKS, "workflow-state", "release-parts"));
 
 const ENV_NAME = "final-report-env.json";
 const READ_BUDGET_MS = 15000;
@@ -55,7 +57,24 @@ function roundsOf(sid) {
   return rounds;
 }
 
+// partRoundsOf(sid, view) -> roundsOf(sid), with every release part of the current issue marked `part` and first. An
+// inherited session holds no archive, so a part no round names is taken from its event.
+function partRoundsOf(sid, view) {
+  const rounds = roundsOf(sid);
+  if (!view || view.total < 1) return rounds;
+  for (const { part, env } of view.delivered) {
+    const pr = parsePr(env.PR_URL);
+    const known = rounds.filter((r) => !r.unreadable && r.prs.some((p) => samePr(p, pr)));
+    for (const r of known) r.part = part;
+    if (known.length === 0) rounds.push({ current: false, env, prs: prsOf(env), part });
+  }
+  const now = rounds.find((r) => r.current);
+  if (now) now.part = view.total + 1;
+  return rounds.sort((a, b) => (b.part || 0) - (a.part || 0));
+}
+
 // pickRound(rounds, pr, notes) -> {index} of the round asked for, or {reason}; notes are the sender's notifications.
+// The release parts of one issue are one delivery, so several of them raise no question.
 function pickRound(rounds, pr, notes) {
   if (rounds.length === 0) return { reason: "no-completion-report" };
   if (pr) {
@@ -64,8 +83,9 @@ function pickRound(rounds, pr, notes) {
     return rounds[index].unreadable ? { reason: "record-unreadable" } : { index };
   }
   if (rounds.some((r) => r.unreadable)) return { reason: "record-unreadable" };
-  const outside = notes.map(C.prOf).some((p) => p && !rounds[0].prs.some((q) => samePr(p, q)));
-  return rounds.length > 1 || outside ? { reason: "round-unknown" } : { index: 0 };
+  const own = rounds.filter((r, i) => i === 0 || r.part);
+  const outside = notes.map(C.prOf).some((p) => p && !own.some((r) => r.prs.some((q) => samePr(p, q))));
+  return rounds.length > own.length || outside ? { reason: "round-unknown" } : { index: 0 };
 }
 
 // notesFile(round) -> the path of the round's notes copy, null when refused, "" when the round names none.
@@ -146,9 +166,11 @@ function delivery(argv) {
   const asked = o.pr === undefined ? null : parsePr(o.pr);
   const ref = C.refOf(o.issue);
   const notes = senderNotes(o.session);
-  const rounds = roundsOf(o.session);
-  const deadlineAt = Date.now() + READ_BUDGET_MS;
   const hold = (reason) => [`DELIVERY=hold REASON=${reason}`];
+  const state = C.io.readState(o.session);
+  if (P.hasUnreleasedParts(state)) return [...hold("no-completion-report"), `PART=${P.currentPart(state)}/${P.totalParts(state)}`];
+  const rounds = partRoundsOf(o.session, P.releasePartsOf(state));
+  const deadlineAt = Date.now() + READ_BUDGET_MS;
   const ask = (reason) => {
     const prs = rounds.flatMap((r) => r.prs || []).concat(notes.map(C.prOf).filter(Boolean));
     return [`DELIVERY=ask REASON=${reason}`].concat(candidateLines(ref, prs, deadlineAt));
@@ -166,9 +188,9 @@ function delivery(argv) {
   const { prs } = rounds[got.index];
   if (!asked && prs.length !== 1) return ask(prs.length === 0 ? "no-pr" : "several-prs");
   const pr = asked ? prs.find((p) => samePr(p, asked)) : prs[0];
-  const state = prStatesOf([pr], { deadlineAt })[refKey(pr.repo, pr.number)];
-  if (typeof state !== "string") return hold("pr-state-unread");
-  return state === "MERGED" ? [`DELIVERY=confirmed PR=${C.prText(pr)}`] : hold("pr-not-merged");
+  const prState = prStatesOf([pr], { deadlineAt })[refKey(pr.repo, pr.number)];
+  if (typeof prState !== "string") return hold("pr-state-unread");
+  return prState === "MERGED" ? [`DELIVERY=confirmed PR=${C.prText(pr)}`] : hold("pr-not-merged");
 }
 
 function nextTasks(argv) {

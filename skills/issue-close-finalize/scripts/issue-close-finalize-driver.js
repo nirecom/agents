@@ -10,6 +10,8 @@
 //   terminal --result complete | failed    the terminal pass's status
 
 const F = require("../../../bin/lib/skill-driver/frame");
+const { partsState, issues } = require("../../../bin/lib/skill-driver/release");
+const { hasUnreleasedParts, unreleasedMessage } = require("../../../hooks/workflow-state/release-parts");
 const { targets, passes, readState, lastProposal, viewParent, mayAcceptUnasked } = require("./issue-close-finalize-driver/parts");
 const { doneBody, reportOf, stopSteps, skipEntry } = require("./issue-close-finalize-driver/end");
 
@@ -56,6 +58,8 @@ function outerOf(c, number) {
 
 function start(c) {
   const fromSession = c.result === "from-session";
+  const parts = partsState(c);
+  if (hasUnreleasedParts(parts) && (fromSession || issues(c).some((i) => String(i.number) === c.result))) F.stop(unreleasedMessage(parts));
   const outer = fromSession ? null : outerOf(c, Number(c.result));
   const t = targets(c, fromSession);
   const s = { fromSession, owner: t.owner, targets: t.list, at: 0, reports: [], outer };
@@ -117,7 +121,10 @@ function terminal(c) {
   const s = expect(c, "terminal");
   if (c.result === "failed") return failed(c, s);
   const { number } = target(s);
-  return nextTarget(c, { ...s, reports: [...s.reports, reportOf(number, readState(c.sid, number))] });
+  const state = readState(c.sid, number);
+  const prs = String(state.pr_list || "").split(",").filter(Boolean).map((row) => `#${row.split(":")[0]}`);
+  const released = prs.length > 1 ? [step(`Tell the user that #${number} was released by PR ${prs.join(" ")}.`)] : [];
+  return nextTarget(c, { ...s, reports: [...s.reports, reportOf(number, state)] }, released);
 }
 
 F.runDriver({

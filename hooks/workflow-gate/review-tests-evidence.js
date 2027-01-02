@@ -43,9 +43,22 @@ function detailElement(sessionId) {
   if (status === "none") return "none";
   if (status !== "present") return null;
   try {
-    return crypto.createHash("sha256").update(fs.readFileSync(abs)).digest("hex").slice(0, 16);
+    return crypto.createHash("sha256").update(ownPartOf(sessionId, fs.readFileSync(abs))).digest("hex").slice(0, 16);
   } catch {
     return null;
+  }
+}
+
+// The plan without the other release parts' text (#2581); the whole file when none is declared or it cannot be read
+// apart, which can only make the evidence stale.
+function ownPartOf(sessionId, bytes) {
+  try {
+    const { totalParts, currentPart } = require("../workflow-state/release-parts");
+    const state = require("../workflow-state/state-io").readState(sessionId);
+    if (totalParts(state) === 0) return bytes;
+    return require("../workflow-state/release-parts/plan-form").textOfPart(bytes.toString("utf8"), currentPart(state));
+  } catch {
+    return bytes;
   }
 }
 

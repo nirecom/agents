@@ -223,6 +223,8 @@
     {"file":"bin/session-close-complete.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command the model runs, which names the tool of the agents main worktree"},
     {"file":"hooks/workflow-state/record-step-verdict/close-marks.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command the model runs, which names the tool of the agents main worktree"},
     {"file":"hooks/workflow-state/record-step-verdict/release-steps.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command the model runs, which names the tool of the agents main worktree"},
+    {"file":"hooks/workflow-state/release-parts/boundary.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command the model runs, which names the tool of the agents main worktree"},
+    {"file":"bin/workflow/lib/next-step/release-part-note.js","allow":["AGENTS_MAIN_ROOT"],"forms":["agents-root-subpath"],"reason":"prints the command the model runs, which names the tool of the agents main worktree"},
     {"file":"tests/hooks/feature-3382-close-evidence.js","allow":[],"forms":["agents-root-subpath"],"reason":"feeds the close-evidence check the command line the model runs, which names the tool of the agents main worktree"},
     {"file":"tests/hooks/feature-3382-ranked-blockers.js","allow":[],"forms":["agents-root-subpath"],"reason":"feeds the Stop hook the command line the model runs, which names the tool of the agents main worktree"},
     {"file":"tests/lib/verbatim-display-fixture.js","allow":[],"forms":["agents-root-subpath"],"reason":"writes the command line the model runs into a fixture transcript, which names the tool of the agents main worktree"},

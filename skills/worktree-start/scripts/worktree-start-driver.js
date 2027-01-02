@@ -11,7 +11,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const F = require("../../../bin/lib/skill-driver/frame");
 const { publishPayload } = require("../../../bin/lib/skill-driver/worker-payload");
+const { partsState } = require("../../../bin/lib/skill-driver/release");
 const { toWindowsPath } = require("../../../hooks/lib/branch-diff");
+const { releasePartsOf, currentPart, totalParts } = require("../../../hooks/workflow-state/release-parts");
 
 const { step, run, cont, tool, q, raw, line, linesOf, parseKv, oneLine, stop, need } = F;
 const DERIVE = "skills/worktree-start/scripts/derive-worktree-name.sh";
@@ -39,7 +41,9 @@ function registered() {
 
 function deriveName(c) {
   const { headless } = c.opts;
-  const r = c.cli(DERIVE, headless === undefined ? [] : ["--headless", headless], c.sid ? { env: { CLAUDE_CODE_SESSION_ID: c.sid } } : {});
+  const state = c.sid ? partsState(c) : null;
+  const args = [...(headless === undefined ? [] : ["--headless", headless]), ...(totalParts(state) > 0 ? ["--part", currentPart(state)] : [])];
+  const r = c.cli(DERIVE, args, c.sid ? { env: { CLAUDE_CODE_SESSION_ID: c.sid } } : {});
   const kv = parseKv(r.out);
   if (r.code !== 0 || !kv.WORKTREE_PATH || !kv.TASK_NAME || !kv.BRANCH_TYPE) stop(`the name script gave no usable name (exit ${r.code}): ${why(r)}`);
   return { kv, out: r.out, wt: fwd(kv.WORKTREE_PATH), branch: `${kv.BRANCH_TYPE}/${kv.TASK_NAME}` };
@@ -99,10 +103,20 @@ function target(c) {
   return { worktreePath: fwd(c.input), headless: true, asked: false };
 }
 
+// carryOver(c, wt) -> the commands that bring back what the release part before this one set aside.
+function carryOver(c, wt) {
+  const state = c.sid ? partsState(c) : null;
+  if (totalParts(state) === 0) return [];
+  return releasePartsOf(state).set_aside.filter((s) => s.part === currentPart(state) - 1 && s.status === "done")
+    .sort((a, b) => a.attempt - b.attempt)
+    .map((s) => run(`git -C ${q(wt)} cherry-pick --no-commit ${s.commit}`));
+}
+
 function enter(c, s, partial) {
   return c.answer("enter", [
     line("WORKTREE_PATH", s.worktreePath),
     partial && line("COPY_WARNING", "partial, some gitignored state was not copied; report what the artifact log of the worker lists"),
+    carryOver(c, s.worktreePath),
     cont(tool("bin/codegraph-lifecycle.js", "init", "--path", s.worktreePath)),
     step("Call the EnterWorktree tool with WORKTREE_PATH, never without a path, and follow skills/_shared/worktree-transition.md."),
     c.then("enter", `--result unavailable${c.sid ? "" : ` ${NO_SESSION_ARGS(s.worktreePath)}`}`, "Only when the EnterWorktree tool does not exist, run"),

@@ -71,7 +71,8 @@ function renderStatusTriple(result, quoted) {
   const artifact = quoted
     ? quotedValue(result.artifactPath, MAX_LINE, "(none)")
     : plainValue(result.artifactPath, MAX_LINE, "(none)");
-  return `status: ${status}\nsummary: ${summary}\nartifact_path: ${artifact}\n`;
+  const prs = result.pr_list ? `pr_list: ${plainValue(result.pr_list, MAX_LINE, "")}\n` : "";
+  return `status: ${status}\nsummary: ${summary}\nartifact_path: ${artifact}\n${prs}`;
 }
 
 // The worker reports the suite's contract as structured data; this renders it

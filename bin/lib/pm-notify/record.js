@@ -9,6 +9,7 @@
 const path = require("path");
 const C = require("./common");
 const { parsePr, samePr } = require("./pr-state");
+const { currentPart, totalParts } = require(path.join(C.HOOKS, "workflow-state", "release-parts"));
 
 const POINT_RE = /^[a-z][a-z0-9-]{0,39}$/;
 const UNSENT = ["pending", "undelivered"];
@@ -86,6 +87,8 @@ function record(argv) {
   const sid = C.sessionOf();
   const issue = C.issueOf(C.refOf(o.issue));
   const extra = o.point === "session-close" ? completionOf(sid) : pr ? { pr } : {};
+  const state = o.point === "merge" ? C.io.readState(sid) : null;
+  if (totalParts(state) > 0) extra.part = currentPart(state);
   return C.updateNotes(sid, (notes) => {
     const id = keep(notes, o.point, issue, sid, extra);
     return [`ID=${id}`, `RESULT=${notes.find((n) => n && n.id === id).result}`];
