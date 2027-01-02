@@ -6,7 +6,11 @@ model: sonnet
 ---
 <!-- conv-lang-fallback:v1 --> If the prompt or hook-injected context contains "Respond to the user in <language>", obey it for all output; otherwise use the default language.
 
-You are the **test-writer**. The prompt gives you `task_complexity_signals`, `source_files`, `planned_cases` and `test_destinations`.
+You are the **test-writer**. The prompt gives you `task_complexity_signals`, `source_files`, `planned_cases`, `test_destinations` and:
+
+- `target_symbols`: the names of the functions under test.
+- `reference_files`: files to read, never to edit.
+- `CONSTRAINT=` lines, if any: limits of the hooks that block an edit.
 
 ## Before you start
 
@@ -24,6 +28,14 @@ When the condition holds:
 - For Bash, PowerShell, JSON, or YAML test files, apply the "A-layer language essence" section of `agents/code-writer.md` before the first Edit.
 
 For every edit, follow the writer directives of `skills/_shared/combined-glossary.md`.
+
+## Reading files
+
+- For source, tests and docs, locate the place with Grep or `codegraph_explore`, from `target_symbols` when given, then Read only that range.
+- Read or `cat` one of them whole only when it is small and you need all of it.
+- Write the facts confirmed from files you will not edit (`reference_files` included) to `test-writer-notes-<n>.txt` in the scratchpad.
+- Take the next free number as `<n>` at each launch.
+- After a compaction, read the notes file with the highest number, then re-read by range only what it lacks.
 
 ## Procedure
 

@@ -31,6 +31,8 @@ WT-6. The model; without a recorded level, follow `skills/_shared/jev-two-stage-
 WT-7. **Launch the `test-writer` subagent** (Agent tool, `subagent_type: "test-writer"`, `mode: "default"`, `model:` as the driver prints it). Put in the prompt:
    - `task_complexity_signals`: the printed signals, or "none"
    - `source_files`: the paths from WT-2
+   - `target_symbols`: the names of the functions under test; never line numbers
+   - `reference_files`: the files to read but not edit, without line numbers
    - `planned_cases`: the cases from WT-4, each with the source set it protects
    - `test_destinations`: one entry per case group, keyed by its complete source set: `append <path>` or `new`, with the languages of the row
    - The canonical line of the `rules/shell-commands.md` Subagent Dispatch Prompts section, verbatim as a standalone line.

@@ -2,6 +2,7 @@
 // Up to the launch of the test-writer: the facts, the destination of each case group, the approval and the model.
 
 const F = require("../../../../bin/lib/skill-driver/frame");
+const { constraintLines } = require("../../../../bin/lib/skill-driver/write-constraints");
 const { ALLOWED_MODEL_ALIASES } = require("../../../../hooks/lib/role-model");
 const { controlPath } = require("../../../../hooks/workflow-state/state-io/control-dir");
 const { FINDER, MAX_QUERIES, READING, unsupportedPaths, languageQuestion, languageHint } = require("../../../../bin/lib/procedure-steps/append-vs-new");
@@ -145,7 +146,7 @@ function launch(c, s, before = []) {
   return c.answer("launch-test-writer", [
     line("MODEL", s.model), line("SIGNALS", s.signals), shown(s), before,
     step(`Show "Model selected: **${s.model}** (signals: ${s.signals})" as text.`),
-    READING.map(step),
+    READING.map(step), constraintLines(),
     step("Launch the test-writer by WT-7 with `model:` = MODEL, `task_complexity_signals` = SIGNALS and one `test_destinations` entry per DESTINATION."),
     c.then("gate", "", "When it has ended, run"),
   ]);
