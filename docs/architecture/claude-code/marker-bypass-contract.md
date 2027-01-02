@@ -92,6 +92,7 @@ answering "which hooks does my marker bypass?" links here rather than restating 
 | `hooks/gate-reset-from-sentinel.js` | PreToolUse | **No** | **No** |
 | `hooks/gate-plan-lang.js` | PreToolUse | **No** | **No** |
 | `hooks/gate-worktree-notes-lang.js` | PreToolUse | **No** | **No** |
+| `hooks/early-precommit-gate.js` | PreToolUse, PostToolUse | Yes | No |
 | `hooks/workflow-mark.js` (per check: the pre-confirm audit cap-acceptance record honors WORKFLOW_OFF only; every other mark honors neither) | PostToolUse | Partial (cap-acceptance record only) | **No** |
 
 `bin/check-md-contracts.sh` (the `marker-table` check) keeps this table in step with `settings.json` and the marker calls; see [md-contracts-check.md](md-contracts-check.md).

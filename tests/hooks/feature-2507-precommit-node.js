@@ -1,14 +1,13 @@
 "use strict";
-// Tests: hooks/pre-commit.d/registry.js, hooks/pre-commit.d/orchestrator.js, hooks/pre-commit.d/output.js, hooks/pre-commit.d/snapshot.js, hooks/pre-commit.d/context.js, hooks/pre-commit.d/main.js, hooks/pre-commit.d/checks/enforce-worktree.js, hooks/pre-commit.d/checks/settings-effort-unstage.js, hooks/pre-commit.d/checks/code-lang.js, hooks/pre-commit.d/checks/sh-exec-bit.js, hooks/pre-commit.d/checks/env-file-block.js, hooks/pre-commit.d/checks/agents-repo-gates.js, hooks/pre-commit.d/checks/comment-block-size.js, hooks/pre-commit.d/checks/prompt-extraction.js, hooks/pre-commit.d/checks/repo-visibility.js
+// Tests: hooks/pre-commit.d/registry.js, hooks/pre-commit.d/orchestrator.js, hooks/pre-commit.d/output.js, hooks/pre-commit.d/context.js, hooks/pre-commit.d/main.js, hooks/pre-commit.d/checks/repo-visibility.js
 // Tags: TL1, pre-commit, pre-commit-node, registry, orchestrator, snapshot, repo-identity, real-git, section-markers, scope:issue-specific, fail-closed
 // #2507: the pre-commit body moves from bash into one Node process (hooks/pre-commit.d). These
-// cases pin the registry declarations (D2), the orchestrator contract, the snapshot, the repo
-// identity (D3) and each ported check's verdict and wording against the current bash hook.
-// Each case's tests live in tests/hooks/feature-2507-precommit-node/*.js; F is their fixture surface.
-// The cases that make a real `git commit` are in feature-2507-precommit-commit-flow.js.
-// TL3 gap: the enforce-worktree TTY exemption and the warn-only "[y/N]" prompt read from /dev/tty
-// need a real terminal; only the isTTY flag reaches them here, so a human `git commit` run is the
-// one end-to-end check.
+// cases pin the registry declarations (D2), the orchestrator contract, the repo identity (D3), the
+// visibility probe and the entry. The cases live in tests/hooks/feature-2507-precommit-node/*.js.
+// Siblings with the same fixture, split by run time: feature-2507-precommit-snapshot-and-gates.js and
+// -checks.js. A real `git commit` is made in -commit-flow.js.
+// TL3 gap: the warn-only "[y/N]" prompt reads from /dev/tty and needs a real terminal, so a human
+// `git commit` run is the one end-to-end check.
 const { caseBegin, caseEnd, isolate, gitInit } = require("../lib/harness");
 const { makeFixtures } = require("./feature-2507-precommit-node/fixtures");
 
@@ -28,14 +27,7 @@ const F = makeFixtures(TMP, gitInit);
 const reg = require("./feature-2507-precommit-node/registry-cases");
 const orch = require("./feature-2507-precommit-node/orchestrator-cases");
 const snap = require("./feature-2507-precommit-node/snapshot-context-cases");
-const snapErr = require("./feature-2507-precommit-node/snapshot-spawn-error-cases");
-const ew = require("./feature-2507-precommit-node/enforce-worktree-cases");
-const basic = require("./feature-2507-precommit-node/basic-checks-cases");
-const gates = require("./feature-2507-precommit-node/gate-cases");
-const gateStaged = require("./feature-2507-precommit-node/gate-staged-cases");
-const cp = require("./feature-2507-precommit-node/comment-prompt-cases");
 const vm = require("./feature-2507-precommit-node/visibility-main-cases");
-const mn = require("./feature-2507-precommit-node/merge-narrow-cases");
 
 caseBegin("registry-required-declarations", "hooks/pre-commit.d/registry.js");
 reg.requiredDeclarations(F);
@@ -71,74 +63,6 @@ caseEnd();
 
 caseBegin("output-marker-before-check", "hooks/pre-commit.d/output.js");
 orch.markerBeforeCheck(F);
-caseEnd();
-
-caseBegin("snapshot-head-batch-read", "hooks/pre-commit.d/snapshot.js");
-snap.headBatchRead(F);
-caseEnd();
-
-caseBegin("snapshot-blob-read-fails-closed", "hooks/pre-commit.d/snapshot.js");
-snap.blobReadFailsClosed(F);
-caseEnd();
-
-caseBegin("snapshot-cat-file-spawn-error-fails-closed", "hooks/pre-commit.d/snapshot.js");
-snapErr.catFileSpawnError(F);
-caseEnd();
-
-caseBegin("snapshot-missing-blob-blocks-outbound-scan", "hooks/pre-commit.d/snapshot.js");
-snap.missingBlobBlocksOutboundScan(F);
-caseEnd();
-
-caseBegin("check-enforce-worktree-bash-parity", "hooks/pre-commit.d/checks/enforce-worktree.js");
-ew.enforceWorktree(F);
-caseEnd();
-
-caseBegin("check-settings-effort-unstage-bash-parity", "hooks/pre-commit.d/checks/settings-effort-unstage.js");
-basic.settingsEffortUnstage(F);
-caseEnd();
-
-caseBegin("check-code-lang-bash-parity", "hooks/pre-commit.d/checks/code-lang.js");
-basic.codeLang(F);
-caseEnd();
-
-caseBegin("check-sh-exec-bit-bash-parity", "hooks/pre-commit.d/checks/sh-exec-bit.js");
-basic.shExecBit(F);
-caseEnd();
-
-caseBegin("check-env-file-block-bash-parity", "hooks/pre-commit.d/checks/env-file-block.js");
-basic.envFileBlock(F);
-caseEnd();
-
-caseBegin("check-agents-repo-gates", "hooks/pre-commit.d/checks/agents-repo-gates.js");
-gates.agentsRepoGates(F);
-caseEnd();
-
-caseBegin("check-agents-repo-gates-staged-reads", "hooks/pre-commit.d/checks/agents-repo-gates.js");
-gateStaged.gateStagedReads(F);
-caseEnd();
-
-caseBegin("check-comment-block-size", "hooks/pre-commit.d/checks/comment-block-size.js");
-cp.commentBlockSize(F);
-caseEnd();
-
-caseBegin("check-prompt-extraction", "hooks/pre-commit.d/checks/prompt-extraction.js");
-cp.promptExtraction(F);
-caseEnd();
-
-caseBegin("merge-narrow-code-lang", "hooks/pre-commit.d/checks/code-lang.js");
-mn.mergeNarrowCases(F, "code-lang");
-caseEnd();
-
-caseBegin("merge-narrow-sh-exec-bit", "hooks/pre-commit.d/checks/sh-exec-bit.js");
-mn.mergeNarrowCases(F, "sh-exec-bit");
-caseEnd();
-
-caseBegin("merge-narrow-prompt-extraction", "hooks/pre-commit.d/checks/prompt-extraction.js");
-mn.mergeNarrowCases(F, "prompt-extraction");
-caseEnd();
-
-caseBegin("merge-narrow-comment-block-size", "hooks/pre-commit.d/checks/comment-block-size.js");
-mn.mergeNarrowCases(F, "comment-block-size");
 caseEnd();
 
 caseBegin("check-repo-visibility", "hooks/pre-commit.d/checks/repo-visibility.js");

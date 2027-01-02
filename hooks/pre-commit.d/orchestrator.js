@@ -26,14 +26,18 @@ function killProbe(context) {
   }
 }
 
-async function runEntry(entry, { context, snapshot, loadCheck }) {
+async function callCheck(entry, { context, snapshot, loadCheck }) {
+  const check = loadCheck(entry);
+  if (!check || typeof check.run !== "function") throw new Error(`checks/${entry.name}.js exports no run()`);
+  const all = await snapshot.files();
+  const { files, narrowed } = filesFor(entry, all, context.merge);
+  const result = await check.run({ context, snapshot, files, narrowed });
+  return result || { verdict: "pass", messages: [] };
+}
+
+async function runEntry(entry, deps) {
   try {
-    const check = loadCheck(entry);
-    if (!check || typeof check.run !== "function") throw new Error(`checks/${entry.name}.js exports no run()`);
-    const all = await snapshot.files();
-    const { files, narrowed } = filesFor(entry, all, context.merge);
-    const result = await check.run({ context, snapshot, files, narrowed });
-    return result || { verdict: "pass", messages: [] };
+    return await callCheck(entry, deps);
   } catch (e) {
     if (entry.failMode === "open") {
       return { verdict: "pass", messages: [output.err(`pre-commit: ${entry.name} skipped (${errText(e)}) — check failed open (commit continues)`)] };
@@ -66,4 +70,26 @@ async function run({ entries, context, snapshot, loadCheck }) {
   return confirm ? RC_CONFIRM_WARN : RC_PASS;
 }
 
-module.exports = { run, RC_PASS, RC_BLOCK, RC_CONFIRM_WARN };
+// runFullReport(...) — every earlyRun check (#3085): results go to context.fullReport, never to the
+// streams, and a block does not end the run.
+async function runFullReport({ entries, context, snapshot, loadCheck }) {
+  const report = context.fullReport;
+  for (const entry of entries) {
+    if (!entry.earlyRun || (entry.agentsRepoOnly && !context.isAgentsRepo)) continue;
+    output.marker(entry.name);
+    let result;
+    try {
+      result = await callCheck(entry, { context, snapshot, loadCheck });
+    } catch (e) {
+      report.addUnconfirmed(entry.name, errText(e));
+      continue;
+    }
+    report.add(entry.name, result);
+    if (entry.mutatesIndex && result.indexChanged) await snapshot.invalidate();
+    if (result.verdict === "skip-rest") break;
+  }
+  report.finish();
+  return RC_PASS;
+}
+
+module.exports = { run, runFullReport, RC_PASS, RC_BLOCK, RC_CONFIRM_WARN };

@@ -16,6 +16,8 @@ const CONTROL_FILES = [
   "final-report-env.json",
   "session-close-gate.json",
   "issue-close-outcome.json",
+  "early-precommit.json",
+  "early-precommit-report.txt",
   /^finalize-state-.+\.json$/,
   /^finalize-binding-.+\.json$/,
   /^verbatim-display-.+\.json$/,

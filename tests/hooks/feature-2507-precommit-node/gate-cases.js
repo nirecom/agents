@@ -1,5 +1,5 @@
 "use strict";
-// agents-repo-gates part of tests/hooks/feature-2507-precommit-node.js (#2507). The seven gate
+// agents-repo-gates part of tests/hooks/feature-2507-precommit-snapshot-and-gates.js (#2507). The seven gate
 // modules are stubbed in a temp cfgDir; each stub records argv and cwd and returns a set rc.
 // Expected text is the retired bash gates' wording, now hooks/pre-commit.d/checks/agents-repo-gates.js.
 // No case markers.

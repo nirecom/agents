@@ -46,6 +46,15 @@ function requiredDeclarations(F) {
       if (rs !== null) assert.strictEqual(c.readSource, rs, `${c.name}: readSource`);
     });
   });
+  // #3085: validate() rejecting a missing declaration is covered by feature-3166-precommit-gitlink-selection.js.
+  test("only enforce-worktree and env-file-block stay out of the early run", () => {
+    assert.deepStrictEqual(reg(F).CHECKS.map((c) => [c.name, c.earlyRun]),
+      D2.map(([name]) => [name, !["enforce-worktree", "env-file-block"].includes(name)]));
+  });
+  test("every gate but check-on-demand-rules reads the main checkout", () => {
+    assert.deepStrictEqual(reg(F).AGENTS_REPO_GATES.map((g) => [g.cliPath, g.mainCheckoutDependent]),
+      GATES.map(([cliPath]) => [cliPath, cliPath !== "bin/check-on-demand-rules.sh"]));
+  });
   test("validate() accepts the shipped registry and rejects an entry missing any one field", () => {
     const { CHECKS, AGENTS_REPO_GATES, validate } = reg(F);
     assert.doesNotThrow(() => validate(CHECKS, AGENTS_REPO_GATES));

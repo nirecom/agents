@@ -1,6 +1,6 @@
 "use strict";
 // lang-check: ignore — a CJK fixture string is staged on purpose.
-// Merge narrowing of the file-reading checks, part of tests/hooks/feature-2507-precommit-node.js
+// Merge narrowing of the file-reading checks, part of tests/hooks/feature-2507-precommit-checks.js
 // (#2507). During a merge the orchestrator hands a mergeNarrowable check only the staged files the
 // user changed; files whose staged state equals MERGE_HEAD (merge-incoming) are not the user's to
 // fix. code-lang, prompt-extraction and comment-block-size scanned the whole index on their own

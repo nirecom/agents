@@ -1,5 +1,5 @@
 "use strict";
-// Staged-read part of tests/hooks/feature-2507-precommit-node.js (#2507). The migration-blocks gate
+// Staged-read part of tests/hooks/feature-2507-precommit-snapshot-and-gates.js (#2507). The migration-blocks gate
 // runs as the real module (copied into a stub cfgDir); the other five gates are rc-0 stubs. A child
 // Node with the tests/lib/node-spawn-log.js preload counts git processes. No case markers.
 const assert = require("node:assert");

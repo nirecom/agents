@@ -186,6 +186,9 @@ const REPRODUCTION_UNVERIFIED_ACCEPTED_RE_DQ = /^echo "<<WORKFLOW_REPRODUCTION_U
 const REPRODUCTION_UNVERIFIED_ACCEPTED_LOOKSLIKE = /^echo "<<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED([: ].*)?>>"\s*$/;
 const PLAN_IMPACT_USER_VERDICT_RE_DQ = /^echo "<<WORKFLOW_PLAN_IMPACT_USER_VERDICT: result=(none|outline|detail|write_tests|write_code) key=([0-9a-f]{8}) reason=([^>()\x60;|&$\r\n]+)>>"$/;
 const PLAN_IMPACT_USER_VERDICT_LOOKSLIKE = /^echo "<<WORKFLOW_PLAN_IMPACT_USER_VERDICT([: ].*)?>>"\s*$/;
+// The user's acceptance of what the early pre-commit check showed (#3085). Human-only via settings.json `ask`.
+const EARLY_CHECK_ACCEPTED_RE_DQ = /^echo "<<WORKFLOW_EARLY_CHECK_ACCEPTED: step=(write_tests|write_code|docs) key=([0-9a-f]{8}) ([^>()\x60;|&$\r\n]+)>>"$/;
+const EARLY_CHECK_ACCEPTED_LOOKSLIKE = /^echo "<<WORKFLOW_EARLY_CHECK_ACCEPTED([: ].*)?>>"\s*$/;
 
 function isSentinel(cmd) {
   return (
@@ -265,7 +268,8 @@ function isSentinel(cmd) {
     REVIEW_RESIDUAL_ACCEPTED_RE_DQ.test(cmd) || REVIEW_RESIDUAL_ACCEPTED_LOOKSLIKE_RE.test(cmd) ||
     HIGH_REJECT_ACCEPTED_RE_DQ.test(cmd) || HIGH_REJECT_ACCEPTED_LOOKSLIKE.test(cmd) ||
     REPRODUCTION_UNVERIFIED_ACCEPTED_RE_DQ.test(cmd) || REPRODUCTION_UNVERIFIED_ACCEPTED_LOOKSLIKE.test(cmd) ||
-    PLAN_IMPACT_USER_VERDICT_RE_DQ.test(cmd) || PLAN_IMPACT_USER_VERDICT_LOOKSLIKE.test(cmd)
+    PLAN_IMPACT_USER_VERDICT_RE_DQ.test(cmd) || PLAN_IMPACT_USER_VERDICT_LOOKSLIKE.test(cmd) ||
+    EARLY_CHECK_ACCEPTED_RE_DQ.test(cmd) || EARLY_CHECK_ACCEPTED_LOOKSLIKE.test(cmd)
   );
 }
 
@@ -316,7 +320,8 @@ function isStrictSentinel(cmd) {
     REVIEW_RESIDUAL_ACCEPTED_RE_DQ.test(cmd) ||
     HIGH_REJECT_ACCEPTED_RE_DQ.test(cmd) ||
     REPRODUCTION_UNVERIFIED_ACCEPTED_RE_DQ.test(cmd) ||
-    PLAN_IMPACT_USER_VERDICT_RE_DQ.test(cmd)
+    PLAN_IMPACT_USER_VERDICT_RE_DQ.test(cmd) ||
+    EARLY_CHECK_ACCEPTED_RE_DQ.test(cmd)
   );
 }
 
@@ -401,6 +406,7 @@ module.exports = {
   HIGH_REJECT_ACCEPTED_RE_DQ, HIGH_REJECT_ACCEPTED_LOOKSLIKE,
   REPRODUCTION_UNVERIFIED_ACCEPTED_RE_DQ, REPRODUCTION_UNVERIFIED_ACCEPTED_LOOKSLIKE,
   PLAN_IMPACT_USER_VERDICT_RE_DQ, PLAN_IMPACT_USER_VERDICT_LOOKSLIKE,
+  EARLY_CHECK_ACCEPTED_RE_DQ, EARLY_CHECK_ACCEPTED_LOOKSLIKE,
   // #3262: the ask-protected set is owned by sentinel-patterns/ask-protected.js; re-exported only.
   ...require("./sentinel-patterns/ask-protected"),
 };

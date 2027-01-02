@@ -50,6 +50,7 @@ UD-7. **Commit separately**: commit each repo independently when docs live in a 
 ## Completion
 
 Complete delivery by the path the driver printed, then run `/review-docs` before the commit.
+When the early pre-commit check stops `/review-docs`, follow the per-owner guidance of its notice.
 
 ### Path A — `NOTES_FILE=` printed
 

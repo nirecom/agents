@@ -35,5 +35,6 @@ WCD-4. Launch the `code-writer` subagent (Agent tool, `subagent_type: "code-writ
 
 ## Completion
 
+When the early pre-commit check stops the completion, follow the per-owner guidance of its notice.
 When /review-tests is reopened and the user decides to stop, emit WORKFLOW_REVIEW_TESTS_WARNINGS_ACCEPTED per `skills/review-tests/SKILL.md`.
 Never emit WORKFLOW_REVIEW_TESTS_COMPLETE manually.
