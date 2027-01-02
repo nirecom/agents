@@ -40,6 +40,10 @@ module.exports = function countCases(ctx) {
         useSessions([["corrupt", true], ["wf", true]]);
         assert.deepStrictEqual(C.takeCensus(), count(2, 0, 5));
       });
+      test("#2581 a session between release parts is still counted; a merged one without parts is not", () => {
+        useSessions([["merged", true], ["split", true]]);
+        assert.deepStrictEqual(C.takeCensus(), count(1, 0, 6));
+      });
       test("T-C9 a paused and a WORKFLOW_OFF workflow session are still counted", () => {
         useSessions([["paused", true], ["off", true]]);
         assert.deepStrictEqual(C.takeCensus(), count(2, 0, 5));

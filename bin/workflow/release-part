@@ -1,0 +1,59 @@
+#!/usr/bin/env node
+"use strict";
+// bin/workflow/release-part (#2581) — one issue released as several PRs. Design: docs/architecture/claude-code/release-parts.md.
+//
+// Usage:
+//   release-part deliver --session <sid> [--env-session <sid>] [--pr <N>]
+//   release-part split   --session <sid> [--set-aside]
+//   release-part overlap --session <sid> [--no-change]
+//   release-part end     --session <sid> --close|--keep-open [--followup <N>]
+//
+// Exit: 0 done; 1 refused, the reason is on stderr; 2 wrong usage.
+
+const path = require("node:path");
+
+const LIB = path.join(__dirname, "lib", "release-part");
+const ID = /^[A-Za-z0-9_-]+$/;
+const NUMBER = /^[1-9][0-9]*$/;
+// sub -> flag -> the value it takes, or null for a switch.
+const SUBS = {
+  deliver: { "--env-session": ID, "--pr": NUMBER },
+  split: { "--set-aside": null },
+  overlap: { "--no-change": null },
+  end: { "--close": null, "--keep-open": null, "--followup": NUMBER },
+};
+const USAGE = Object.entries(SUBS)
+  .map(([sub, flags]) => `release-part ${sub} --session <sid> ${Object.entries(flags).map(([f, v]) => `[${f}${v ? " <value>" : ""}]`).join(" ")}`)
+  .join("\n");
+
+function usage(message) {
+  process.stderr.write(`release-part: ${message}\n${USAGE}\n`);
+  process.exit(2);
+}
+
+function parse(argv) {
+  const [sub, ...rest] = argv;
+  if (!Object.hasOwn(SUBS, sub || "")) usage(`unknown command: ${sub || "(none)"}`);
+  const flags = { "--session": ID, ...SUBS[sub] };
+  const o = { sub };
+  while (rest.length) {
+    const flag = rest.shift();
+    if (!Object.hasOwn(flags, flag)) usage(`unknown argument: ${flag}`);
+    const value = flags[flag] ? rest.shift() : true;
+    if (flags[flag] && !flags[flag].test(value || "")) usage(`${flag} needs a value that matches ${flags[flag]}`);
+    o[flag.slice(2).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = value;
+  }
+  if (!o.session) usage("--session is required");
+  if (sub === "end" && Boolean(o.close) === Boolean(o.keepOpen)) usage("end needs either --close or --keep-open");
+  return o;
+}
+
+const options = parse(process.argv.slice(2));
+try {
+  const lines = require(path.join(LIB, `${options.sub}.js`)).run(options);
+  process.stdout.write(`${lines.join("\n")}\n`);
+} catch (e) {
+  if (e && e.lines) process.stdout.write(`${e.lines.join("\n")}\n`);
+  process.stderr.write(`release-part: ${(e && e.message) || e}\n`);
+  process.exitCode = 1;
+}

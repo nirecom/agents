@@ -116,7 +116,7 @@ teardown_tmp_find
 # --- F4: two marker PRs with different mergedAt → the newer (PR 11) is selected.
 # The newer PR is listed first so list order alone cannot satisfy the case.
 setup_tmp_find
-RAW_F4='[{"number":11,"mergedAt":"2026-02-01T00:00:00Z","mergeCommit":{"oid":"new11bbb"},"body":"y\n<!-- issue-close-pr-of: 42 -->"},{"number":10,"mergedAt":"2026-01-01T00:00:00Z","mergeCommit":{"oid":"old10aaa"},"body":"x\n<!-- issue-close-pr-of: 42 -->"}]'
+RAW_F4='[{"number":11,"mergedAt":"2026-02-01T00:00:00Z","mergeCommit":{"oid":"new11bbb"},"body":"Closes #42\n<!-- issue-close-pr-of: 42 -->"},{"number":10,"mergedAt":"2026-01-01T00:00:00Z","mergeCommit":{"oid":"old10aaa"},"body":"Closes #42\n<!-- issue-close-pr-of: 42 -->"}]'
 GH_MOCK_MARKER_PR_RAW="$RAW_F4" GH_MOCK_SCENARIO=closed_no_sentinel run_find 42; RC=$?
 if [ "$RC" -eq 0 ] && [ "$FIND_PR_NUMBER" = "11" ] && [ "$FIND_MERGE_COMMIT" = "new11bbb" ]; then
     pass "F4: two marker PRs → latest mergedAt selected (PR 11)"
@@ -295,7 +295,7 @@ teardown_tmp_find
 # --- F15: candidates for 420 and 42 mixed → the 42 PR is chosen even though the
 # 420 PR merged later.
 setup_tmp_find
-RAW_F15='[{"number":900,"mergedAt":"2026-03-01T00:00:00Z","mergeCommit":{"oid":"bad9000"},"body":"<!-- issue-close-pr-of: 420 -->"},{"number":42,"mergedAt":"2026-01-15T00:00:00Z","mergeCommit":{"oid":"good420"},"body":"<!-- issue-close-pr-of: 42 -->"}]'
+RAW_F15='[{"number":900,"mergedAt":"2026-03-01T00:00:00Z","mergeCommit":{"oid":"bad9000"},"body":"<!-- issue-close-pr-of: 420 -->"},{"number":42,"mergedAt":"2026-01-15T00:00:00Z","mergeCommit":{"oid":"good420"},"body":"Closes #42\n<!-- issue-close-pr-of: 42 -->"}]'
 GH_MOCK_MARKER_PR_RAW="$RAW_F15" GH_MOCK_SCENARIO=closed_no_sentinel run_find 42; RC=$?
 if [ "$RC" -eq 0 ] && [ "$FIND_PR_NUMBER" = "42" ] && [ "$FIND_MERGE_COMMIT" = "good420" ]; then
     pass "F15: marker 420 ignored, marker 42 PR selected"
@@ -336,7 +336,7 @@ teardown_tmp_find
 
 # --- F18: fallback candidate without a merge commit is not accepted → exit 1.
 setup_tmp_find
-RAW_F18='[{"number":21,"mergedAt":null,"mergeCommit":null,"body":"<!-- issue-close-pr-of: 42 -->"}]'
+RAW_F18='[{"number":21,"mergedAt":null,"mergeCommit":null,"body":"Closes #42\n<!-- issue-close-pr-of: 42 -->"}]'
 GH_MOCK_MARKER_PR_RAW="$RAW_F18" GH_MOCK_SCENARIO=closed_no_sentinel run_find 42; RC=$?
 if [ "$RC" -eq 1 ] && [ -z "$FIND_PR_NUMBER" ]; then
     pass "F18: fallback candidate without merge commit → exit 1"
@@ -383,7 +383,7 @@ teardown_tmp_find
 # --- F21 / F22: reversed list order of F4 / F8 — the older merge is listed
 # first, so a pick-first implementation fails while latest-mergedAt passes.
 setup_tmp_find
-RAW_F21='[{"number":10,"mergedAt":"2026-01-01T00:00:00Z","mergeCommit":{"oid":"old10aaa"},"body":"x\n<!-- issue-close-pr-of: 42 -->"},{"number":11,"mergedAt":"2026-02-01T00:00:00Z","mergeCommit":{"oid":"new11bbb"},"body":"y\n<!-- issue-close-pr-of: 42 -->"}]'
+RAW_F21='[{"number":10,"mergedAt":"2026-01-01T00:00:00Z","mergeCommit":{"oid":"old10aaa"},"body":"Closes #42\n<!-- issue-close-pr-of: 42 -->"},{"number":11,"mergedAt":"2026-02-01T00:00:00Z","mergeCommit":{"oid":"new11bbb"},"body":"Closes #42\n<!-- issue-close-pr-of: 42 -->"}]'
 GH_MOCK_MARKER_PR_RAW="$RAW_F21" GH_MOCK_SCENARIO=closed_no_sentinel run_find 42; RC=$?
 if [ "$RC" -eq 0 ] && [ "$FIND_PR_NUMBER" = "11" ] && [ "$FIND_MERGE_COMMIT" = "new11bbb" ]; then
     pass "F21: marker PRs, older listed first → latest mergedAt still selected (PR 11)"
@@ -432,6 +432,10 @@ teardown_tmp_find
 export TEST_FIXTURE_GROUP=feature-325-find-pr-by-marker
 # shellcheck source=feature-325-find-pr-by-marker/all-flag-cases.sh
 . "$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-325-find-pr-by-marker/all-flag-cases.sh"
+
+# K-series (#2581): the fallback needs a closing keyword.
+# shellcheck source=feature-325-find-pr-by-marker/closing-keyword-cases.sh
+. "$SCRIPT_CHECKOUT_ROOT/tests/bin/feature-325-find-pr-by-marker/closing-keyword-cases.sh"
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

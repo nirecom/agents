@@ -23,7 +23,8 @@ OLD_RE="\"deliver\"|'deliver'|/deliver\b|skills/deliver|\bdeliver:|settleDeliver
 # Append-only records (history / changelog / archives) are not renamed.
 hits="$(git -C "$ROOT" grep -nE "$OLD_RE" -- hooks bin skills rules agents docs claude-global \
   ':!docs/history.md' ':!CHANGELOG.md' ':!**/CHANGELOG.md' ':!**/_archive/**' ':!**/_archived/**' 2>/dev/null \
-  | grep -vE '^hooks/workflow-state/step-table\.js:[0-9]+:.*merge_to_main')"
+  | grep -vE '^hooks/workflow-state/step-table\.js:[0-9]+:.*merge_to_main' \
+  | grep -vE '^bin/workflow/release-part:[0-9]+: +deliver: |^bin/workflow/lib/release-part/|release-part/deliver"|"bin/workflow/release-part", "deliver"')"
 if [ -z "$hits" ]; then
   pass "no old deliver step / skill reference outside the canonicalStepName mapping"
 else

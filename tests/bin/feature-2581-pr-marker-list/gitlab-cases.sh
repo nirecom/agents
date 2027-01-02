@@ -64,6 +64,26 @@ marker of issue 420 dropped|[]|[$R322_OTHER,$R311]|311:$SHA1
 EOF
 case_end
 
+# Only the single-PR lookup asks for a closing keyword; --all stays as it was, on both forges.
+closing() { printf '%s' "${1/Work./"Closes #42"}"; }
+case_begin "github-all-keeps-prs-without-a-closing-keyword" "bin/github-issues/find-pr-by-marker.sh"
+MIXED="[$M322,$(closing "$M311")]"
+GH_MOCK_SCENARIO=issue_task GH_MOCK_MARKER_PR_RAW="$MIXED" run_all 42
+assert_list "github: --all lists the PR without a closing keyword" "311:$SHA1" "322:$SHA2"
+single="$(GH_MOCK_SCENARIO=issue_task GH_MOCK_MARKER_PR_RAW="$MIXED" run_with_timeout 30 bash "$FIND" 42 2>/dev/null | tr -d '\r')"
+assert_eq "$single" "PR_NUMBER=311
+MERGE_COMMIT=$SHA1"
+case_end
+
+case_begin "gitlab-all-keeps-mrs-without-a-closing-keyword" "bin/github-issues/find-pr-by-marker.sh"
+MIXED="[$R322,$(closing "$R311")]"
+GL_MARKER="$MIXED" run_all_gl 42
+assert_list "gitlab: --all lists the MR without a closing keyword" "311:$SHA1" "322:$SHA2"
+single="$(GL_MARKER="$MIXED" run_with_timeout 30 bash "$GL_ROOT/bin/github-issues/find-pr-by-marker.sh" 42 2>/dev/null | tr -d '\r')"
+assert_eq "$single" "PR_NUMBER=311
+MERGE_COMMIT=$SHA1"
+case_end
+
 case_begin "gitlab-no-mr-lists-nothing" "bin/github-issues/find-pr-by-marker.sh"
 run_all_gl 42
 assert_no_pr "gitlab no MR: nothing listed" "$SHA1" "$SHA2" "$SHA3"

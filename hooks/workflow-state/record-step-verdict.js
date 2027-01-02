@@ -233,7 +233,8 @@ function checkSkipAllowance(sessionId, step, opts) {
 // #3143: unless a cycle boundary just closed the previous cycle, each complete step taken to pending
 // is counted as a `reset` reentry — re-emitting the init sentinel is not a free rollback.
 function resetDownstreamOfWorkflowInit(sessionId, cycleClosed) {
-  if (!readState(sessionId)) return;
+  const before = readState(sessionId);
+  if (!before || require("./release-parts").hasUnreleasedParts(before)) return;
   const { withReentry } = require("./reentry/record");
   const build = () => {
     const events = [];

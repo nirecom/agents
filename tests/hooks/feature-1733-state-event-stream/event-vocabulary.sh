@@ -59,6 +59,13 @@ const SAMPLE = {
   // #2929: the confirmed version of a plan, and the verdict on a plan change.
   plan_confirmed: { step: "outline", artifact_sha256: "a".repeat(64) },
   plan_impact_verdict: { key: "0a1b2c3d", versions: { clarify_intent: null, outline: null, detail: null }, by: "agent", result: "none", return_step: null, reason: "nothing to fix", fixes: [] },
+  // #2581: release parts — the plan's list, each part's delivery, its set-aside work, the overlap check, the end, the size answer.
+  release_parts_declared: { parts: [{ number: 1, name: "p1", files: ["a.js"], removes_old_side: false }, { number: 2, name: "p2", files: ["b.js"], removes_old_side: true }], main_commit: "a".repeat(40) },
+  release_part_delivered: { part: 1, env: { PR_NUMBER: "1", MERGE_SHA: "b".repeat(40) }, history_notes: "- note" },
+  release_part_set_aside: { part: 1, attempt: 1, branch: "feature/x-rest-1", commit: "c".repeat(40), status: "saved" },
+  release_parts_checked: { part: 2, main_commit: "d".repeat(40) },
+  release_parts_ended: { total: 2, close: false, followup: null },
+  release_size_choice: { point: "detail", max_lines: 1200, part: 1, choice: "split" },
 };
 const KINDS = Object.keys(SAMPLE);
 const mk = (kind, over) => Object.assign({ kind: kind, provenance: "observed", origin: "vocab-test" }, SAMPLE[kind] || {}, over || {});
@@ -69,7 +76,7 @@ JS
 )
 
 case_begin "ev1-event-kinds-set-equality" "hooks/workflow-state/state-io/events.js"
-echo "== EV1: EVENT_KINDS is exactly the twenty-four documented kinds, in both directions =="
+echo "== EV1: EVENT_KINDS is exactly the thirty documented kinds, in both directions =="
 if run_case "EV1/event-kinds-set-equality"; then
     next_sid
     _ev_script=$(cat <<'JS'
@@ -81,7 +88,7 @@ console.log([exported.length, missing.join(",") || "-", extra.join(",") || "-"].
 JS
 )
     nodejs "$SID" "$PRE$VOCAB_JS$_ev_script"
-    assert_eq "EV1/event-kinds-set-equality" "24 - -" "$NODE_OUT"
+    assert_eq "EV1/event-kinds-set-equality" "30 - -" "$NODE_OUT"
 fi
 case_end
 
@@ -385,7 +392,7 @@ if run_case "EV12/projection-keys-never-persisted"; then
     _ev_script=$(cat <<'JS'
 const P = require("./hooks/workflow-state/state-io/projection");
 const bad = [];
-const want = ["complexity_evaluation", "cwd", "git_branch", "is_bugfix", "plan_approvals",
+const want = ["complexity_evaluation", "cwd", "git_branch", "is_bugfix", "plan_approvals", "release_parts",
   "session_model", "session_wait", "skip_judgment", "steps", "workflow_aborted", "worktree_entered_at", "worktree_exited_at"].sort();
 const got = Array.from(P.PROJECTION_KEYS || []).slice().sort();
 if (got.join(",") !== want.join(",")) bad.push("PROJECTION_KEYS=" + got.join(","));

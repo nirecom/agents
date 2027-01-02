@@ -6,6 +6,7 @@
 // completes workflow_init. At the entry it also returns every step to pending, the same batch as
 // RESET_FROM workflow_init, so next-step sees a fresh cycle instead of a stale-state abort.
 // Files move before the event, so an interrupted run converges on the next call.
+// The boundary between two release parts is another file: release-parts/boundary.js (#2581).
 
 const fs = require("fs");
 const path = require("path");
@@ -46,7 +47,7 @@ function isClosedByEvents(events) {
 }
 
 function isPreviousCycleClosed(state) {
-  return !!state && isClosedByEvents(state.events);
+  return !!state && isClosedByEvents(state.events) && !require("./release-parts").hasUnreleasedParts(state);
 }
 
 const nextCycleNumber = (events) => (Array.isArray(events) ? events : []).filter((e) => e && e.kind === "cycle_boundary").length + 1;
@@ -69,16 +70,21 @@ function archiveControlFiles(sid, n) {
   for (const d of names) moveFile(path.join(dir, d.name), path.join(dest, d.name));
 }
 
+const BY = { provenance: "declared", origin: "cycle-boundary" };
+const boundaryEvent = (events, reason) => ({ kind: "cycle_boundary", closed_cycle: nextCycleNumber(events), reason, ...BY });
+const stepResetEvents = (step) => [{ kind: "step_annotations_cleared", step, ...BY }, { kind: "step_status", step, status: "pending", ...BY }];
+
 function boundaryEvents(events, current, reason) {
   if (!isClosedByEvents(events)) return [];
-  const origin = "cycle-boundary";
-  const out = [{ kind: "cycle_boundary", closed_cycle: nextCycleNumber(events), reason, provenance: "declared", origin }];
-  if (reason !== "reinit-entry") return out;
+  const out = [boundaryEvent(events, reason)];
   const steps = (current && current.steps) || {};
   for (const step of require("./state-io").VALID_STEPS) {
-    if ((steps[step] ? steps[step].status : "pending") === "pending") continue;
-    out.push({ kind: "step_annotations_cleared", step, provenance: "declared", origin });
-    out.push({ kind: "step_status", step, status: "pending", provenance: "declared", origin });
+    const { status = "pending", updated_at: _at, updated_seq: _seq, ...marks } = steps[step] || {};
+    // A mark left on a pending step (a delivery's reset_reason) would approve the next issue's release.
+    const isMarked = status === "pending" && Object.keys(marks).length > 0;
+    if (isMarked) out.push({ kind: "step_annotations_cleared", step, ...BY });
+    if (status === "pending" || reason !== "reinit-entry") continue;
+    out.push(...stepResetEvents(step));
   }
   return out;
 }
@@ -112,6 +118,10 @@ module.exports = {
   CONTROL_FILES,
   STATE_FIELD_CLEARERS,
   ARCHIVE_DIRNAME,
+  archiveControlFiles,
+  nextCycleNumber,
+  boundaryEvent,
+  stepResetEvents,
   isPreviousCycleClosed,
   closeCycleIfFinished,
 };

@@ -15,6 +15,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { after, test } = require("node:test");
 const F = require("../lib/worktree-leftover-fixture");
+const R = require("../lib/release-part-fixture");
 
 const restoreIsolation = isolate();
 const SB = F.makeBase("f2875c-");
@@ -112,6 +113,42 @@ test("previous-cycle-closed-by-either-terminal-step", () => {
     assert.strictEqual(isClosed(io().readState(sid)), true, `${step} alone must close the cycle`);
     io().appendEvents(sid, [Object.assign({ kind: "cycle_boundary", closed_cycle: 1, reason: "reinit-entry" }, DECLARED)]);
     assert.strictEqual(isClosed(io().readState(sid)), false, `a ${step} before the last boundary must not count`);
+  }
+});
+caseEnd();
+
+// #2581: a merged release part is not a finished cycle while a later part is unreleased.
+caseBegin("cycle-with-unreleased-parts-is-not-closed", "hooks/workflow-state/cycle-state.js");
+test("cycle-with-unreleased-parts-is-not-closed", () => {
+  const isClosed = F.need(CYCLE, "isPreviousCycleClosed");
+  const close = F.need(CYCLE, "closeCycleIfFinished");
+  const merged = (sid, ...events) => {
+    F.seedState(sid, path.join(SB, sid));
+    if (events.length) R.append(sid, ...events);
+    io().markStep(sid, "merge_to_main", "complete", {}, DECLARED);
+    return io().readState(sid);
+  };
+  assert.strictEqual(isClosed(merged("cyc-part-left", R.declared())), false, "two parts are left");
+  assert.strictEqual(close("cyc-part-left", "reinit-entry"), false, "the cycle must not be closed from outside");
+  assert.strictEqual(boundaries("cyc-part-left").length, 0);
+  assert.strictEqual(isClosed(merged("cyc-part-only", R.declared(R.PARTS.slice(0, 1)), R.delivered(1))), true, "the last part closes as before");
+  assert.strictEqual(isClosed(merged("cyc-part-ended", R.declared(), R.ended(1))), true, "an ended split closes as before");
+});
+caseEnd();
+
+// #2581: clearing skips no step for being pending, so a mark on a pending step does not outlive the cycle.
+caseBegin("boundary-clears-marks-of-pending-steps", "hooks/workflow-state/cycle-state.js");
+test("boundary-clears-marks-of-pending-steps", () => {
+  const close = F.need(CYCLE, "closeCycleIfFinished");
+  for (const reason of ["reinit-entry", "workflow-init-complete"]) {
+    const sid = `cyc-mark-${reason}`;
+    F.seedState(sid, path.join(SB, sid));
+    io().markStep(sid, "merge_to_main", "complete", {}, DECLARED);
+    io().appendEvents(sid, [{ kind: "step_annotation", step: "user_verification", key: "reset_reason", value: "fixture", ...DECLARED }]);
+    const mark = () => (io().readState(sid).steps.user_verification || {}).reset_reason;
+    assert.deepStrictEqual([statusOf(sid, "user_verification"), mark()], ["pending", "fixture"], "fixture: a marked pending step");
+    assert.strictEqual(close(sid, reason), true);
+    assert.ok(mark() == null, `${reason}: the mark must be gone, got ${JSON.stringify(mark())}`);
   }
 });
 caseEnd();
@@ -315,7 +352,7 @@ caseBegin("cycle-boundary-event-refuses-bad-values", "hooks/workflow-state/state
 test("cycle-boundary-event-refuses-bad-values", () => {
   const ev = require(F.rel("hooks/workflow-state/state-io/events.js"));
   const good = { kind: "cycle_boundary", closed_cycle: 1, reason: "reinit-entry", provenance: "declared", origin: "cycle-boundary" };
-  for (const reason of ["reinit-entry", "workflow-init-complete"]) {
+  for (const reason of ["reinit-entry", "workflow-init-complete", "release-part"]) {
     assert.doesNotThrow(() => ev.validateEvent(Object.assign({}, good, { reason, closed_cycle: 7 })), reason);
   }
   for (const closed_cycle of [0, -1, "1", 1.5, null]) {

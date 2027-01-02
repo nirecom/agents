@@ -5,6 +5,8 @@
 // It runs the Phase 1 pre-flight itself; the PM contact, the dispatch and the advance it only prints.
 
 const F = require("../../../bin/lib/skill-driver/frame");
+const R = require("../../../bin/lib/skill-driver/release");
+const { issueLinkMode } = require("../../../hooks/workflow-state/release-parts");
 const { isMainWorktree } = require("../../../hooks/workflow-state/resolve-worktree-path");
 const { getClosesIssues } = require("../../../hooks/workflow-state/session-facts");
 
@@ -49,7 +51,8 @@ function start(c) {
   const git = F.exec("git", ["rev-parse", "--show-toplevel"]);
   need(git.code === 0 && git.out.trim(), "the current directory is not in a git checkout");
   c.save({ phase: "none" });
-  phase1(c, git.out.trim());
+  const refs = issueLinkMode(R.partsState(c)) === "refs" ? issuesOf(c) : [];
+  if (refs.length === 0) phase1(c, git.out.trim());
   c.save({ phase: "dispatched" });
   const wip = c.result === "wip";
   const dispatch = tool(PROCEDURE, "commit-push-dispatch", { "--at": "start", "--session": c.sid, "--result": "push_branch" });
@@ -57,6 +60,7 @@ function start(c) {
     wip && step("WIP: commit by hand only with `git -c workflow.wip=1 commit -m \"...\"` (`--amend` works too); never store that signal in a config file."),
     wip && step("WIP: skip review-code-codex; only user_verification is waived, so satisfy the run_tests, review_security and docs gates."),
     step("Stage each file you intend to commit."),
+    refs.length > 0 && step(`This PR is one release part and leaves the issue open: in the payload, pass refs_issues ${JSON.stringify(refs)} and an empty closes_issues.`),
     run(tool(PROCEDURE, "pm-pre-pr-contact", { "--at": "start", "--session": c.sid, "--result": "pre-pr" })),
     step("Follow what that procedure prints until it ends; on its stop or blocked, stop here."),
     !wip && step('Under a WORKFLOW_OFF or WORKTREE_OFF session marker, add --input <scratchpad file holding {"wip": true}> to the next line.'),

@@ -132,6 +132,8 @@ function buildInitialState(payload, ctx, kv) {
   state.script_checkout_root = ctx.anchors.scriptCheckoutRoot;
   state.target_main_root = ctx.anchors.targetMainRoot;
   state.merge_commit = typeof kv.MERGE_COMMIT === "string" ? kv.MERGE_COMMIT.trim() : "";
+  const prList = typeof kv.PR_LIST === "string" ? kv.PR_LIST.trim() : "";
+  if (prList !== "") state.pr_list = prList;
   state.phase = "init_done";
   state.triage_action = typeof kv.TRIAGE_ACTION === "string" ? kv.TRIAGE_ACTION.trim() : "";
   state.g5_loop_iteration = 0;
@@ -228,7 +230,7 @@ function runInitial(payload, ctx, log, finish) {
   }
   if (written.error) return finish("failed", written.error);
 
-  return finish("init_done", summary);
+  return { ...finish("init_done", summary), ...(state.pr_list ? { pr_list: state.pr_list } : {}) };
 }
 
 function runLoopStep(payload, ctx, log, finish) {

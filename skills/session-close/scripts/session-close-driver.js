@@ -14,6 +14,8 @@ const { planPath } = require("../../../bin/lib/skill-driver/planning");
 const { printedDispatch } = require("../../../bin/lib/skill-driver/worker-payload");
 const { sessionIssues } = require("../../../bin/lib/pm-notify/record");
 const { REPORT_KIND, FINDINGS_KIND } = require("../../../hooks/lib/verbatim-display/registry");
+const { hasUnreleasedParts, unreleasedMessage } = require("../../../hooks/workflow-state/release-parts");
+const { settle } = require("./session-close-driver/release-part-settle");
 
 const { step, run, cont, tool, need, stop, blocked } = F;
 const PM_STATE = "bin/pm-state";
@@ -22,7 +24,8 @@ const OUTCOME = "bin/issue-close-write-outcome.js";
 const SCRIPTS = "skills/session-close/scripts";
 const EMISSION = "skills/_shared/final-report-emission.md";
 const YIELD_DOC = "skills/session-close/gate-yield.md";
-const ENV_FILE = "final-report-env.json";
+const ASK_END = "release-part.end";
+const ENV_FILE ="final-report-env.json";
 const STATUSES = ["none", "unreadable", "unshown", "undecidable", "shown"];
 
 const report = (detail, severity = "warning") => run(tool("bin/supervisor-report", { "--categories": "workflow", "--severity": severity, "--detail": detail, "--reporter": "session-close" }));
@@ -73,6 +76,8 @@ function start(c) {
   c.save({ phase: "none" });
   need(process.env.AGENTS_MAIN_ROOT, "AGENTS_MAIN_ROOT is not set");
   refuseUnderPm(c);
+  const state = R.partsState(c);
+  if (hasUnreleasedParts(state)) stop(`${unreleasedMessage(state)}. Let the user choose with AskUserQuestion, metadata.source=${ASK_END}`);
   if (!["none", "unreadable"].includes(displayStatus(c, REPORT_KIND))) {
     c.save({ phase: "report" });
     return c.answer("run", findings(c));
@@ -89,8 +94,13 @@ function start(c) {
   else if (c.cli("bin/is-github-dotcom-remote", []).code !== 0) settled = skipped("--non-github", "the remote is not GitHub: no issue was closed");
   else if (list.length === 0) settled = run(tool(OUTCOME, "--session", c.sid, "--empty"));
   else {
+    const split = settle(c, state, list);
+    if (split && !split.close) {
+      c.save({ phase: "report" });
+      return c.answer("run", [head, split.body, render(c)]);
+    }
     c.save({ phase: "finalize" });
-    return c.answer("run", [head, step("Invoke /issue-close-finalize --from-session via the Skill tool."),
+    return c.answer("run", [head, split ? split.body : [], step("Invoke /issue-close-finalize --from-session via the Skill tool."),
       c.then("finalize", "--result done", "When it ends, with failures too, run")]);
   }
   c.save({ phase: "report" });

@@ -81,6 +81,7 @@
     { "id": "user-verified.tl4-single", "level": "high", "reason": "Approval: TL4 verification." },
     { "id": "user-verified.tl4-multi", "level": "high", "reason": "Approval: TL4 verification." },
     { "id": "diverged-main.rewrite", "level": "high", "reason": "Destructive: rebases or resets the main worktree onto a rewritten remote." },
-    { "id": "diverged-main.old-commit", "level": "high", "reason": "Recovery: the commit of the remote before its history was rewritten is unknown." }
+    { "id": "diverged-main.old-commit", "level": "high", "reason": "Recovery: the commit of the remote before its history was rewritten is unknown." },
+    { "id": "release-part.end", "level": "high", "reason": "Publication: ends a split early and closes the issue or keeps it open." }
   ]
 }

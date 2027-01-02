@@ -35,12 +35,18 @@ const EVENT_KINDS = [
   "session_wait_clear",
   "plan_confirmed",
   "plan_impact_verdict",
+  "release_parts_declared",
+  "release_part_delivered",
+  "release_part_set_aside",
+  "release_parts_checked",
+  "release_parts_ended",
+  "release_size_choice",
 ];
 
 const SESSION_WAIT_REFS_MAX = 10;
 const WAIT_REPO_RE = /^[^/\s]+\/[^/\s]+$/;
 
-const CYCLE_BOUNDARY_REASONS = ["reinit-entry", "workflow-init-complete"];
+const CYCLE_BOUNDARY_REASONS = ["reinit-entry", "workflow-init-complete", "release-part"];
 
 // The closed origin vocabulary of workflow_aborted; adopt-auto / abort-cli name the session-downstream.
 const ABORT_ORIGINS = Object.freeze(["abort-sentinel", "adopt-auto", "abort-cli"]);
@@ -145,6 +151,12 @@ const REQUIRED_FIELDS = {
   session_wait_clear: ["by"],
   plan_confirmed: ["step", "artifact_sha256"],
   plan_impact_verdict: ["key", "versions", "by", "result", "return_step", "reason", "fixes"],
+  release_parts_declared: ["parts", "main_commit"],
+  release_part_delivered: ["part", "env", "history_notes"],
+  release_part_set_aside: ["part", "attempt", "status", "branch", "commit"],
+  release_parts_checked: ["part", "main_commit"],
+  release_parts_ended: ["total", "close", "followup"],
+  release_size_choice: ["point", "max_lines", "part", "choice"],
 };
 
 function validateWaitRefs(refs) {
@@ -268,6 +280,11 @@ function validateEvent(event) {
   if (["plan_confirmed", "plan_impact_verdict"].includes(event.kind)) {
     const planError = require("../plan-impact/record").eventError(event);
     if (planError) throw new InvalidEventError(planError);
+  }
+  const releaseParts = require("../release-parts/record");
+  if (releaseParts.RELEASE_PART_KINDS.includes(event.kind)) {
+    const partError = releaseParts.eventError(event);
+    if (partError) throw new InvalidEventError(partError);
   }
   if (event.kind === "workflow_aborted") validateWorkflowAborted(event);
   if (event.kind === "workflow_abort_handover") validateWorkflowAbortHandover(event);

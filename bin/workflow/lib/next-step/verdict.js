@@ -45,6 +45,7 @@ const { resolveRepoDir } = require("./repo-dir");
 const { ENTRYPOINT_PATH } = require("./entrypoint-path");
 const { resolveGateLine } = require("./gate-line");
 const { noteLinesOf } = require("./note-lines");
+const releasePart = require("./release-part-note");
 const { settleMergeToMain, deliveryKindFor } = require("../../../../hooks/workflow-state/delivery-settle");
 
 const { emit, setNoteLine } = require("./emit");
@@ -82,7 +83,7 @@ function computeVerdict(rawSid, _didAutoRepair) {
 
   const repoDir = resolveRepoDir();
   const profile = resolveSessionProfile(state, sid, { repoDir });
-  setNoteLine(noteLinesOf(profile, sid, repoDir, state));
+  setNoteLine(releasePart.withNote(noteLinesOf(profile, sid, repoDir, state), state));
 
   // #3143 S8: a step at the reentry limit waits for the user's approval sentinel. The hold reads
   // only the state's events and writes nothing, so it answers before the repo-dir check.
@@ -119,6 +120,10 @@ function computeVerdict(rawSid, _didAutoRepair) {
     emit(quiet.action, quiet.skill, quiet.hint, quiet.reason);
     return;
   }
+
+  // #2581: a released part with later ones opens the next part before anything else is advised.
+  const boundary = releasePart.boundaryVerdict(sid);
+  if (boundary) return boundary.closed ? computeVerdict(rawSid, true) : emit("blocked", "", boundary.hint, boundary.reason);
 
   // Precondition preserved ahead of the snapshot: clarify_intent requires a
   // non-empty intent.md `## Issues`. Resolved against the RAW walk so evidence-based
@@ -406,7 +411,7 @@ function computeVerdict(rawSid, _didAutoRepair) {
   const skill = STEP_TO_SKILL[currentStep];
   const hint = rtReopened ? REVIEW_TESTS_REOPEN_HINT : skill
     ? ("Run /" + skill + " via the Skill tool.")
-    : (stepHintOf(currentStep, state) || currentStep);
+    : releasePart.startHint(currentStep, state, stepHintOf(currentStep, state) || currentStep);
 
   // #1286 + #1300 hardening #3/#7: authoritative recorded-verdict skip.
   // applyRecordedVerdictSkip reads skip_judgment exactly once (EXPORTED read),

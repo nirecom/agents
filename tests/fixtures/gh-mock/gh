@@ -283,7 +283,7 @@ case "$ARGS" in
   # find-pr-by-marker.sh fallback: keyword search for the issue-close-pr-of marker.
   # Raw JSON source: GH_MOCK_MARKER_PR_RAW (verbatim) or, when unset,
   # GH_MOCK_MARKER_PR_RESULT (`<number>\t<sha>`, one PR whose body carries the
-  # marker of the searched N). Neither set = empty list. The caller's --jq is
+  # marker and a closing keyword of the searched N). Neither set = empty list. The caller's --jq is
   # applied to it for real.
   "pr list"*"issue-close-pr-of"*"--state merged"*"--jq"*)
     if [ -n "${GH_MOCK_MARKER_PR_RAW:-}" ]; then
@@ -292,7 +292,7 @@ case "$ARGS" in
         SEARCH_N=$(printf '%s' "$ARGS" | sed -nE 's/.*issue-close-pr-of:? ([0-9]+).*/\1/p')
         RES_NUM=$(printf '%s' "$GH_MOCK_MARKER_PR_RESULT" | cut -f1)
         RES_SHA=$(printf '%s' "$GH_MOCK_MARKER_PR_RESULT" | cut -f2)
-        RAW=$(jq -cn --arg n "$RES_NUM" --arg sha "$RES_SHA" --arg sn "$SEARCH_N" '[{number:($n|tonumber),mergedAt:"2026-01-01T00:00:00Z",mergeCommit:{oid:$sha},body:("<!-- issue-close-pr-of: "+$sn+" -->")}]')
+        RAW=$(jq -cn --arg n "$RES_NUM" --arg sha "$RES_SHA" --arg sn "$SEARCH_N" '[{number:($n|tonumber),mergedAt:"2026-01-01T00:00:00Z",mergeCommit:{oid:$sha},body:("Closes #"+$sn+"\n\n<!-- issue-close-pr-of: "+$sn+" -->")}]')
     else
         RAW='[]'
     fi

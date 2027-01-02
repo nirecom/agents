@@ -39,6 +39,9 @@ if ! printf '%s' "$N" | grep -qE '^[0-9]+$'; then
     exit 1
 fi
 
+# The PR of a release part carries the marker but no closing keyword (#2581); the fallbacks leave it out.
+CLOSES_RE="(^|[^a-z0-9_])(close[sd]?|fix(es|ed)?|resolve[sd]?):?[[:space:]]+#${N}([^0-9]|\$)"
+
 if [ "$LIST_ALL" -eq 1 ]; then
     # shellcheck source=lib/pr-marker-list.sh
     . "$SCRIPT_DIR/lib/pr-marker-list.sh" || exit 1
@@ -73,7 +76,7 @@ if [ "$FORGE" = "gitlab" ]; then
     # Fallback: marker search across merged MR descriptions. Newest merged wins.
     MARKER="<!-- issue-close-pr-of: ${N} -->"
     PR_LINE=$(glab api "projects/$GL_ENC/merge_requests?state=merged&search=$(urlenc "$MARKER")&in=description" \
-        --jq '[.[] | select(.merge_commit_sha != null)] | sort_by(.merged_at) | last | "\(.iid)\t\(.merge_commit_sha // "")"' \
+        --jq '[.[] | select(.merge_commit_sha != null) | select((.description // "") | test("'"$CLOSES_RE"'"; "i"))] | sort_by(.merged_at) | last | "\(.iid)\t\(.merge_commit_sha // "")"' \
         2>/dev/null) || PR_LINE=""
     if [ -n "$PR_LINE" ] && [ "$(printf '%s' "$PR_LINE" | cut -f2)" != "" ]; then
         printf 'PR_NUMBER=%s\nMERGE_COMMIT=%s\n' "$(printf '%s' "$PR_LINE" | cut -f1)" "$(printf '%s' "$PR_LINE" | cut -f2)"
@@ -152,7 +155,7 @@ if [ -z "$REPO_ARG" ]; then
   PR_LINE=$(gh pr list \
       --search "issue-close-pr-of ${N} in:body" \
       --state merged --limit 1000 --json number,mergedAt,mergeCommit,body \
-      --jq '[.[] | select((.body // "") | contains("'"$MARKER"'")) | select(.mergeCommit != null)] | sort_by(.mergedAt) | last | "\(.number)\t\(.mergeCommit.oid // "")"' \
+      --jq '[.[] | select((.body // "") | contains("'"$MARKER"'")) | select(.body | test("'"$CLOSES_RE"'"; "i")) | select(.mergeCommit != null)] | sort_by(.mergedAt) | last | "\(.number)\t\(.mergeCommit.oid // "")"' \
       2>/dev/null) || PR_LINE=""
 fi
 

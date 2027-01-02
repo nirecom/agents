@@ -58,6 +58,19 @@ test("reviewCycleOf: 1 + step_reentry (whole stream) + boundaries + own cycle cl
 });
 caseEnd();
 
+// #2581: the boundary between release parts moves the review cycle and opens a new round range, like any other.
+caseBegin("release-part-boundary-moves-the-cycle", "hooks/workflow-state/reentry/reenters.js");
+test("a release-part boundary adds 1 to the review cycle of every step and opens the round range", () => {
+  const release = (k) => Object.assign(boundary(), { closed_cycle: k, reason: "release-part" });
+  const events = [reentry("review_tests"), release(1)];
+  assert.deepStrictEqual(["review_tests", "review_security", "detail"].map((s) => cycleOf(events, s)), [3, 2, 2]);
+  events.push(release(2));
+  assert.deepStrictEqual(["review_tests", "review_security", "detail"].map((s) => cycleOf(events, s)), [4, 3, 3]);
+  const window = F.mod("hooks/workflow-state/reentry/window.js").roundWindow(events, "created");
+  assert.deepStrictEqual(window, { openSeq: events[2].seq, openAt: events[2].at }, "rounds of an earlier part do not count");
+});
+caseEnd();
+
 // #3249: the reentry window is gone (opensWindow / reentryWindow removed); the origins that move the
 // review cycle are pinned in their own constant so reviewCycleOf keeps the value cycle-monotonic checks.
 caseBegin("review-cycle-origins-pinned", "hooks/workflow-state/reentry/constants.js");

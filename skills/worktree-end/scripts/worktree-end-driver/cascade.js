@@ -6,6 +6,7 @@ const path = require("node:path");
 const F = require("../../../../bin/lib/skill-driver/frame");
 const R = require("../../../../bin/lib/skill-driver/release");
 const { printedDispatch } = require("../../../../bin/lib/skill-driver/worker-payload");
+const { releasePartsOf, totalParts, issueLinkMode } = require("../../../../hooks/workflow-state/release-parts");
 
 const { step, run, cont, tool, q, need } = F;
 const SCRIPTS = "skills/worktree-end/scripts";
@@ -42,18 +43,26 @@ function siblingsOf(env) {
 }
 
 // documents(c, s) -> one doc-append dispatch for the repository and for each sibling repository with a merged PR.
+// With release parts the repository gets the changelog only, until the last one writes one history entry per issue.
 function documents(c, s) {
   if (s.abort) return [];
   const env = R.controlJson(s.sid, "final-report-env.json");
   if (!env) return step("Tell the user that final-report-env.json is missing, so docs/history.md and CHANGELOG.md got no entry.");
-  if (!env.NOTES_BACKUP_PATH) return [];
   const count = R.issues(c).length;
-  const targets = [{ worktree_path: s.main, pr_number: env.PR_NUMBER, merge_sha: env.MERGE_SHA }, ...siblingsOf(env)];
-  const dispatches = targets.map((t, offset) => printedDispatch(c, "doc-append", ({ plansDir }) => ({
+  const state = R.partsState(c);
+  const split = count > 0 && totalParts(state) > 0;
+  const refs = split && issueLinkMode(state) === "refs";
+  const own = split && !refs ? R.partsDispatches(c, releasePartsOf(state), s.main) : [];
+  if (!env.NOTES_BACKUP_PATH && own.length === 0) return [];
+  const targets = env.NOTES_BACKUP_PATH ? [
+    ...(own.length ? [] : [{ worktree_path: s.main, pr_number: env.PR_NUMBER, merge_sha: env.MERGE_SHA, ...(refs ? { extra: { changelog_only: true } } : {}) }]),
+    ...siblingsOf(env),
+  ] : [];
+  const dispatches = targets.map((t, i) => printedDispatch(c, "doc-append", ({ plansDir }) => ({
     mode: "compose", notes_path: env.NOTES_BACKUP_PATH, branch: s.branch, pr_number: String(t.pr_number || ""), merge_commit: t.merge_sha || "",
-    pr_title: env.PR_TITLE || "", closes_issues_count: count, cwd: t.worktree_path, artifact_dir: plansDir,
-  }), { dir: t.worktree_path, offset, soft: true }));
-  return [dispatches, step("When one ends failed, show its summary and artifact_path and go on; bin/compose-doc-append-entry writes the entry later.")];
+    pr_title: env.PR_TITLE || "", closes_issues_count: count, cwd: t.worktree_path, artifact_dir: plansDir, ...t.extra,
+  }), { dir: t.worktree_path, offset: own.length + i, soft: true }));
+  return [own, dispatches, step("When one ends failed, show its summary and artifact_path and go on; bin/compose-doc-append-entry writes the entry later.")];
 }
 
 const finish = (c, s) => [

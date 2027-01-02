@@ -129,12 +129,14 @@ PAYLOAD_JSON="{\"phase\":\"loop_step\",\"root_issue_number\":$ROOT,\"owner_repo\
 PAY_SEQ=0
 
 # Payloads are one-shot control files, so every dispatch publishes a fresh one.
-dispatch_loop_step() {
+dispatch_loop_step() { dispatch "$PAYLOAD_JSON" 'STATUS=awaiting_recursion\nSUMMARY=g5 accept: G.5-3a done, awaiting recursion\n'; }
+# dispatch <payload json> <child stdout, as the inside of a JSON string>
+dispatch() {
     local pay
     PAY_SEQ=$((PAY_SEQ + 1))
     pay="$WF_RAW/$SID.control/worker-issue-close-finalize-$PAY_SEQ.json"
-    printf '%s' "$PAYLOAD_JSON" > "$pay"
-    printf '%s' '[{"stdout":"STATUS=awaiting_recursion\nSUMMARY=g5 accept: G.5-3a done, awaiting recursion\n"}]' > "$CANNED"
+    printf '%s' "$1" > "$pay"
+    printf '[{"stdout":"%s"}]' "$2" > "$CANNED"
     : > "$CALLLOG"
     DRC=0
     DOUT="$(run_with_timeout 90 env "WORKFLOW_PLANS_DIR=$PLANS" \
@@ -202,7 +204,39 @@ h1-binding-deleted           | -                                              | 
 h2-binding-cross-session     | -                                              | s.session_id = "someoneelsesession";          | different session
 h3-binding-path-swapped      | -                                              | s.state_file_path = "/tmp/elsewhere.json";    | different state file
 h4-binding-owner-repo-swapped| -                                              | s.owner_repo = "attacker/other-repo";         | owner_repo does not match
+i1-pr-list-of-two            | s.pr_list = "101:" + "a".repeat(40) + ",102:" + "b".repeat(40); | -                            | ok
+i2-pr-list-empty             | s.pr_list = "";                                | -                                             | ok
+i3-pr-list-without-a-sha     | s.pr_list = "101";                             | -                                             | pr_list
+i4-pr-list-short-sha         | s.pr_list = "101:abc1234";                     | -                                             | pr_list
+i5-pr-list-number-not-digits | s.pr_list = "x;id:" + "a".repeat(40);          | -                                             | pr_list
+i6-pr-list-trailing-comma    | s.pr_list = "101:" + "a".repeat(40) + ",";     | -                                             | pr_list
+i7-pr-list-not-a-string      | s.pr_list = [101];                             | -                                             | pr_list
 TABLE
+}
+
+# #2581: the initial pass keeps the PR list the triage step printed; without one the state is as before.
+INITIAL_JSON="{\"phase\":\"initial\",\"issue_number\":$ROOT,\"root_issue_number\":$ROOT,\"owner_repo\":\"nirecom/agents\",\"state_file_path\":\"$STATE\",\"target_main_root\":\"$MAIN\",\"session_id\":\"$SID\",\"artifact_dir\":\"$PLANS\"}"
+group_initial_pr_list() {
+    local a40 b40 name line want got
+    a40="$(printf 'a%.0s' {1..40})"; b40="$(printf 'b%.0s' {1..40})"
+    while IFS='|' read -r name line want; do
+        rm -f "$STATE_RAW" "$BIND_RAW"
+        dispatch "$INITIAL_JSON" "STATUS=init_done\\nOWNER_REPO=nirecom/agents\\nMERGE_COMMIT=$a40\\nTRIAGE_ACTION=resume_e\\nPROPOSAL_STATUS=none\\nPROPOSAL_PARENT=\\n${line}SUMMARY=ok\\n"
+        if [ "$want" = "refused" ]; then
+            assert_eq "initial $name/status" "failed" "$(field_of status)"
+            assert_eq "initial $name/no-state-file" "absent" "$([ -e "$STATE_RAW" ] && echo present || echo absent)"
+            continue
+        fi
+        assert_eq "initial $name/status" "init_done" "$(field_of status)"
+        got="$(node -e 'const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.stdout.write(s.pr_list || "none")' "$STATE" 2>&1)"
+        assert_eq "initial $name/pr_list" "$want" "$got"
+        [ "$want" = "none" ] || assert_eq "initial $name/result-pr_list" "$want" "$(field_of pr_list)"
+    done <<EOF
+no line||none
+empty line|PR_LIST=\\n|none
+two PRs|PR_LIST=101:$b40,102:$a40\\n|101:$b40,102:$a40
+broken|PR_LIST=101:nothex\\n|refused
+EOF
 }
 
 # ===========================================================================
@@ -245,6 +279,7 @@ case_end
 
 case_begin "state-history-element" "bin/worker-dispatch/workers/issue-close-finalize.js"
 group_history_element
+group_initial_pr_list
 case_end
 
 echo ""

@@ -7,6 +7,8 @@
 
 const F = require("../../../bin/lib/skill-driver/frame");
 const R = require("../../../bin/lib/skill-driver/release");
+const { findRefsConflict, refToken } = require("../../../bin/worker-dispatch/workers/commit-push/pr/body");
+const { issueLinkMode } = require("../../../hooks/workflow-state/release-parts");
 
 const { step, run, cont, tool, need, stop, blocked } = F;
 const CHANNEL = "bin/workflow/release-channel";
@@ -45,6 +47,29 @@ function approvedNumber(c) {
   return String(pr);
 }
 
+function forgeJson(cwd, bin, ...args) {
+  const r = F.exec(bin, args, { cwd });
+  if (r.code !== 0) stop(`whether the PR closes the issue of this session cannot be read: ${F.whyOf(bin, r)}`);
+  return F.parseInput(r.out, `the answer of ${bin}`);
+}
+
+// A PR that is not the last release part must leave the issue open: the forge closes it from the text or from a link.
+function refuseClosing(c, s, forge) {
+  const refs = R.issues(c);
+  if (refs.length === 0 || issueLinkMode(R.partsState(c)) !== "refs") return;
+  const gitlab = forge === "gitlab";
+  const pr = gitlab ? forgeJson(s.wt, "glab", "mr", "view", s.number, "--output", "json")
+    : forgeJson(s.wt, "gh", "pr", "view", s.number, "--json", "title,body,closingIssuesReferences");
+  const linked = gitlab ? forgeJson(s.wt, "glab", "api", `projects/:id/merge_requests/${s.number}/closes_issues`) : pr.closingIssuesReferences;
+  need(Array.isArray(linked), "the forge printed no list of the issues the PR closes");
+  const text = [pr.title, pr.body || pr.description, ...linked.map((i) => `Closes ${i.url || i.web_url || `#${i.number || i.iid}`}`)].join("\n");
+  const closed = refs.filter((ref) => findRefsConflict({ refs_issues: [ref], pr_body_template: text }, R.ownerRepo(s.wt)));
+  if (closed.length > 0) {
+    const names = closed.map(refToken).join(", ");
+    stop(`PR #${s.number} would close ${names}, which has a release part left. Replace its closing keyword with "Refs ${names}" in the title and the body of the PR, remove the link, then run --at start again`);
+  }
+}
+
 function start(c) {
   c.save({ phase: "none" });
   const now = R.currentStep(c);
@@ -64,8 +89,10 @@ function start(c) {
   if (pr.state === "MERGED") return c.answer("run", [deleteHead(s), notify(c), DONE]);
   if (channel === "web-merge") stop("the human merges this PR on the web; run /get-release-approval");
   if (approvedNumber(c) !== pr.number) stop(`the approval names another PR than #${pr.number}; run /get-release-approval again`);
+  const forge = R.forge(c, s.wt);
+  refuseClosing(c, s, forge);
   c.save({ phase: "merge", ...s });
-  const merge = R.forge(c, s.wt) === "gitlab" ? "glab mr merge" : "gh pr merge";
+  const merge = forge === "gitlab" ? "glab mr merge" : "gh pr merge";
   return c.answer("run", [run(`${merge} ${pr.number} --squash`), deleteHead(s), notify(c), DONE], {
     hint: `If the merge itself fails: ${c.then("merge", "--result failed", "run").text}`,
   });
