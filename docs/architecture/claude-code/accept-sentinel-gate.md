@@ -115,6 +115,14 @@ verdict on a changed plan. It has no `acceptKind`, so `acceptGate` and the reent
 Its own checks are the current `key` and unedited plans; see
 [plan-impact-judgment.md](plan-impact-judgment.md).
 
+## Early check approval
+
+`WORKFLOW_EARLY_CHECK_ACCEPTED: step=<write_tests|write_code|docs> key=<8 hex> <reason>` (#3085) also
+shares the accepted form, the ask dialog and the output guard, and settles no step. It lets one passage
+of one boundary through with the violations the early pre-commit check showed; `acceptGate` and the
+reentry anchor do not apply, and the commit still blocks those violations. Conditions:
+[pre-commit-runner.md](pre-commit-runner.md#approval-of-shown-violations).
+
 ## Legacy events
 
 State files written under #3249 may hold `accept_answer` and `accept_answer_used` events. They are no

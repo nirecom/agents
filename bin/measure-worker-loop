@@ -1,0 +1,67 @@
+#!/usr/bin/env node
+"use strict";
+// Usage, in any directory; PRs are those of the repo this script belongs to:
+//   measure-worker-loop --since <ISO> --until <ISO> [--agent <type>]...
+//     how long the loops of subagents are and why, over the transcripts of every project, and the consumption per
+//     merged PR; --agent defaults to test-writer and code-writer
+// Both ends of the period are inclusive; an instance is selected by its start, a PR by its merge.
+// Output: TSV of conditions (#), instances by model, each instance, PRs by model, each PR, and what was left out.
+// Exit 1: nothing to measure or unreadable input. Exit 2: bad arguments.
+
+const { parseArgs } = require("node:util");
+const { normalizeCwd } = require("../hooks/lib/path-normalize");
+const { getTranscriptBase } = require("../hooks/lib/transcript-paths");
+const { UsageError, parsePeriod } = require("./lib/measure-period");
+const { listTranscripts } = require("./lib/prompt-size/transcripts");
+const { runner } = require("./lib/qcd-kpi/measure");
+const { shippedSets } = require("./lib/qcd-kpi/set");
+const { sessionsOf, createScanner, topModel, readInstances } = require("./lib/worker-loop/instances");
+const { createUsageReader, measurePrs } = require("./lib/worker-loop/pr-sessions");
+const { reportRows } = require("./lib/worker-loop/report");
+
+const DEFAULT_AGENTS = ["test-writer", "code-writer"];
+const GH_TIMEOUT_MS = 120000;
+
+function parseOptions(args) {
+  const string = { type: "string" };
+  try {
+    return parseArgs({ args, options: { since: string, until: string, agent: { ...string, multiple: true } } }).values;
+  } catch (error) {
+    throw new UsageError(error.message);
+  }
+}
+
+function tokenWeights() {
+  const set = shippedSets().pop();
+  const kpi = set && set.kpis.find(({ id }) => id === "C-RTT");
+  if (!kpi || !kpi.formula || !kpi.formula.weights) throw new Error("the newest QCD-KPI set has no C-RTT weights");
+  return { set, weights: kpi.formula.weights };
+}
+
+async function main(args) {
+  const options = parseOptions(args);
+  const { since, until } = parsePeriod(options);
+  const agents = [...new Set(options.agent || DEFAULT_AGENTS)];
+  const { set, weights } = tokenWeights();
+  const base = normalizeCwd(getTranscriptBase()) || getTranscriptBase();
+  const sessions = sessionsOf(base, listTranscripts(base));
+  const { scan, stats } = createScanner();
+
+  const { instances, withoutMeta } = readInstances({ scan, sessions, agents, since, until, weights });
+  if (instances.length === 0) throw new Error(`no instance of ${agents.join(", ")} started in the period`);
+  const readUsage = createUsageReader({ scan, until, weights });
+  const mains = readUsage([...new Set(instances.map((i) => i.session.main))].filter((file) => file !== null));
+  for (const instance of instances) {
+    const { main: file } = instance.session;
+    instance.sessionModel = (file !== null && topModel(mains.get(file).calls)) || "unknown";
+  }
+
+  const prs = await measurePrs({ scan, readUsage, sessions, since, until, gh: runner("gh", GH_TIMEOUT_MS) });
+  const rows = reportRows({ options, agents, set, weights, stats, instances, withoutMeta, prs });
+  process.stdout.write(rows.map((cells) => `${cells.join("\t")}\n`).join(""));
+}
+
+main(process.argv.slice(2)).catch((error) => {
+  process.stderr.write(`measure-worker-loop: ${error.message}\n`);
+  process.exitCode = error instanceof UsageError ? 2 : 1;
+});

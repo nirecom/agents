@@ -1,7 +1,7 @@
 "use strict";
 // tests/skills/feature-3331-drivers-workflow-write-code.js
 // Tests: skills/write-code/scripts/write-code-driver.js
-// Tags: TL2, write-code, skill-driver, directive-output, edit-plan, complexity, gate, scope:issue-specific, issue-3331
+// Tags: TL2, write-code, skill-driver, directive-output, edit-plan, complexity, gate, scope:issue-specific, issue-3331, write-constraints, issue-2101
 // TL3 gap (what this test does NOT catch):
 // - a live session that launches the code-writer with the printed model
 // - the hook that records the printed sentinels
@@ -12,6 +12,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { caseBegin, caseEnd } = require("../lib/harness");
 const { H, make, nodeStub, notDone, assertRuns } = require("./feature-3331-drivers-workflow/kit");
+const { SSOTS, breakEnv, assertConstraints, assertNoConstraints } = require("./feature-2101-write-constraints/kit");
 
 const FACTS = "bin/workflow/read-session-facts";
 const SIBLINGS = "skills/write-code/scripts/self-check-siblings.sh";
@@ -118,6 +119,24 @@ test("the judged model starts the writer after the in-progress mark", () => {
   H.assertAction(r, "launch-code-writer");
   assert.strictEqual(r.kv.MODEL, "sonnet");
   assertRuns(r, [IN_PROGRESS]);
+});
+test("the launch, and each launch after a failed writer or a rejection, carries the constraints (#2101)", () => {
+  const sid = planned();
+  at(sid, "plan", {}, OFF);
+  assertConstraints(at(sid, "model", { result: "sonnet" }));
+  assertConstraints(at(sid, "edited", { result: "failed" }));
+  at(sid, "edited", { input: REPORT });
+  setGate("write_code", "ask");
+  assertConstraints(at(sid, "gate", { result: "revise" }));
+});
+test("constraints that cannot be read change nothing else of the launch (#2101)", () => {
+  const sid = planned();
+  at(sid, "plan", {}, OFF);
+  const r = at(sid, "model", { result: "sonnet" }, { env: breakEnv(SSOTS, W.gh.env.NODE_OPTIONS) });
+  H.assertAction(r, "launch-code-writer");
+  assert.strictEqual(r.kv.MODEL, "sonnet");
+  assertRuns(r, [IN_PROGRESS]);
+  assertNoConstraints(r);
 });
 caseEnd();
 

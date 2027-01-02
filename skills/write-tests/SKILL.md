@@ -31,6 +31,8 @@ WT-6. The model; without a recorded level, follow `skills/_shared/jev-two-stage-
 WT-7. **Launch the `test-writer` subagent** (Agent tool, `subagent_type: "test-writer"`, `mode: "default"`, `model:` as the driver prints it). Put in the prompt:
    - `task_complexity_signals`: the printed signals, or "none"
    - `source_files`: the paths from WT-2
+   - `target_symbols`: the names of the functions under test; never line numbers
+   - `reference_files`: the files to read but not edit, without line numbers
    - `planned_cases`: the cases from WT-4, each with the source set it protects
    - `test_destinations`: one entry per case group, keyed by its complete source set: `append <path>` or `new`, with the languages of the row
    - The canonical line of the `rules/shell-commands.md` Subagent Dispatch Prompts section, verbatim as a standalone line.
@@ -43,6 +45,7 @@ WT-8. The user's review of the written tests, per `skills/_shared/confirm-plan.m
 ## Completion
 
 - The driver asks by AskUserQuestion with `metadata.source=write-tests.gate-high` when the `/review-tests` gate holds a HIGH row; the user fixes the test or accepts the gap.
+- When the early pre-commit check stops the completion or `/review-tests`, follow the per-owner guidance of its notice.
 - A change that needs no test ends with `<<WORKFLOW_WRITE_TESTS_NOT_NEEDED: {reason}>>`, printed by `--at not-needed`.
 - Run the tests for validation only: only `tests/run-all.sh` or the `test-runner` worker is run_tests evidence.
 

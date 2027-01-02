@@ -6,6 +6,7 @@
 
 const fs = require("fs");
 const { readHookInput, readFailOpenDiagnostic } = require("./lib/read-stdin");
+const { armDecisionTimeLimit } = require("./lib/decision-time-limit");
 
 // decide(input, {now}?) -> {deny: <text>} | null.
 function decide(input, deps) {
@@ -23,6 +24,7 @@ function decide(input, deps) {
 
 function main() {
   const read = readHookInput();
+  armDecisionTimeLimit({ hookName: "gate-session-handover" });
   if (read.kind !== "ok") {
     try { fs.writeSync(2, readFailOpenDiagnostic("gate-session-handover", read, "gate skipped") + "\n"); } catch { /* nowhere to say it */ }
     return;

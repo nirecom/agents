@@ -21,12 +21,25 @@ function spawnSizeCheck(context) {
   });
 }
 
+function runSizeCheck(context) {
+  const r = spawnSizeCheck(context);
+  const rc = r.error ? `${r.error.code || r.error.message}` : (r.status === null ? r.signal : r.status);
+  return { rc, lines: linesOf(r.stdout), errLines: linesOf(r.stderr) };
+}
+
+// reportRow(context) — the full-report row (#3085): a HARD record is a violation, no verdict is unconfirmed.
+function reportRow(context) {
+  const { rc, lines, errLines } = runSizeCheck(context);
+  if (rc === 0) return { name: "size-gate", violations: [] };
+  const hard = rc === 1 ? lines.filter((l) => l.startsWith("HARD\t")) : [];
+  if (hard.length > 0) return { name: "size-gate", violations: hard.map((text) => ({ text })) };
+  return { name: "size-gate", violations: [], unconfirmed: [...errLines, `size-check gave no verdict (rc=${rc})`] };
+}
+
 // run({ context }) -> null when the commit may go on, else { verdict: "block", messages }.
 function run({ context }) {
-  const r = spawnSizeCheck(context);
-  const childErr = linesOf(r.stderr).map(err);
-  const lines = linesOf(r.stdout);
-  const rc = r.error ? `${r.error.code || r.error.message}` : (r.status === null ? r.signal : r.status);
+  const { rc, lines, errLines } = runSizeCheck(context);
+  const childErr = errLines.map(err);
   if (rc === 0) return { verdict: "pass", messages: [...childErr, ...lines.filter((l) => RECORD.test(l)).map(err)] };
   if (rc === 1) {
     return { verdict: "block", messages: [...childErr, ...lines.filter((l) => HARD_RECORD.test(l)).map(out), out(""),
@@ -44,6 +57,9 @@ function after(check) {
   return {
     async run(args) {
       const first = (await check.run(args)) || { verdict: "pass", messages: [] };
+      if (args.context.fullReport) {
+        return { ...first, details: { report: [...first.details.report, reportRow(args.context)] } };
+      }
       if (first.verdict === "block") return first;
       const size = run(args);
       return { ...first, verdict: size.verdict === "block" ? "block" : first.verdict, messages: [...(first.messages || []), ...size.messages] };

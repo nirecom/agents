@@ -98,6 +98,7 @@ Traced by running each hook on a deny-side and a permitted-side input with every
 | `gate-reset-from-sentinel` | allow-deny hook | あり (with limit) | git, through the workflow session id resolver and the evidence probes that reconcile the current step; past the limit it asks instead of allowing |
 | `check-japanese-in-docs` | allow-deny hook | あり (with limit) | git (and a forge query) to tell a private repo |
 | `gate-worktree-notes-lang` | allow-deny hook | あり (with limit) | git (and a forge query) to tell a private repo |
+| `gate-session-handover` | allow-deny hook | あり (with limit) | git, through the evidence probes that reconcile the session-upstream's current step for the handover signal; past the limit it asks instead of allowing |
 | `enforce-system-ops`、`block-main-audit-verdict` | allow-deny hook | なし (none) | Pattern match over the command text; no child process, no file scan |
 | `block-memory-direct`、`block-history-direct`、`block-shell-config`、`block-tests-direct`、`block-send-user-file`、`block-pm-state-write` | allow-deny hook | なし (none) | Path and command-text checks plus the session state file; no child process, no file scan |
 | `enforce-issue-create` | allow-deny hook | あり (with limit) | Command-text classification plus a read of the named final artifact and its claim record; no child process |
@@ -109,6 +110,7 @@ Traced by running each hook on a deny-side and a permitted-side input with every
 | `pre-tool-use-askuser-jev` | allow-deny hook | あり (with limit) | Reads the transcript and the session state file and sends one HTTP call to Jev (its own timeout); git, through the workflow session id resolver. On any error it prints nothing and the dialog reaches the user |
 | `block-post-edit-size`、`gate-plan-lang` | allow-deny hook | なし (none) | Reads only the content being written; no child process, no file scan |
 | `confirm-checkpoint` | allow-deny hook | なし (none) | Denies through `emitDeny`, so it is an allow-deny hook by definition; left out of #2676 by scope (classified only). The CONFIRM paths launch local git only. The `USER_VERIFIED` check (#2935) launches one forge read (`gh pr view`, 3 s) for the PR head and local git reads, inside the hook's 15 s `timeout`; a failed read denies |
+| `early-precommit-gate` | allow-deny hook | なし (none) | Runs the whole pre-commit check set, which the shared 10 s limit cannot hold. It keeps its own deadline of 105 s inside its 120 s `timeout`; an overrun is told and let through, never asked ([pre-commit-runner.md](../pre-commit-runner.md#early-run)) |
 | `rtk-rewrite`、`subagent-dispatch-prompt` | non-allow-deny hook | — | Rewrites the input through `updatedInput` only |
 | `jev-shadow-pre` | non-allow-deny hook | — | Displays or records only; never a permission decision |
 | `pre-bash-repo-ignore` | non-allow-deny hook | — | Registers the worktree base in each named repo's `info/exclude` (file reads and writes, no git); prints nothing and exits 0 |

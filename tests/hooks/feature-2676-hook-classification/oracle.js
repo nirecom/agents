@@ -58,6 +58,16 @@ const ORACLE = {
       return { input: bash(`git -C ${repo} commit -m x`) };
     } },
   ] },
+  "early-precommit-gate": { kind: "allow-deny", probes: [
+    { label: "write_tests completion with a non-executable .sh staged", want: "deny", setup: (context) => {
+      const sid = sidOf("early-precommit-gate");
+      const repo = context.makeRepo("epg", { "a.sh": "#!/usr/bin/env bash\n" });
+      writeState(sid, { workflow_init: "complete", write_tests: "in_progress" });
+      return { input: bash('echo "<<WORKFLOW_MARK_STEP_write_tests_complete>>"', { hook_event_name: "PreToolUse", session_id: sid, cwd: repo }),
+        cwd: repo, env: withFakeGh() };
+    } },
+    { label: "git status", want: "none", input: bash("git status", { hook_event_name: "PreToolUse" }) },
+  ] },
   "block-dotenv": { kind: "allow-deny", probes: [
     { label: "cat .env", want: "deny", input: bash("cat .env") },
     { label: "git status", want: "approve", input: bash("git status") },
@@ -211,7 +221,11 @@ const ORACLE = {
     } },
     { label: "not a RESET_FROM sentinel", want: "none", input: bash("git status", { session_id: sidOf("gate-reset-from-sentinel") }) },
   ] },
-  "check-cross-platform": { kind: "allow-deny", probes: [
+  "gate-session-handover": { kind: "allow-deny", probes: [
+    { label: "Write by a session-downstream not yet established", want: "deny", setup: (context) => handoverProbe(context, "Write") },
+    { label: "Read by the same session-downstream", want: "none", setup: (context) => handoverProbe(context, "Read") },
+  ] },
+  "check-cross-platform":{ kind: "allow-deny", probes: [
     { label: "commit with a Windows-only script", want: "deny", setup: (context) => {
       const repo = context.makeRepo("ccp", { "install/win/setup.ps1": "Write-Output x\n" });
       return { input: bash("git commit -m x"), env: { CLAUDE_PROJECT_DIR: repo }, cwd: repo };
@@ -344,6 +358,24 @@ function testsWrite(context, extra) {
 function notesWrite(context, baseName) {
   return { input: call("Write", { file_path: `${context.tempDir("gwnl")}/${baseName}`, content: `## History Notes\n\n- ${JAPANESE}\n` }),
     env: { DOCS_LANG_PUBLIC: "english", DOCS_LANG_PRIVATE: "english" } };
+}
+// A session-downstream holding an issued handover ticket (the #3334 gate fixture shape), all inside isolated dirs.
+function handoverProbe(context, toolName) {
+  const sid = sidOf("gate-session-handover");
+  const ticketId = freshUuid();
+  const agentsState = context.tempDir("gsh");
+  const deadline = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+  const control = path.join(process.env.WORKFLOW_STATE_DIR, `${sid}.control`);
+  fs.mkdirSync(control, { recursive: true });
+  fs.writeFileSync(path.join(control, "handover.json"), JSON.stringify({ as_downstream: ticketId }));
+  const tickets = path.join(agentsState, "session-handover");
+  fs.mkdirSync(tickets, { recursive: true });
+  fs.writeFileSync(path.join(tickets, `${ticketId}.json`), JSON.stringify({ schema: 1, ticket_id: ticketId,
+    signal: "compactions", session_type: "workflow", status: "issued", stage: "issued",
+    upstream: { sid: freshUuid() }, downstream: { sid }, deadlines: { ready: deadline, stopped: deadline, established: deadline },
+    stop: {}, restore: {}, restart: {}, post: {} }));
+  return { input: call(toolName, { file_path: `${context.tempDir("gsh-file")}/a.txt` }, { session_id: sid }),
+    env: { AGENTS_STATE_DIR: agentsState } };
 }
 // A fresh session at clarify_intent whose previous turn never showed the plan-link line.
 function confirmProbe(context) {

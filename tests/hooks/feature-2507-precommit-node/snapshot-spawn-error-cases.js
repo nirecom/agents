@@ -1,7 +1,7 @@
 "use strict";
 // Tests: hooks/pre-commit.d/snapshot.js
 // Tags: TL1, pre-commit, snapshot, cat-file, fail-closed, scope:issue-specific
-// cat-file start-failure part of tests/hooks/feature-2507-precommit-node.js (#2507). Holds no case
+// cat-file start-failure part of tests/hooks/feature-2507-precommit-snapshot-and-gates.js (#2507). Holds no case
 // markers. A `git cat-file --batch` that never ran cleanly (spawn error, timeout, maxBuffer) leaves
 // r.error set; the snapshot must throw on it, and the orchestrator must block the commit, the same
 // way the `git ls-files` start failures fail closed in the session-id guard.

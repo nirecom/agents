@@ -1,7 +1,7 @@
 "use strict";
 // lang-check: ignore — CJK file names are probed on purpose.
-// Snapshot and context part of tests/hooks/feature-2507-precommit-node.js (#2507): the HEAD-side
-// batch read, the Git Bash (/c/...) path spelling, and the repo identity of D3. No case markers.
+// Cases of tests/hooks/feature-2507-precommit-snapshot-and-gates.js, and the repo identity case of
+// tests/hooks/feature-2507-precommit-node.js (#2507): the HEAD-side batch read, the Git Bash (/c/...) path spelling, and the repo identity of D3. No case markers.
 // createSnapshot({ repoTop, env }) -> { files(), mode(p), content(p), headContent(p), hasHead(),
 // invalidate() }; buildContext({ cfgDir, repoTop, env, isTTY }) -> { cfgDir, repoTop, isAgentsRepo }.
 const assert = require("node:assert");

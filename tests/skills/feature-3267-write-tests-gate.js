@@ -1,7 +1,7 @@
 "use strict";
 // tests/skills/feature-3267-write-tests-gate.js
 // Tests: skills/write-tests/scripts/write-tests-driver.js, skills/write-tests/scripts/write-tests-driver/finish.js, skills/review-tests/scripts/gate.js, skills/review-tests/scripts/gate/accepted-gaps.js, skills/write-tests/scripts/write-tests-driver/plan.js
-// Tags: TL2, write-tests, review-tests, completion, run-line, accepted-gap, heavy-test, scope:issue-specific, issue-3267, skill-driver, directive-output, case-plan, test-destination, gate, issue-3331
+// Tags: TL2, write-tests, review-tests, completion, run-line, accepted-gap, heavy-test, scope:issue-specific, issue-3267, skill-driver, directive-output, case-plan, test-destination, gate, issue-3331, write-constraints, issue-2101
 // The write-tests driver from start to Completion (#3331), whose review-tests gate stops on a HIGH until the user accepts the gap (#3267 S18).
 // TL3 gap (what this test does NOT catch):
 // - a live session that launches the test-writer, answers the ask_user and runs the accept command

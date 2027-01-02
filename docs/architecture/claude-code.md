@@ -22,6 +22,7 @@
    - [run-tests-baseline Decide Shadow](claude-code/run-tests-baseline-decide-shadow.md) — the comparison side result parser, the decide table as data, the outside-decide list and recorded discrepancies, and the in-run shadow with its divergence log; the live classification is decide's, switched per layer by `RUN_TESTS_BASELINE_DECIDE_LIVE`
 14. [Shell Snapshot Repair](claude-code/shell-snapshot-repair.md) — Windows-form `PATH` in shell snapshots makes every Bash call exit 127; the SessionStart and PostToolUse(Failure) repair, `cygpath` lookup, recovery, and `native_path` for `gh.exe`
 15. [Session Spawn](claude-code/session-spawn.md) — starting another session in the background from the command line: launch order, session limit and reservations, the direct-launch block, and the environment a spawned session gets
+16. [Worker Loop Length](claude-code/worker-loop.md) — why the loops of `test-writer` and `code-writer` grow long, who counters which cause, and the indicators of `measure-worker-loop`
 
 ## 5. EM Supervisor (alert/audit two-mode design)
 

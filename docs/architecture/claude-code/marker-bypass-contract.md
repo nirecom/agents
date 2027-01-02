@@ -92,6 +92,7 @@ answering "which hooks does my marker bypass?" links here rather than restating 
 | `hooks/gate-reset-from-sentinel.js` | PreToolUse | **No** | **No** |
 | `hooks/gate-plan-lang.js` | PreToolUse | **No** | **No** |
 | `hooks/gate-worktree-notes-lang.js` | PreToolUse | **No** | **No** |
+| `hooks/early-precommit-gate.js` | PreToolUse, PostToolUse | Yes | No |
 | `hooks/gate-session-handover.js` | PreToolUse | **No** | **No** |
 | `hooks/workflow-mark.js` (per check: the pre-confirm audit cap-acceptance record honors WORKFLOW_OFF only; every other mark honors neither) | PostToolUse | Partial (cap-acceptance record only) | **No** |
 

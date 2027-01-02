@@ -241,6 +241,7 @@
       "Bash(echo \"<<WORKFLOW_HIGH_REJECT_ACCEPTED: *>>\")",
       "Bash(echo \"<<WORKFLOW_REPRODUCTION_UNVERIFIED_ACCEPTED: *>>\")",
       "Bash(echo \"<<WORKFLOW_PLAN_IMPACT_USER_VERDICT: *>>\")",
+      "Bash(echo \"<<WORKFLOW_EARLY_CHECK_ACCEPTED: *>>\")",
       "Bash(echo \"<<WORKFLOW_SESSION_HANDOVER_SKIPPED: *>>\")",
       "Bash(uv run bin/doc-rotate.py *)",
       "Bash(node *bin/plan-sync-scan-skip*)",
@@ -800,6 +801,21 @@
             "type": "command",
             "command": "node \"$AGENTS_MAIN_ROOT/hooks/deny-llm-pm-command.js\"",
             "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/early-precommit-gate.js\"",
+            "timeout": 120
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|runInTerminal|runCommands",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/early-precommit-gate.js\"",
+            "timeout": 120
           }
         ]
       },
@@ -1046,6 +1062,16 @@
           {
             "type": "command",
             "command": "node \"$AGENTS_MAIN_ROOT/hooks/postuse-step-in-flight-mark.js\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$AGENTS_MAIN_ROOT/hooks/early-precommit-gate.js\"",
             "timeout": 5
           }
         ]
